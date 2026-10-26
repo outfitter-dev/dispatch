@@ -87,7 +87,7 @@ describe('real surface processes', () => {
     expect(result.stderr.toString()).toBe('');
     expect(JSON.parse(result.stdout.toString())).toEqual({
       agentRuntimeAvailable: false,
-      implementationStatus: 'foundation-only',
+      implementationStatus: 'local-observation',
       service: 'dispatch-next',
     });
   });
@@ -99,7 +99,7 @@ describe('real surface processes', () => {
     expect(result.stderr).toBe('');
     expect(JSON.parse(result.stdout)).toEqual({
       agentRuntimeAvailable: false,
-      implementationStatus: 'foundation-only',
+      implementationStatus: 'local-observation',
       service: 'dispatch-next',
     });
   });
@@ -121,7 +121,7 @@ describe('real surface processes', () => {
     ).toMatchObject({
       structuredContent: {
         agentRuntimeAvailable: false,
-        implementationStatus: 'foundation-only',
+        implementationStatus: 'local-observation',
         service: 'dispatch-next',
       },
     });

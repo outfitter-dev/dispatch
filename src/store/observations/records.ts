@@ -1,0 +1,216 @@
+import type {
+  ObservationActivity,
+  ObservationAttention,
+  ObservationEvent,
+  ObservationEventKind,
+  ObservationMetadata,
+  ObservationPresence,
+  ObservationProjection,
+  ObservationSource,
+  ObservationSourceGeneration,
+} from './types.js';
+import type { Provider } from '../identity/types.js';
+
+export interface EventRow {
+  byte_end: number | null;
+  byte_start: number | null;
+  captured_at: string;
+  conversation_id: string | null;
+  event_name: string;
+  kind: ObservationEventKind;
+  metadata_json: string;
+  provider: Provider | null;
+  record_hash: string | null;
+  recorded_at: string;
+  sequence: number;
+  source_generation: number | null;
+  source_id: number | null;
+}
+
+export interface ProjectionRow {
+  activity: ObservationActivity;
+  activity_at: string | null;
+  activity_sequence: number | null;
+  attention: ObservationAttention;
+  attention_at: string | null;
+  attention_notification_type: string | null;
+  attention_sequence: number | null;
+  conversation_id: string;
+  degraded_at: string | null;
+  health: 'degraded' | 'healthy';
+  last_gap_sequence: number | null;
+  last_observed_at: string | null;
+  last_sequence: number;
+  presence: ObservationPresence;
+  presence_at: string | null;
+  presence_sequence: number | null;
+}
+
+export interface SourceRow {
+  created_at: string;
+  id: number;
+  path: string;
+  profile_key: string;
+  provider: Provider;
+  source_key: string;
+  station_id: string;
+}
+
+export interface SourceGenerationRow {
+  checkpoint_hash: string | null;
+  created_at: string;
+  cursor_offset: number;
+  device: string;
+  generation: number;
+  head_fingerprint: string;
+  inode: string;
+  length: number;
+  reason: string;
+  source_id: number;
+}
+
+const parseMetadata = (value: string): ObservationMetadata => {
+  const parsed: unknown = JSON.parse(value);
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return {};
+  }
+  const metadata: Record<string, boolean | number | string> = {};
+  for (const [key, item] of Object.entries(parsed)) {
+    if (
+      typeof item === 'boolean' ||
+      typeof item === 'number' ||
+      typeof item === 'string'
+    ) {
+      metadata[key] = item;
+    }
+  }
+  return metadata;
+};
+
+export const eventFromRow = (row: EventRow): ObservationEvent => ({
+  byteEnd: row.byte_end,
+  byteStart: row.byte_start,
+  capturedAt: row.captured_at,
+  conversationId: row.conversation_id,
+  eventName: row.event_name,
+  kind: row.kind,
+  metadata: parseMetadata(row.metadata_json),
+  provider: row.provider,
+  recordHash: row.record_hash,
+  recordedAt: row.recorded_at,
+  sequence: row.sequence,
+  sourceGeneration: row.source_generation,
+  sourceId: row.source_id,
+});
+
+export const sourceFromRow = (row: SourceRow): ObservationSource => ({
+  createdAt: row.created_at,
+  id: row.id,
+  key: row.source_key,
+  path: row.path,
+  profileKey: row.profile_key,
+  provider: row.provider,
+  stationId: row.station_id,
+});
+
+export const sourceGenerationFromRow = (
+  row: SourceGenerationRow
+): ObservationSourceGeneration => ({
+  checkpointHash: row.checkpoint_hash,
+  createdAt: row.created_at,
+  cursorOffset: row.cursor_offset,
+  device: row.device,
+  generation: row.generation,
+  headFingerprint: row.head_fingerprint,
+  inode: row.inode,
+  length: row.length,
+  reason: row.reason,
+  sourceId: row.source_id,
+});
+
+const effectiveState = <TState extends string>(
+  value: TState,
+  unknown: TState,
+  staleOrDegraded: boolean
+): TState => (staleOrDegraded ? unknown : value);
+
+const evidenceIsNewer = (
+  candidateAt: string | null,
+  candidateSequence: number | null,
+  evidenceAt: string | null,
+  evidenceSequence: number | null
+): boolean => {
+  if (candidateAt === null || candidateSequence === null) {
+    return false;
+  }
+  if (evidenceAt === null || evidenceSequence === null) {
+    return true;
+  }
+  return (
+    candidateAt > evidenceAt ||
+    (candidateAt === evidenceAt && candidateSequence > evidenceSequence)
+  );
+};
+
+export const projectionFromRow = (
+  row: ProjectionRow,
+  nowMs: number,
+  staleAfterMs: number
+): ObservationProjection => {
+  const observedMs =
+    row.last_observed_at === null ? null : Date.parse(row.last_observed_at);
+  const ageMs = observedMs === null ? null : Math.max(0, nowMs - observedMs);
+  const stale = ageMs === null || ageMs > staleAfterMs;
+  const unknown = stale || row.health === 'degraded';
+  const presenceNewerThanActivity = evidenceIsNewer(
+    row.presence_at,
+    row.presence_sequence,
+    row.activity_at,
+    row.activity_sequence
+  );
+  const presenceNewerThanAttention = evidenceIsNewer(
+    row.presence_at,
+    row.presence_sequence,
+    row.attention_at,
+    row.attention_sequence
+  );
+  return {
+    activity: {
+      capturedAt: row.activity_at,
+      lastKnownState: row.activity,
+      sequence: row.activity_sequence,
+      state: effectiveState(
+        row.activity,
+        'unknown',
+        unknown || presenceNewerThanActivity
+      ),
+    },
+    attention: {
+      capturedAt: row.attention_at,
+      lastKnownState: row.attention,
+      notificationType: row.attention_notification_type,
+      sequence: row.attention_sequence,
+      state: effectiveState(
+        row.attention,
+        'unknown',
+        unknown || presenceNewerThanAttention
+      ),
+    },
+    conversationId: row.conversation_id,
+    freshness: {
+      ageMs,
+      capturedAt: row.last_observed_at,
+      stale,
+    },
+    health: row.health,
+    lastGapSequence: row.last_gap_sequence,
+    lastSequence: row.last_sequence,
+    presence: {
+      capturedAt: row.presence_at,
+      lastKnownState: row.presence,
+      sequence: row.presence_sequence,
+      state: effectiveState(row.presence, 'unknown', unknown),
+    },
+    task: { state: 'unknown' },
+  };
+};

@@ -9,12 +9,12 @@ import { systemStatus } from '../src/trails/system-status.js';
 
 const expectedStatus = {
   agentRuntimeAvailable: false,
-  implementationStatus: 'foundation-only',
+  implementationStatus: 'local-observation',
   service: 'dispatch-next',
 } as const;
 
 describe('system.status surface parity', () => {
-  test('returns the same foundation-only status through CLI and MCP', async () => {
+  test('returns the same local-observation status through CLI and MCP', async () => {
     const cli = createCliHarness({ graph: app });
     const mcp = createMcpHarness({ graph: app });
 

@@ -6,7 +6,7 @@
     "entities": 0,
     "resources": 1,
     "signals": 0,
-    "trails": 1
+    "trails": 2
   },
   "topoGraph": {
     "activationGraph": {
@@ -18,6 +18,133 @@
     },
     "activationSources": {},
     "entries": [
+      {
+        "cli": {
+          "path": [
+            "observation",
+            "import"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "observation",
+                "import"
+              ],
+              "source": "derived",
+              "target": "observation.import"
+            }
+          ]
+        },
+        "description": "Import a bounded batch of private native hook metadata into the local timeline",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "path": "/nonexistent-dispatch-next-capture.jsonl",
+              "provider": "claude"
+            },
+            "kind": "error",
+            "name": "Missing capture file",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "observation.import",
+        "input": {
+          "properties": {
+            "path": {
+              "description": "Absolute path to a private native hook capture file",
+              "type": "string"
+            },
+            "profile": {
+              "default": "default",
+              "description": "Explicit native provider profile scope",
+              "type": "string"
+            },
+            "provider": {
+              "description": "Native provider whose records may be imported",
+              "enum": [
+                "claude",
+                "codex"
+              ],
+              "type": "string"
+            },
+            "station": {
+              "default": "local",
+              "description": "Local station name owning the captured native sessions",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "provider"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "bytesRead": {
+              "type": "number"
+            },
+            "cursorOffset": {
+              "type": "number"
+            },
+            "gaps": {
+              "type": "number"
+            },
+            "generation": {
+              "type": "number"
+            },
+            "observations": {
+              "type": "number"
+            },
+            "replayed": {
+              "type": "number"
+            },
+            "resetReason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "skipped": {
+              "type": "number"
+            },
+            "sourceId": {
+              "type": "number"
+            },
+            "trailingBytes": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "bytesRead",
+            "cursorOffset",
+            "gaps",
+            "generation",
+            "observations",
+            "replayed",
+            "resetReason",
+            "skipped",
+            "sourceId",
+            "trailingBytes"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
       {
         "exampleCount": 0,
         "healthcheck": true,
@@ -43,21 +170,41 @@
             }
           ]
         },
-        "description": "Report the Dispatch Next scaffold state without claiming an agent runtime is available",
+        "description": "Report available local observation capabilities without claiming an active agent runtime",
         "exampleCount": 1,
         "examples": [
           {
             "expected": {
               "agentRuntimeAvailable": false,
-              "implementationStatus": "foundation-only",
+              "implementationStatus": "local-observation",
               "service": "dispatch-next"
             },
             "input": {},
             "kind": "success",
-            "name": "Foundation status",
+            "name": "Local observation status",
             "provenance": {
               "source": "trail.examples"
             }
+          }
+        ],
+        "forces": [
+          {
+            "acceptedAt": "2026-10-26T22:38:12.290Z",
+            "change": "modified",
+            "detail": "Description updated",
+            "id": "system.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-10-26T22:38:12.290Z",
+            "change": "modified",
+            "detail": "Output field \"implementationStatus\" type changed: const(foundation-only) -> const(local-observation)",
+            "id": "system.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
           }
         ],
         "id": "system.status",
@@ -74,7 +221,7 @@
               "const": false
             },
             "implementationStatus": {
-              "const": "foundation-only"
+              "const": "local-observation"
             },
             "service": {
               "const": "dispatch-next"
@@ -97,7 +244,102 @@
       "excluded": [],
       "exports": [
         {
-          "description": "Report the Dispatch Next scaffold state without claiming an agent runtime is available",
+          "description": "Import a bounded batch of private native hook metadata into the local timeline",
+          "exportName": "observationImport",
+          "input": {
+            "properties": {
+              "path": {
+                "description": "Absolute path to a private native hook capture file",
+                "type": "string"
+              },
+              "profile": {
+                "default": "default",
+                "description": "Explicit native provider profile scope",
+                "type": "string"
+              },
+              "provider": {
+                "description": "Native provider whose records may be imported",
+                "enum": [
+                  "claude",
+                  "codex"
+                ],
+                "type": "string"
+              },
+              "station": {
+                "default": "local",
+                "description": "Local station name owning the captured native sessions",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "provider"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "bytesRead": {
+                "type": "number"
+              },
+              "cursorOffset": {
+                "type": "number"
+              },
+              "gaps": {
+                "type": "number"
+              },
+              "generation": {
+                "type": "number"
+              },
+              "observations": {
+                "type": "number"
+              },
+              "replayed": {
+                "type": "number"
+              },
+              "resetReason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "skipped": {
+                "type": "number"
+              },
+              "sourceId": {
+                "type": "number"
+              },
+              "trailingBytes": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "bytesRead",
+              "cursorOffset",
+              "gaps",
+              "generation",
+              "observations",
+              "replayed",
+              "resetReason",
+              "skipped",
+              "sourceId",
+              "trailingBytes"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "observation.import"
+        },
+        {
+          "description": "Report available local observation capabilities without claiming an active agent runtime",
           "exportName": "systemStatus",
           "input": {
             "default": {},
@@ -112,7 +354,7 @@
                 "const": false
               },
               "implementationStatus": {
-                "const": "foundation-only"
+                "const": "local-observation"
               },
               "service": {
                 "const": "dispatch-next"
@@ -139,6 +381,6 @@
     },
     "topoGraphSchemaVersion": 4
   },
-  "topoGraphHash": "8cba19832264d2a52a0a16867ead6e5220158405163fe158bc4d2613f0ea3abc",
+  "topoGraphHash": "f11b86218acefba36a656ab9b71de98ada740bde414bd3ba1d74aafe1cad1bce",
   "version": 5
 }

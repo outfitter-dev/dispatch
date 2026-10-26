@@ -11,8 +11,9 @@ Previously bootstrapped as Rex Radio. The working repository name is
 Status: runnable Trails foundation, an internal SQLite identity store, and
 provisional native-hook capture. The identity store persists scoped native
 conversation mappings, aliases, fork lineage, and runtime-binding generations.
-Public CLI/MCP reads still expose foundation status; event ingestion, agent
-inspection, and messaging are the next dependent slices.
+The CLI can import bounded native metadata into a durable event journal and
+conservative projections. Agent inspection and messaging are the next dependent
+slices.
 
 ## Direction
 
@@ -49,7 +50,7 @@ The provisional CLI exposes one public read contract:
 bun bin/cli.ts system status
 ```
 
-It reports `implementationStatus: "foundation-only"` and
+It reports `implementationStatus: "local-observation"` and
 `agentRuntimeAvailable: false`. Start the stdio MCP surface with:
 
 ```bash

@@ -65,4 +65,4 @@ reuse the same typed database handle to make cross-domain transactions atomic.
 
 Public CLI/MCP identity/event inspection is intentionally authored in DIS-101.
 The resource registration here declares ownership without opening a database for
-the existing foundation-only system.status call.
+the unrelated system.status call.
