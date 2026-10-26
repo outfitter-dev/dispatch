@@ -77,4 +77,3 @@ settle current naming.
 Recommended first Radio milestone: two disposable Claude/Codex Rex sessions, exact identity binding and inspectable native event timeline, a directed durable message through a supported native route, explicit recipient ACK, duplicate suppression, and truthful handling of unknown outcomes. Then prove human coexistence and resume/fork/restart semantics. Cross-station delivery follows.
 
 No implementation or tracker mutation was authorized by this history request. If Radio is chosen as the successor, extract the durable criteria into its own focused issues and explicitly supersede the old host-specific work rather than maintaining two active implementation roadmaps.
-
