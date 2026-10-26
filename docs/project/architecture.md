@@ -1,12 +1,14 @@
-# Rex Radio (`rexr`): a Bun agent system backed by Rex
+# Dispatch Next: a Bun and Trails agent system backed by Rex
 
-Status: accepted project direction, 2026-10-26. The private Rex Radio repository
+Status: accepted project direction, 2026-10-26. The private Dispatch Next repository
 now exists, but no application runtime, service install, or migration has been
 implemented. This document still contains proposed details that require proof.
 Assumes Rex is the terminal workspace.
 
-Name chosen by Matt: **Rex Radio**. Command: **`rexr`**. No executable was found
-on the current PATH during planning; package/domain availability was not checked.
+The repository and local folder were renamed from `rex-radio` to `dispatch-next`
+on 2026-10-26. Matt reaffirmed this as a Trails dogfood project. Final product and
+CLI names remain open. Radio terminology and `rexr` examples below preserve the
+earlier design vocabulary; they are provisional and no CLI is implemented.
 
 Detailed current hook research and first collector/inbox acceptance criteria:
 [Claude and Codex hook capability map](hook-capability-map.md).

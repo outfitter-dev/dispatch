@@ -1,7 +1,9 @@
 # AGENTS.md
 
-Rex Radio (`rexr`) is a local agent operations service backed by Rex. This
-repository currently contains project design and research, not a runtime.
+Dispatch Next is the Rex-backed successor project for Dispatch and a Trails
+dogfood application, built with Bun and TypeScript. This repository currently
+contains project design and research, not a runtime. Earlier notes use the
+working name Rex Radio; final product and CLI naming remain open.
 
 ## Start here
 
@@ -10,7 +12,7 @@ repository currently contains project design and research, not a runtime.
 - Update affected notes in the same change as implementation. Separate agreed
   direction, proposals, source observations, and behavior actually verified live.
 - Historical external notes provide context; this repository's maintained project
-  docs are the working source of truth for Radio.
+  docs are the working source of truth for Dispatch Next.
 
 ## Rex isolation: use `radio-test`
 
@@ -38,7 +40,12 @@ use a session named `radio-test`. Never use the active/default user session.**
 
 - Intended stack: Bun, strict TypeScript, `bun:sqlite`, and authored Trails/Zod
   contracts for CLI/MCP. Verify current APIs before introducing dependencies.
-- Rex hosts terminals; native harnesses own conversations. Radio owns operational
+- Dogfood Trails directly: author domain operations once and derive intentional
+  CLI/MCP surfaces from those contracts. Use current Trails documentation and
+  conventions; do not recreate Dispatch's Python surface-generation framework.
+  Record framework gaps and report them upstream with a bounded repro rather
+  than silently adding a parallel abstraction.
+- Rex hosts terminals; native harnesses own conversations. Dispatch Next owns operational
   identity, events, projections, addressed messages, and delivery attempts.
 - Keep logical conversation IDs, native session IDs, station IDs, and Rex
   block/process generations separate. Resume preserves a conversation; a fork
@@ -71,7 +78,7 @@ use a session named `radio-test`. Never use the active/default user session.**
 
 ## GitHub and stacks
 
-- Remote: private `outfitter-dev/rex-radio`; default branch: `main`.
+- Remote: private `outfitter-dev/dispatch-next`; default branch: `main`.
 - Work on a non-main branch and open a PR. Use Conventional Commit PR titles and
   descriptive commits. Stage specific files; never sweep up local state or notes
   unrelated to the change.

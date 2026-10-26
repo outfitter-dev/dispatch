@@ -2,21 +2,24 @@
 
 Updated: 2026-10-26.
 
-Rex Radio has a private project repository and a curated design record. No
+Dispatch Next has a private project repository and a curated design record. No
 application runtime, daemon, hook package, database, CLI, MCP surface, or UI has
 been implemented in this repository. Earlier SessionStart and Codex-fork probes
 are evidence for those narrow behaviors only.
 
 ## Current decisions
 
-- Working product name: **Rex Radio**. Intended command: `rexr`. Whether this
-  becomes the successor to Dispatch is under discussion below.
+- Working project/repository name: **Dispatch Next** (`dispatch-next`), renamed
+  from Rex Radio on 2026-10-26. Final product and CLI names remain open; `rexr`
+  examples in earlier research are provisional, not an installed command.
 - Rex supplies terminal hosting, panes, remote terminal access, and navigation.
-  Radio supplies stable agent identity, native-event history, attention, durable
+  Dispatch Next supplies stable agent identity, native-event history, attention, durable
   addressed messages, and later bounded task coordination.
 - Begin as one focused Bun/TypeScript application with SQLite as the local source
   of truth and Trails/Zod contracts shared across intentional CLI and MCP
   surfaces.
+- Use this as a Trails dogfood application, exercising shared authored contracts
+  and surfacing framework gaps upstream instead of building a parallel framework.
 - Keep logical agent identity, Radio conversation identity, native provider
   session, station, Rex server/session/block, and process generation distinct.
 - Prefer native provider delivery; use hook context presentation where supported;
@@ -53,8 +56,10 @@ On 2026-10-26, Matt raised whether this project should supersede Dispatch
 entirely: preserve its product intent while rebuilding around Rex and
 Bun/TypeScript, rather than maintaining a separate Radio product alongside the
 Python implementation. He also expressed a preference against carrying forward
-the existing Python implementation. No rename, migration, or retirement decision
-has been made.
+the existing Python implementation. Matt subsequently approved renaming the
+working repository and local folder to `dispatch-next` and reaffirmed Trails
+dogfooding. Migration, final naming, and retirement of original Dispatch remain
+separate decisions.
 
 The proposed scope overlaps Dispatch's intended control plane: native-session
 identity, observation, attention, addressed messaging, receipts, work coordination,

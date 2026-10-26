@@ -1,4 +1,9 @@
-# Rex Radio project notes
+# Dispatch Next project notes
+
+Working repository: `outfitter-dev/dispatch-next`, renamed from `rex-radio` on
+2026-10-26. This is the Rex-backed Dispatch successor exploration and a Trails
+dogfood application. Historical notes retain Radio terminology where it records
+the earlier proposal; final product and CLI naming remain open.
 
 These documents hold the current product direction and the evidence behind it.
 Update them when a decision changes or a runtime proof narrows a claim. Keep
