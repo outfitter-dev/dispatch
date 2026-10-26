@@ -14,6 +14,7 @@
       },
       "devDependencies": {
         "@ontrails/testing": "0.2.4",
+        "@ontrails/topography": "0.2.4",
         "@ontrails/trails": "0.2.4",
         "@ontrails/warden": "0.2.4",
         "@types/bun": "^1.3.11",
@@ -24,6 +25,9 @@
         "ultracite": "7.6.2",
       },
     },
+  },
+  "patchedDependencies": {
+    "@ontrails/warden@0.2.4": "patches/@ontrails%2Fwarden@0.2.4.patch",
   },
   "packages": {
     "@babel/runtime": ["@babel/runtime@7.29.10", "", {}, "sha512-NpugTzbKgGrNe45Ui32cN8vCFFMxVtP/9rtfwv0nP5FRDAjvYBxJcLVpYA9mr1jxP6cnIT7x9LUzuDTbWYYNRA=="],

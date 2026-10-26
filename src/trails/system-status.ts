@@ -3,28 +3,28 @@ import { z } from 'zod';
 
 const systemStatusOutput = z.object({
   agentRuntimeAvailable: z.literal(false),
-  implementationStatus: z.literal('foundation-only'),
+  implementationStatus: z.literal('local-observation'),
   service: z.literal('dispatch-next'),
 });
 
 export const systemStatus = trail('system.status', {
   description:
-    'Report the Dispatch Next scaffold state without claiming an agent runtime is available',
+    'Report available local observation capabilities without claiming an active agent runtime',
   examples: [
     {
       expected: {
         agentRuntimeAvailable: false,
-        implementationStatus: 'foundation-only',
+        implementationStatus: 'local-observation',
         service: 'dispatch-next',
       },
       input: {},
-      name: 'Foundation status',
+      name: 'Local observation status',
     },
   ],
   implementation: () =>
     Result.ok({
       agentRuntimeAvailable: false as const,
-      implementationStatus: 'foundation-only' as const,
+      implementationStatus: 'local-observation' as const,
       service: 'dispatch-next' as const,
     }),
   input: z.object({}).default({}),
