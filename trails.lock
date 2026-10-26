@@ -6,7 +6,7 @@
     "entities": 0,
     "resources": 1,
     "signals": 0,
-    "trails": 5
+    "trails": 8
   },
   "topoGraph": {
     "activationGraph": {
@@ -18,6 +18,267 @@
     },
     "activationSources": {},
     "entries": [
+      {
+        "cli": {
+          "path": [
+            "agent",
+            "authorize"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "agent",
+                "authorize"
+              ],
+              "source": "derived",
+              "target": "agent.authorize"
+            }
+          ]
+        },
+        "description": "Record explicit local operator authority for one exact native identity generation",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "canonicalConversationId": "rs_00000000000000000000000001",
+              "confirm": true,
+              "expectedGeneration": 0,
+              "nativeSessionId": "018f1f04-95d1-7b31-b90f-fdfb913ad650",
+              "operatorReference": "example:missing-identity",
+              "profileKey": "default",
+              "provider": "codex",
+              "stationId": "st_00000000000000000000000001"
+            },
+            "kind": "error",
+            "name": "Reject a missing identity without seeding mock identity state",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "agent.authorize",
+        "idempotent": true,
+        "input": {
+          "properties": {
+            "canonicalConversationId": {
+              "description": "Full canonical logical conversation ID to authorize",
+              "type": "string"
+            },
+            "confirm": {
+              "description": "Explicit operator confirmation; must be true",
+              "type": "boolean"
+            },
+            "expectedGeneration": {
+              "description": "Current binding generation for compare-and-set fencing",
+              "type": "number"
+            },
+            "nativeSessionId": {
+              "description": "Exact provider-native session UUID selected by the operator",
+              "type": "string"
+            },
+            "operatorReference": {
+              "description": "Bounded reference to the operator approval or local action",
+              "type": "string"
+            },
+            "processPid": {
+              "description": "Optional corroborated process PID association; never liveness proof",
+              "type": "number"
+            },
+            "profileKey": {
+              "description": "Exact local provider profile or account key",
+              "type": "string"
+            },
+            "provider": {
+              "description": "Native provider that owns the selected conversation",
+              "enum": [
+                "claude",
+                "codex"
+              ],
+              "type": "string"
+            },
+            "rexBlockId": {
+              "description": "Optional corroborated Rex block ID; not a verification claim",
+              "type": "string"
+            },
+            "rexInstanceId": {
+              "description": "Optional corroborated Rex instance ID; not a verification claim",
+              "type": "string"
+            },
+            "rexServer": {
+              "description": "Optional corroborated Rex server name; not a verification claim",
+              "type": "string"
+            },
+            "rexSessionId": {
+              "description": "Optional corroborated Rex session ID; not a verification claim",
+              "type": "string"
+            },
+            "stationId": {
+              "description": "Exact registered local station ID",
+              "type": "string"
+            }
+          },
+          "required": [
+            "canonicalConversationId",
+            "confirm",
+            "expectedGeneration",
+            "nativeSessionId",
+            "operatorReference",
+            "profileKey",
+            "provider",
+            "stationId"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "authorizedAt": {
+              "type": "string"
+            },
+            "binding": {
+              "properties": {
+                "authority": {
+                  "const": "manage"
+                },
+                "boundAt": {
+                  "type": "string"
+                },
+                "conversationId": {
+                  "type": "string"
+                },
+                "endedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "generation": {
+                  "type": "number"
+                },
+                "nativeConversationId": {
+                  "type": "string"
+                },
+                "processPid": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "profileKey": {
+                  "type": "string"
+                },
+                "provider": {
+                  "enum": [
+                    "claude",
+                    "codex"
+                  ],
+                  "type": "string"
+                },
+                "rexBlockId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "rexInstanceId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "rexServer": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "rexSessionId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "stationId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "authority",
+                "boundAt",
+                "conversationId",
+                "endedAt",
+                "generation",
+                "nativeConversationId",
+                "processPid",
+                "profileKey",
+                "provider",
+                "rexBlockId",
+                "rexInstanceId",
+                "rexServer",
+                "rexSessionId",
+                "stationId"
+              ],
+              "type": "object"
+            },
+            "currentAssociationProvesLiveness": {
+              "const": false
+            },
+            "nativeIdentityEvidence": {
+              "const": "operator-attestation"
+            },
+            "operatorReference": {
+              "type": "string"
+            },
+            "processLivenessVerified": {
+              "const": false
+            },
+            "rexAssociationVerified": {
+              "const": false
+            }
+          },
+          "required": [
+            "authorizedAt",
+            "binding",
+            "currentAssociationProvesLiveness",
+            "nativeIdentityEvidence",
+            "operatorReference",
+            "processLivenessVerified",
+            "rexAssociationVerified"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
       {
         "cli": {
           "path": [
@@ -529,6 +790,125 @@
           "required": [
             "agents",
             "nextCursor"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "agent",
+            "register"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "agent",
+                "register"
+              ],
+              "source": "derived",
+              "target": "agent.register"
+            }
+          ]
+        },
+        "description": "Register or resume an exact local native session as an observe-only logical identity",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "nativeSessionId": "018f1f04-95d1-7b31-b90f-fdfb913ad650",
+              "profileKey": "default",
+              "provider": "codex",
+              "stationId": "st_00000000000000000000000001"
+            },
+            "kind": "error",
+            "name": "Reject a missing station without seeding mock identity state",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "agent.register",
+        "idempotent": true,
+        "input": {
+          "properties": {
+            "alias": {
+              "description": "Optional 1-80 character local alias using letters, numbers, dots, underscores, or hyphens; one leading @ is ignored, rs_ is reserved, and aliases never grant authority",
+              "type": "string"
+            },
+            "nativeSessionId": {
+              "description": "Exact provider-native session UUID selected by the operator",
+              "type": "string"
+            },
+            "profileKey": {
+              "description": "Exact local provider profile or account key",
+              "type": "string"
+            },
+            "provider": {
+              "description": "Native provider that owns the selected conversation",
+              "enum": [
+                "claude",
+                "codex"
+              ],
+              "type": "string"
+            },
+            "stationId": {
+              "description": "Exact registered local station ID",
+              "type": "string"
+            }
+          },
+          "required": [
+            "nativeSessionId",
+            "profileKey",
+            "provider",
+            "stationId"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "authority": {
+              "const": "observe"
+            },
+            "canonicalConversationId": {
+              "type": "string"
+            },
+            "created": {
+              "type": "boolean"
+            },
+            "nativeSessionId": {
+              "type": "string"
+            },
+            "profileKey": {
+              "type": "string"
+            },
+            "provider": {
+              "enum": [
+                "claude",
+                "codex"
+              ],
+              "type": "string"
+            },
+            "stationId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "authority",
+            "canonicalConversationId",
+            "created",
+            "nativeSessionId",
+            "profileKey",
+            "provider",
+            "stationId"
           ],
           "type": "object"
         },
@@ -1374,6 +1754,77 @@
         "surfaces": []
       },
       {
+        "cli": {
+          "path": [
+            "station",
+            "ensure"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "station",
+                "ensure"
+              ],
+              "source": "derived",
+              "target": "station.ensure"
+            }
+          ]
+        },
+        "description": "Create or return one canonical local station identity without discovery or native I/O",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "expectedMatch": {
+              "name": "local"
+            },
+            "input": {},
+            "kind": "success",
+            "name": "Ensure the default local station",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "station.ensure",
+        "idempotent": true,
+        "input": {
+          "properties": {
+            "name": {
+              "default": "local",
+              "description": "Local station name containing 1-80 characters",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "createdAt": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "createdAt",
+            "id",
+            "name"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
         "exampleCount": 0,
         "healthcheck": true,
         "id": "store.identity",
@@ -1471,6 +1922,228 @@
       "collisions": [],
       "excluded": [],
       "exports": [
+        {
+          "description": "Record explicit local operator authority for one exact native identity generation",
+          "exportName": "agentAuthorize",
+          "input": {
+            "properties": {
+              "canonicalConversationId": {
+                "description": "Full canonical logical conversation ID to authorize",
+                "type": "string"
+              },
+              "confirm": {
+                "description": "Explicit operator confirmation; must be true",
+                "type": "boolean"
+              },
+              "expectedGeneration": {
+                "description": "Current binding generation for compare-and-set fencing",
+                "type": "number"
+              },
+              "nativeSessionId": {
+                "description": "Exact provider-native session UUID selected by the operator",
+                "type": "string"
+              },
+              "operatorReference": {
+                "description": "Bounded reference to the operator approval or local action",
+                "type": "string"
+              },
+              "processPid": {
+                "description": "Optional corroborated process PID association; never liveness proof",
+                "type": "number"
+              },
+              "profileKey": {
+                "description": "Exact local provider profile or account key",
+                "type": "string"
+              },
+              "provider": {
+                "description": "Native provider that owns the selected conversation",
+                "enum": [
+                  "claude",
+                  "codex"
+                ],
+                "type": "string"
+              },
+              "rexBlockId": {
+                "description": "Optional corroborated Rex block ID; not a verification claim",
+                "type": "string"
+              },
+              "rexInstanceId": {
+                "description": "Optional corroborated Rex instance ID; not a verification claim",
+                "type": "string"
+              },
+              "rexServer": {
+                "description": "Optional corroborated Rex server name; not a verification claim",
+                "type": "string"
+              },
+              "rexSessionId": {
+                "description": "Optional corroborated Rex session ID; not a verification claim",
+                "type": "string"
+              },
+              "stationId": {
+                "description": "Exact registered local station ID",
+                "type": "string"
+              }
+            },
+            "required": [
+              "canonicalConversationId",
+              "confirm",
+              "expectedGeneration",
+              "nativeSessionId",
+              "operatorReference",
+              "profileKey",
+              "provider",
+              "stationId"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "authorizedAt": {
+                "type": "string"
+              },
+              "binding": {
+                "properties": {
+                  "authority": {
+                    "const": "manage"
+                  },
+                  "boundAt": {
+                    "type": "string"
+                  },
+                  "conversationId": {
+                    "type": "string"
+                  },
+                  "endedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "generation": {
+                    "type": "number"
+                  },
+                  "nativeConversationId": {
+                    "type": "string"
+                  },
+                  "processPid": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "profileKey": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "enum": [
+                      "claude",
+                      "codex"
+                    ],
+                    "type": "string"
+                  },
+                  "rexBlockId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rexInstanceId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rexServer": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rexSessionId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "stationId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "authority",
+                  "boundAt",
+                  "conversationId",
+                  "endedAt",
+                  "generation",
+                  "nativeConversationId",
+                  "processPid",
+                  "profileKey",
+                  "provider",
+                  "rexBlockId",
+                  "rexInstanceId",
+                  "rexServer",
+                  "rexSessionId",
+                  "stationId"
+                ],
+                "type": "object"
+              },
+              "currentAssociationProvesLiveness": {
+                "const": false
+              },
+              "nativeIdentityEvidence": {
+                "const": "operator-attestation"
+              },
+              "operatorReference": {
+                "type": "string"
+              },
+              "processLivenessVerified": {
+                "const": false
+              },
+              "rexAssociationVerified": {
+                "const": false
+              }
+            },
+            "required": [
+              "authorizedAt",
+              "binding",
+              "currentAssociationProvesLiveness",
+              "nativeIdentityEvidence",
+              "operatorReference",
+              "processLivenessVerified",
+              "rexAssociationVerified"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "agent.authorize"
+        },
         {
           "description": "List a bounded snapshot of locally registered agents and evidence-qualified state",
           "exportName": "agentList",
@@ -1957,6 +2630,90 @@
             "store.identity"
           ],
           "trailId": "agent.list"
+        },
+        {
+          "description": "Register or resume an exact local native session as an observe-only logical identity",
+          "exportName": "agentRegister",
+          "input": {
+            "properties": {
+              "alias": {
+                "description": "Optional 1-80 character local alias using letters, numbers, dots, underscores, or hyphens; one leading @ is ignored, rs_ is reserved, and aliases never grant authority",
+                "type": "string"
+              },
+              "nativeSessionId": {
+                "description": "Exact provider-native session UUID selected by the operator",
+                "type": "string"
+              },
+              "profileKey": {
+                "description": "Exact local provider profile or account key",
+                "type": "string"
+              },
+              "provider": {
+                "description": "Native provider that owns the selected conversation",
+                "enum": [
+                  "claude",
+                  "codex"
+                ],
+                "type": "string"
+              },
+              "stationId": {
+                "description": "Exact registered local station ID",
+                "type": "string"
+              }
+            },
+            "required": [
+              "nativeSessionId",
+              "profileKey",
+              "provider",
+              "stationId"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "authority": {
+                "const": "observe"
+              },
+              "canonicalConversationId": {
+                "type": "string"
+              },
+              "created": {
+                "type": "boolean"
+              },
+              "nativeSessionId": {
+                "type": "string"
+              },
+              "profileKey": {
+                "type": "string"
+              },
+              "provider": {
+                "enum": [
+                  "claude",
+                  "codex"
+                ],
+                "type": "string"
+              },
+              "stationId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "authority",
+              "canonicalConversationId",
+              "created",
+              "nativeSessionId",
+              "profileKey",
+              "provider",
+              "stationId"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "agent.register"
         },
         {
           "description": "Show one exact local agent identity, native scope, binding, and observation state",
@@ -2698,6 +3455,45 @@
           "trailId": "observation.import"
         },
         {
+          "description": "Create or return one canonical local station identity without discovery or native I/O",
+          "exportName": "stationEnsure",
+          "input": {
+            "properties": {
+              "name": {
+                "default": "local",
+                "description": "Local station name containing 1-80 characters",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "createdAt": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "id",
+              "name"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "station.ensure"
+        },
+        {
           "description": "Report available local observation capabilities without claiming an active agent runtime",
           "exportName": "systemStatus",
           "input": {
@@ -2740,6 +3536,6 @@
     },
     "topoGraphSchemaVersion": 4
   },
-  "topoGraphHash": "b5bd74a47bb4dcfc99e112d3c0852cb9e01ccf9b8c166ce7b37420a251447fe5",
+  "topoGraphHash": "456d9a21841dcad244ab2a7e890f95295ebdba3330631dbc18bc31a53971b746",
   "version": 5
 }
