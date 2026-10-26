@@ -1,0 +1,97 @@
+# AGENTS.md
+
+Rex Radio (`rexr`) is a local agent operations service backed by Rex. This
+repository currently contains project design and research, not a runtime.
+
+## Start here
+
+- Read `docs/project/README.md` and its current-state notes before substantial work.
+- Keep project decisions, open questions, evidence, and handoffs in `docs/project/`.
+- Update affected notes in the same change as implementation. Separate agreed
+  direction, proposals, source observations, and behavior actually verified live.
+- Historical external notes provide context; this repository's maintained project
+  docs are the working source of truth for Radio.
+
+## Rex isolation: use `radio-test`
+
+**All Rex-driven testing, agent launches, shell commands, and injected input must
+use a session named `radio-test`. Never use the active/default user session.**
+
+- Inspect the installed Rex CLI help before relying on command syntax. Resolve
+  and explicitly target the intended server and `radio-test` session, then verify
+  the block/pane identity before every operation that can send input or change it.
+- If the session does not exist, create a dedicated `radio-test` session on the
+  intended server. Use disposable blocks and synthetic agent conversations there.
+- A matching name alone does not prove ownership. If `radio-test` contains
+  unfamiliar or active work, inspect it and coordinate before reusing it. Never
+  interrupt, clear, close, or overwrite that work to make room for a test.
+- Avoid global or unscoped Rex mutations, focus changes, and terminal input.
+  Read-only inventory can locate the test session; it grants no control authority.
+- Track the exact resources a test creates. Clean up only those resources once
+  their ownership and inactivity are established. Do not stop or restart shared
+  Rex servers, replace global hooks, or alter existing user agent sessions as
+  incidental test setup.
+- Ordinary repository commands can run directly in the working directory. If
+  they are executed through Rex, the same `radio-test` targeting rule applies.
+
+## Architecture and correctness
+
+- Intended stack: Bun, strict TypeScript, `bun:sqlite`, and authored Trails/Zod
+  contracts for CLI/MCP. Verify current APIs before introducing dependencies.
+- Rex hosts terminals; native harnesses own conversations. Radio owns operational
+  identity, events, projections, addressed messages, and delivery attempts.
+- Keep logical conversation IDs, native session IDs, station IDs, and Rex
+  block/process generations separate. Resume preserves a conversation; a fork
+  creates a new conversation with lineage.
+- Prefer supported provider-native delivery. Hooks can supply context and events;
+  they do not universally wake idle agents. Guarded terminal input is a fallback
+  whose write success does not prove provider acceptance.
+- Persist intent and freeze the target before provider I/O. An unknown submission
+  outcome requires reconciliation; never blindly resend or switch transports.
+- Separate inbox storage, activation, provider acceptance, explicit acknowledgment,
+  task acceptance, and task completion. Idle is not task completion.
+- Discovery grants no write authority. Preserve human/native runtime ownership.
+- Keep provider transcripts canonical. Store bounded evidence and references;
+  expose freshness, partiality, gaps, and unknown state instead of guessing.
+- No secrets, credentials, private transcripts, or personal test payloads in Git.
+
+## Scope and verification
+
+- Make the smallest useful change. Start with fixed Claude/Codex adapters and one
+  local proof before adding provider frameworks, network services, or policy engines.
+- Keep modules focused. Prefer existing primitives over speculative abstractions.
+- Define the outcome and the smallest check that proves it before implementation.
+- Use test-first development for new domain behavior. Once executable code exists,
+  follow its package scripts for tests, typechecking, lint, and build; do not claim
+  those checks exist or passed during this documentation-only bootstrap.
+- For provider/Rex integration claims, record versions, exact target identities,
+  expected/observed evidence, and unresolved limitations. Synthetic transport
+  success alone is not an end-to-end messaging proof.
+- Preserve unrelated dirty work. Coordinate parallel writers and worktree owners.
+
+## GitHub and stacks
+
+- Remote: private `outfitter-dev/rex-radio`; default branch: `main`.
+- Work on a non-main branch and open a PR. Use Conventional Commit PR titles and
+  descriptive commits. Stage specific files; never sweep up local state or notes
+  unrelated to the change.
+- Use the `gh-stack` skill and canonical `gh stack` commands for dependent PRs.
+  Use one stack manager; do not mix Graphite operations into a GitHub stack.
+- For a new stack: `gh stack init <branch> --base main`. For another dependent
+  layer: `gh stack add <branch>`. Commit each concern on its owning layer.
+- Inspect with `gh stack view --json`; submit unattended with
+  `gh stack submit --auto --remote origin` to create draft PRs.
+- Keep PRs draft until applicable CI passes. Resolve review feedback before
+  readiness. Do not infer merge authorization from green checks.
+- Before rebase/sync/history rewrites, inspect worktrees and coordinate affected
+  writers. Verify ancestry and remote heads afterward; stack metadata alone is
+  not proof of synchronization or passing CI.
+- Use issue-recommended branch names when work maps to a tracked issue; otherwise
+  use `<kind>/<scope>/<slug>`. Keep intent and divergence documented in its issue.
+
+## Keeping notes current
+
+Record decisions with a date, rationale, and status. When a decision changes,
+mark the old one superseded and link the replacement. Preserve research as dated
+evidence rather than silently rewriting historical claims into current behavior.
+Use concise handoffs with what works, what is unproven, and the next concrete check.
