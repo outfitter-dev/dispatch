@@ -9,7 +9,8 @@ are evidence for those narrow behaviors only.
 
 ## Current decisions
 
-- Product name: **Rex Radio**. Intended command: `rexr`.
+- Working product name: **Rex Radio**. Intended command: `rexr`. Whether this
+  becomes the successor to Dispatch is under discussion below.
 - Rex supplies terminal hosting, panes, remote terminal access, and navigation.
   Radio supplies stable agent identity, native-event history, attention, durable
   addressed messages, and later bounded task coordination.
@@ -46,8 +47,37 @@ Use disposable Claude and Codex agents inside the explicitly targeted
 This proves the local slice. Human coexistence, resume/fork/import, automatic
 handoff, cross-station delivery, and broader policy remain later gates.
 
+## Direction under discussion: a Rex-backed Dispatch successor
+
+On 2026-10-26, Matt raised whether this project should supersede Dispatch
+entirely: preserve its product intent while rebuilding around Rex and
+Bun/TypeScript, rather than maintaining a separate Radio product alongside the
+Python implementation. He also expressed a preference against carrying forward
+the existing Python implementation. No rename, migration, or retirement decision
+has been made.
+
+The proposed scope overlaps Dispatch's intended control plane: native-session
+identity, observation, attention, addressed messaging, receipts, work coordination,
+and eventual station networking. A successor could preserve those contracts while
+replacing the runtime and implementation. That would be a product continuation
+and architectural rewrite, not an incremental code refactor.
+
+Rex is the selected terminal anchor. The hypothesis is that a consistent host
+reduces the old terminal/cockpit integration burden; end-to-end reliability still
+requires native provider identity, delivery evidence, ownership, and restart
+proofs. Terminal access alone does not establish message processing or completion.
+
+Evaluate replacement by proving a complete local Claude/Codex workflow in
+`radio-test`, then mapping the remaining Dispatch capabilities and actual users
+to explicit carry-forward, defer, or retire decisions. Preserve the old system
+and its evidence until a replacement and migration decision is made. The current
+repository is the working location while product naming remains open.
+
 ## Open questions
 
+- Should this become the next implementation of Dispatch, with Rex as its
+  runtime anchor, or remain a separate product? What existing workflows and
+  compatibility commitments must a replacement preserve?
 - Which provider-native Claude route can wake or address the existing owner with
   evidence comparable to Codex's queue operation?
 - What exact Rex identity and input protections are available for a safe terminal
