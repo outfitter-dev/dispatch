@@ -2,9 +2,11 @@
 
 Date: 2026-10-26. Read-only documentation/source audit. Installed CLI versions:
 Claude Code 2.1.310 and Codex 0.164.0. No new hooks installed, sessions started,
-messages sent, or broad runtime conformance tests run. Earlier work in this
-conversation verified SessionStart identity recording and a real Codex fork;
-that does not establish the rest of this matrix as runtime-tested.
+messages sent, or broad runtime conformance tests run. Earlier exploratory
+SessionStart and Codex-fork observations lack a reproducible evidence packet
+here and remain unqualified. This map records documented coverage; runtime
+claims require a dated proof with exact targets, expected/observed results,
+and cleanup evidence.
 
 ## Scope and sources
 
