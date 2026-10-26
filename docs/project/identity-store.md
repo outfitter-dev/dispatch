@@ -15,9 +15,12 @@ uniquely; ambiguous prefixes fail visibly.
 Native keys include station, provider, profile, and native conversation ID.
 Registering the same key is idempotent and preserves the logical ID. Explicit
 forks require an unused native key and a parent from the same station, provider,
-and profile. A new logical identity retains its parent relationship.
+and profile. A new logical identity retains its parent relationship. If a fork
+response is uncertain, reconcile by registering the same scoped native key
+before requesting another fork; registration returns the existing fork.
 
-Aliases are normalized and scoped to station/provider; provider-qualified
+Aliases are normalized and scoped to station/provider; the `rs_` prefix is
+reserved for canonical conversation IDs and cannot be assigned as an alias. Provider-qualified
 references disambiguate otherwise identical names. Assigning an existing alias
 to another conversation conflicts. A conversation can acquire another alias
 without changing its ID. Full canonical IDs remain location-independent.
@@ -42,7 +45,11 @@ and immediate provider checks must establish those facts before delivery.
 
 The lazy `store.identity` Trails resource uses an absolute DISPATCH_NEXT_DB
 override, otherwise XDG_STATE_HOME or the standard local state directory:
-`~/.local/state/dispatch-next/dispatch.db`. The in-memory resource mock and
+`~/.local/state/dispatch-next/dispatch.db`. Empty XDG_STATE_HOME falls back to
+the absolute home directory; a nonempty relative state/home path is rejected.
+No fallback depends on the current working directory. Resource health performs
+a bounded schema read and reports an error for unavailable storage.
+The in-memory resource mock and
 isolated test databases never touch native provider storage.
 
 Database, WAL, and SHM files are private 0600 files. Final-component symlinks

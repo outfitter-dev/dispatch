@@ -7,6 +7,7 @@ import { ConversationRepository } from './conversations.js';
 import {
   defaultIdentityStoreDependencies,
   openIdentityDatabase,
+  pingIdentityDatabase,
 } from './database.js';
 import type { IdentityStoreError } from './errors.js';
 import type {
@@ -40,6 +41,10 @@ export class IdentityStore {
     this.database.close();
   }
 
+  health(): Trails.Result<{ status: 'healthy' }, Trails.InternalError> {
+    return pingIdentityDatabase(this.database);
+  }
+
   /**
    * Internal consumers such as the event and inbox stores use this exact
    * handle so cross-domain writes can share one SQLite transaction.
@@ -64,6 +69,10 @@ export class IdentityStore {
     return this.conversations.registerConversation(input);
   }
 
+  /**
+   * Fork creation requires an unused native key. After an uncertain response,
+   * reconcile that key with registerConversation before minting another fork.
+   */
   forkConversation(
     input: RegisterConversationInput & { parentId: string }
   ): Trails.Result<Conversation, IdentityStoreError> {

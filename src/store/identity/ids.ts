@@ -37,6 +37,13 @@ export const normalizeAlias = (
 > => {
   const display = alias.trim().replace(/^@/, '');
   const normalized = display.toLocaleLowerCase('en-US');
+  if (normalized.startsWith('rs_')) {
+    return Trails.Result.err(
+      new Trails.ValidationError(
+        'Conversation aliases cannot use the reserved rs_ identity prefix'
+      )
+    );
+  }
   if (
     display.length === 0 ||
     display.length > 80 ||
