@@ -1,0 +1,101 @@
+import { Result, trail } from '@ontrails/core';
+import type { TrailsError } from '@ontrails/core';
+import { z } from 'zod';
+
+import { sendMessage } from '../messaging/actions.js';
+import {
+  activationSchema,
+  bodyInput,
+  idempotencyInput,
+  messageSchema,
+  operatorActorInput,
+  providerSchema,
+} from '../messaging/schemas.js';
+import { operatorPrincipal, withBoundActor } from '../messaging/context.js';
+import { identityStoreResource } from '../services/identity.js';
+import { inboxServicesFrom } from '../services/inbox.js';
+
+const sendFields = {
+  activation: activationSchema
+    .default('inbox_only')
+    .describe('Store only or request a later delivery attempt'),
+  body: bodyInput,
+  idempotencyKey: idempotencyInput,
+  recipientProvider: providerSchema
+    .optional()
+    .describe(
+      'Provider discriminator when the recipient reference is ambiguous'
+    ),
+  recipientReference: z
+    .string()
+    .min(1)
+    .describe('Recipient actor ID, native ID, or alias in the sender station'),
+};
+
+const output = z.object({ message: messageSchema });
+
+export const messageSend = trail('message.send', {
+  description: 'Admit one addressed message as an explicit local operator',
+  examples: [
+    {
+      error: 'NotFoundError',
+      input: {
+        actorId: 'rs_00000000000000000000000001',
+        body: 'Hello',
+        idempotencyKey: 'example-send',
+        operatorReference: 'operator/example',
+        recipientReference: 'recipient',
+      },
+      name: 'Missing local actor',
+    },
+  ],
+  implementation: (
+    input,
+    context
+  ): Result<z.infer<typeof output>, TrailsError> => {
+    const resolved = inboxServicesFrom(context);
+    if (resolved.isErr()) {
+      return resolved;
+    }
+    const services = resolved.value;
+    const actor = operatorPrincipal(services, context, input);
+    if (actor.isErr()) {
+      return actor;
+    }
+    const sent = sendMessage(services, actor.value, input);
+    return sent.isErr()
+      ? Result.err(sent.error)
+      : Result.ok({ message: sent.value });
+  },
+  input: z.object({ ...operatorActorInput, ...sendFields }),
+  intent: 'write',
+  output,
+  permit: 'public',
+  resources: [identityStoreResource],
+});
+
+export const createActorMessageSend = () =>
+  trail('message.send', {
+    description: 'Send one message as the actor bound to this MCP process',
+    implementation: (
+      input,
+      context
+    ): Result<z.infer<typeof output>, TrailsError> => {
+      const resolved = inboxServicesFrom(context);
+      if (resolved.isErr()) {
+        return resolved;
+      }
+      const services = resolved.value;
+      return withBoundActor(services, context, (actor) => {
+        const sent = sendMessage(services, actor, input);
+        return sent.isErr()
+          ? Result.err(sent.error)
+          : Result.ok({ message: sent.value });
+      });
+    },
+    input: z.object(sendFields),
+    intent: 'write',
+    output,
+    permit: 'public',
+    resources: [identityStoreResource],
+  });

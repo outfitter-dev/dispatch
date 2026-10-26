@@ -8,7 +8,8 @@ read-only contract plus real CLI/MCP entrypoints and verification tooling. It
 now includes an internal SQLite identity store under DIS-99 and durable local
 observation under DIS-100. DIS-101 adds bounded read-only agent and event
 inspection through the real CLI and MCP surfaces. DIS-107 adds explicit local
-station enrollment and generation-fenced operator authority. Messaging, a daemon, and UI
+station enrollment and generation-fenced operator authority. DIS-102 adds durable
+inboxes and actor-bound MCP. Provider delivery, a daemon, and UI
 are still pending. DIS-106 adds a separate provisional native-hook capture feed; it is not
 the planned identity/event database. Earlier SessionStart and Codex-fork probes remain evidence for those
 narrow behaviors only.
@@ -215,3 +216,14 @@ binding and append-only operator attestation commit atomically. Retained Rex/
 process associations remain unverified routing evidence and never prove
 liveness. All three write trails are excluded from MCP; they perform no provider,
 Rex, terminal, or launch I/O.
+
+## Durable correspondence implementation
+
+DIS-102 adds [addressed messages and actor-bound MCP](messaging.md), sharing the
+identity resource's SQLite connection. Admission freezes recipient routing and
+idempotency; explicit read/ACK/reply facts preserve actor provenance. Attempt
+inspection and operator reconciliation keep unknown outcomes and retry holds
+visible after restart. The ordinary MCP process remains read-only. The separate
+actor process exposes six scoped correspondence operations and revalidates its
+exact managed binding on every operation. Native provider submission follows in
+DIS-103/104.
