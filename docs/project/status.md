@@ -65,7 +65,7 @@ native integration assumptions alongside it. Linear owns live execution status.
 ## First execution evidence
 
 - **DIS-97:** runnable foundation is in [PR #2](https://github.com/outfitter-dev/dispatch-next/pull/2),
-  stacked on the documentation bootstrap. Local full verification passes nine
+  stacked on the documentation bootstrap. Local full verification passes ten
   tests plus typecheck, lint/format, topology validation, build, and Warden.
   This proves CLI/MCP foundation behavior, not provider integration.
 - **DIS-98:** a [bounded native probe](proofs/2026-10-26-native-provider-probe.md)
