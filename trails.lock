@@ -4,7 +4,7 @@
   },
   "summary": {
     "entities": 0,
-    "resources": 0,
+    "resources": 1,
     "signals": 0,
     "trails": 1
   },
@@ -18,6 +18,13 @@
     },
     "activationSources": {},
     "entries": [
+      {
+        "exampleCount": 0,
+        "healthcheck": true,
+        "id": "store.identity",
+        "kind": "resource",
+        "surfaces": []
+      },
       {
         "cli": {
           "path": [
@@ -132,6 +139,6 @@
     },
     "topoGraphSchemaVersion": 4
   },
-  "topoGraphHash": "cfd793651d15be1ebfa50573e99c4aa5610b9387c4191aee24e488e366e2883c",
+  "topoGraphHash": "8cba19832264d2a52a0a16867ead6e5220158405163fe158bc4d2613f0ea3abc",
   "version": 5
 }

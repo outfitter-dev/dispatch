@@ -18,6 +18,8 @@ Start with [Project status](status.md), then use:
   bounds, local capture location, and rollback.
 - [First native provider probe](proofs/2026-10-26-native-provider-probe.md) for
   the bounded Codex queue/ACK proof, Claude observation, and remaining limits.
+- [Stable identity store](identity-store.md) for DIS-99 schema, reference rules,
+  resource path, and generation semantics.
 - [Architecture](architecture.md) for the proposed product, identity, storage,
   messaging, station, import, and delivery model.
 - [Hook capability map](hook-capability-map.md) for current Claude/Codex event

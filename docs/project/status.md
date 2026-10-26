@@ -5,8 +5,8 @@ Updated: 2026-10-26.
 Dispatch Next has a private project repository, curated design record, and a
 runnable Trails foundation under DIS-97. The foundation provides one public
 read-only contract plus real CLI/MCP entrypoints and verification tooling. It
-does not implement agent identity, durable state projection, messaging, a daemon,
-or UI. DIS-106 adds a separate provisional native-hook capture feed; it is not
+now includes an internal SQLite identity store under DIS-99. Durable state
+projection, messaging, a daemon, and UI are still pending. DIS-106 adds a separate provisional native-hook capture feed; it is not
 the planned identity/event database. Earlier SessionStart and Codex-fork probes remain evidence for those
 narrow behaviors only.
 
@@ -166,3 +166,12 @@ repository is the working location while product naming remains open.
 
 Record an answer here only when it becomes a decision. Put supporting detail in
 the relevant project document and link to a bounded proof when one exists.
+
+
+## Identity implementation
+
+DIS-99 adds the [stable identity repository](identity-store.md): canonical
+128-bit conversation/station IDs, scoped native mappings, aliases, fork lineage,
+and generation-fenced runtime associations. A current association is persisted
+routing evidence, not proof that its process remains alive. The public CLI/MCP
+inspection surface follows under DIS-101.

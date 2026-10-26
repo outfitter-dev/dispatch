@@ -1,9 +1,10 @@
 import { topo } from '@ontrails/core';
 import { z } from 'zod';
 
+import * as identityResources from './services/identity.js';
 import * as systemStatus from './trails/system-status.js';
 
-export const app = topo('dispatch-next', systemStatus);
+export const app = topo('dispatch-next', systemStatus, identityResources);
 
 export const trailsOverlays = [
   {
