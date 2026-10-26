@@ -13,6 +13,14 @@ stop_hook_active flag. It adds a schema version and
 local capture timestamp. It does not read transcripts or retain prompt text,
 tool arguments/results, assistant text, notification messages, or credentials.
 
+Identifiers and tool names are bounded tokens (256 bytes); paths are bounded
+to 4096 bytes and reject control characters. Known lifecycle, permission, and
+notification values are preserved. Unrecognized enum strings become `unknown`,
+which is collector normalization rather than a value reported by the provider.
+Native hooks and local filesystem paths remain trusted metadata sources; these
+checks reduce accidental body capture and do not classify arbitrary strings as
+non-sensitive.
+
 These are provisional observations for DIS-100. A native session ID is not a
 logical Dispatch identity, a Stop event is not task completion, and a callback
 is not a message acknowledgment. This feed does not establish Rex ownership.
@@ -45,7 +53,49 @@ and [Codex hook reference](https://developers.openai.com/codex/hooks).
 
 ## Local installation
 
-The installed copy is independent of the working checkout:
+Run the checked-in installer from a clean checkout after installing the
+committed dependencies. Bun 1.4.2 and GNU coreutils `gtimeout` (macOS) or
+`timeout` (Linux) must be executable on PATH during installation:
+
+```sh
+bun install --frozen-lockfile
+bun bin/install-hooks.ts
+```
+
+The command bundles the collector, copies the wrapper, resolves and pins the
+current Bun/timeout paths, validates both settings files, and adds or updates
+only its owned handlers. An owned handler is replaced as a complete managed
+definition so the fail-open execution contract is enforced; custom fields
+inside that definition are not preserved. Run the same command to update an
+existing host; it
+does not add duplicate registrations. Existing unrelated settings and hook
+order are preserved. A clean checkout gives an exact source revision; a dirty
+checkout is recorded as `<HEAD>+dirty`, and the manifest also records hashes of
+the installed bundle and wrapper.
+
+Backups are scoped to this installation under `backups/<UTC timestamp>/` and
+include the pre-write provider settings. The private manifest records artifact
+and configuration hashes, installed source revision, and backup paths. Before
+changing installed artifacts, any prior active manifest is archived as
+`backups/<UTC timestamp>/install-manifest.previous.json` and the active receipt
+is invalidated. Only a fully verified success recreates the active manifest;
+an absent active manifest after failure means current installation state needs
+verification, while the prior receipt remains recoverable. Each
+configuration replacement is atomic and checks for concurrent edits immediately
+before writing, then verifies both committed files again before recording the
+manifest. The manifest is an installation receipt; later user edits can change
+the live settings. The two-provider operation is not one filesystem transaction:
+if a later step fails, the error identifies completed providers. Inspect that
+receipt and fix the reported condition, then rerun; do not restore entire old
+settings files over later user edits.
+
+Codex trust is tied to the individual handler definition. Updating only the
+bundle behind unchanged paths leaves the definition stable. Changing a pinned
+wrapper/runtime/timeout path or handler options requires reviewing that exact
+new definition through `/hooks` again. The installer never grants trust.
+
+On the verified Studio host, the installed copy is independent of the working
+checkout:
 
 - Runtime: `/Users/mg/.bun/bin/bun`, invoked with `--no-env-file`.
 - Timeout: `/opt/homebrew/bin/gtimeout`, pinned as an explicit wrapper argument.
@@ -54,14 +104,22 @@ The installed copy is independent of the working checkout:
 - Capture: `~/.local/state/dispatch-next/hooks/YYYY-MM-DD.jsonl` (UTC day).
 - Registrations: `~/.claude/settings.json` and `~/.codex/hooks.json`.
 
-Capture directories use mode 0700 and files mode 0600. There is no network,
+Capture directories use mode 0700 and files mode 0600. Direct symlinked state
+directories and log files are rejected; file permissions are applied through
+the opened regular-file descriptor. Each append uses one write with both a
+leading and trailing newline, and checks the UTF-8 byte count. Readers must ignore blank framing lines and report malformed fragments as observation gaps. That
+production reader is implemented separately under DIS-100; DIS-106 establishes
+the framing and failure boundary only. A partial record therefore cannot consume the next complete event. No concurrent
+writer truncates or repairs another writer's data. There is no network,
 daemon, automatic retention policy, or log-to-database import in this slice.
 The default state root respects XDG_STATE_HOME; DISPATCH_HOOK_STATE_DIR supports
 isolated storage verification. The timeout executable is pinned in each
 registration, not resolved from an ambient environment variable or PATH.
 
-Codex trusts exact hook definitions. Appending preserves existing handler keys;
-changed observer definitions require individual review again. Use `/hooks`,
+Codex trusts exact hook definitions. Preserving unrelated groups and their
+indices keeps their Codex trust keys stable. Dispatch-owned handlers are
+replaced as complete fail-open definitions; changed observer definitions
+require individual review again. Use `/hooks`,
 open the intended event and handler, verify its source and full command, then
 trust that handler. Do not infer activation in every already-running client
 from settings being present on disk.

@@ -5,7 +5,9 @@ import {
   mkdirSync,
   readFileSync,
   statSync,
+  symlinkSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -58,6 +60,7 @@ const readOnlyLog = (stateDirectory: string): Record<string, unknown>[] => {
   return readFileSync(join(stateDirectory, files[0] ?? ''), 'utf-8')
     .trim()
     .split('\n')
+    .filter(Boolean)
     .map((line) => {
       const value: unknown = JSON.parse(line);
       if (!isRecord(value)) {
@@ -113,6 +116,62 @@ describe('hook payload sanitization', () => {
       )
     ).toEqual({ source: 'codex' });
   });
+
+  test('rejects content-shaped and oversized metadata values', () => {
+    expect(
+      sanitizeHookPayload(
+        {
+          cwd: `/private/${'x'.repeat(4096)}`,
+          hook_event_name: 'Stop\nsecret prompt',
+          reason: 'the user asked me to keep this private',
+          session_id: `session-${'x'.repeat(256)}`,
+          tool_name: 'Bash\nsecret command',
+        },
+        'claude'
+      )
+    ).toEqual({
+      hook_event_name: 'unknown',
+      reason: 'unknown',
+      source: 'claude',
+    });
+  });
+
+  test('preserves documented and locally observed Claude metadata', () => {
+    expect(
+      sanitizeHookPayload(
+        {
+          notification_type: 'agent_needs_input',
+          permission_mode: 'manual',
+          reason: 'resume',
+        },
+        'claude'
+      )
+    ).toEqual({
+      notification_type: 'agent_needs_input',
+      permission_mode: 'manual',
+      reason: 'resume',
+      source: 'claude',
+    });
+
+    for (const notificationType of [
+      'agent_completed',
+      'elicitation_complete',
+      'elicitation_response',
+      'elicitation_url_dialog',
+      'plugin_notification',
+      'quota_auto_resume_disabled',
+      'quota_auto_resume_fired',
+      'quota_auto_resume_stale',
+    ]) {
+      expect(
+        sanitizeHookPayload({ notification_type: notificationType }, 'claude')
+      ).toEqual({ notification_type: notificationType, source: 'claude' });
+    }
+    expect(sanitizeHookPayload({ permission_mode: 'auto' }, 'claude')).toEqual({
+      permission_mode: 'auto',
+      source: 'claude',
+    });
+  });
 });
 
 describe('hook record storage', () => {
@@ -145,6 +204,78 @@ describe('hook record storage', () => {
         source: 'claude',
       })
     ).toBe(false);
+  });
+
+  test('refuses a symlinked state directory without changing its target', () => {
+    const root = makeTemporaryDirectory();
+    const target = makeTemporaryDirectory();
+    const stateDirectory = join(root, 'hooks');
+    symlinkSync(target, stateDirectory, 'dir');
+    const targetMode = statSync(target).mode.toString(8).slice(-3);
+
+    expect(
+      appendHookRecord(stateDirectory, {
+        session_id: 'ignored',
+        source: 'claude',
+      })
+    ).toBe(false);
+    expect([...new Bun.Glob('*').scanSync(target)]).toEqual([]);
+    expect(statSync(target).mode.toString(8).slice(-3)).toBe(targetMode);
+  });
+
+  test('refuses a symlinked daily log without changing its target', () => {
+    const stateDirectory = makeTemporaryDirectory();
+    const target = join(makeTemporaryDirectory(), 'target');
+    writeFileSync(target, 'preserve me\n');
+    chmodSync(target, 0o644);
+    const day = '2026-10-26';
+    symlinkSync(target, join(stateDirectory, `${day}.jsonl`));
+
+    expect(
+      appendHookRecord(
+        stateDirectory,
+        { session_id: 'ignored', source: 'claude' },
+        new Date(`${day}T12:00:00Z`)
+      )
+    ).toBe(false);
+    expect(readFileSync(target, 'utf-8')).toBe('preserve me\n');
+    expect(statSync(target).mode.toString(8).slice(-3)).toBe('644');
+  });
+
+  test('keeps a later record recoverable after a short write', () => {
+    const stateDirectory = makeTemporaryDirectory();
+    const now = new Date('2026-10-26T12:00:00Z');
+    const shortWriter = (fileDescriptor: number, value: Uint8Array): number => {
+      const fragment = value.slice(0, 20);
+      return writeSync(fileDescriptor, fragment);
+    };
+
+    expect(
+      appendHookRecord(
+        stateDirectory,
+        { session_id: 'partial', source: 'codex' },
+        now,
+        shortWriter
+      )
+    ).toBe(false);
+    expect(
+      appendHookRecord(
+        stateDirectory,
+        { session_id: 'complete', source: 'codex' },
+        now
+      )
+    ).toBe(true);
+
+    const [logName] = [...new Bun.Glob('*.jsonl').scanSync(stateDirectory)];
+    const lines = readFileSync(join(stateDirectory, logName ?? ''), 'utf-8')
+      .split('\n')
+      .filter(Boolean);
+    expect(lines).toHaveLength(2);
+    expect(() => JSON.parse(lines[0] ?? '')).toThrow();
+    expect(JSON.parse(lines[1] ?? '')).toEqual({
+      session_id: 'complete',
+      source: 'codex',
+    });
   });
 
   test('preserves complete records across concurrent writers', async () => {
