@@ -24,6 +24,10 @@ interface RetryDispositionRow {
   recorded_at: string;
 }
 
+interface ReconciliationCursorRow {
+  attempt_id: string;
+}
+
 export class AttemptEvidenceRepository {
   private readonly database: Database;
 
@@ -58,6 +62,20 @@ export class AttemptEvidenceRepository {
         .get(input.attemptId);
       if (present === null) {
         return Trails.Result.err(new Trails.NotFoundError('Attempt not found'));
+      }
+      if (after > 0) {
+        const cursor = this.database
+          .query<ReconciliationCursorRow, [number]>(
+            'SELECT attempt_id FROM inbox_attempt_reconciliations WHERE id = ?'
+          )
+          .get(after);
+        if (cursor === null || cursor.attempt_id !== input.attemptId) {
+          return Trails.Result.err(
+            new Trails.ValidationError(
+              'Reconciliation cursor does not belong to attempt'
+            )
+          );
+        }
       }
       const rows = this.database
         .query<ReconciliationEvidenceRow, [string, number, number]>(

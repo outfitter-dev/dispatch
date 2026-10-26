@@ -89,6 +89,10 @@ separately inspectable history. Positive non-consumption evidence or explicit
 operator disposition can release a retry hold. Proven consumption is terminal
 and cannot be overridden into another submission. Idempotent retries of the
 original attempt return its existing state.
+Recipient read, ACK, and reply facts also prove message consumption and block
+new reservations, submission of an already-reserved retry, and retry release.
+Those facts do not identify which attempt caused consumption, so no attempt
+reconciliation or task-completion record is fabricated from them.
 
 Inbox, fact, attempt, and reconciliation queries are bounded. Inbox/attempt
 continuations are scoped to the actor or message. These are live history pages;

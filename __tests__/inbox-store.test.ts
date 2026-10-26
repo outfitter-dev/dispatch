@@ -8,6 +8,8 @@ import type { Result } from '@ontrails/core';
 
 import { createInboxStore, InboxStore } from '../src/store/inbox/store.js';
 import type {
+  DeliveryAttempt,
+  EvidenceProvenance,
   InboxStoreDependencies,
   SendMessageInput,
 } from '../src/store/inbox/types.js';
@@ -18,6 +20,11 @@ import type {
 } from '../src/store/identity/types.js';
 
 const directories: string[] = [];
+const consumptionFactTypes: readonly ('ack' | 'read' | 'reply')[] = [
+  'read',
+  'ack',
+  'reply',
+];
 
 const errorOf = <TValue, TError>(result: Result<TValue, TError>): TError => {
   expect(result.isErr()).toBe(true);
@@ -123,12 +130,15 @@ const setup = () => {
   return { identity, inbox, other, path, recipient, sender, station };
 };
 
-const deliveryMessage = (context: ReturnType<typeof setup>) =>
+const deliveryMessage = (
+  context: ReturnType<typeof setup>,
+  idempotencyKey = 'send-1'
+) =>
   context.inbox
     .send({
       activation: 'request_delivery',
       body: 'Please review the diff.',
-      idempotencyKey: 'send-1',
+      idempotencyKey,
       recipientProvider: 'claude',
       recipientReference: 'recipient',
       senderActorId: context.sender.id,
@@ -371,6 +381,162 @@ describe('inbox store', () => {
     context.identity.close();
   });
 
+  test('refuses reservation after recipient read, acknowledgment, or reply evidence', () => {
+    const context = setup();
+    for (const factType of consumptionFactTypes) {
+      const message = deliveryMessage(context, `send-before-${factType}`);
+      const provenance: EvidenceProvenance = {
+        kind: 'native_tool',
+        reference: `${factType}-before-reserve`,
+      };
+      if (factType === 'read') {
+        context.inbox
+          .recordRead({
+            messageId: message.id,
+            provenance,
+            recipientActorId: context.recipient.id,
+          })
+          .unwrap();
+      } else if (factType === 'ack') {
+        context.inbox
+          .acknowledge({
+            messageId: message.id,
+            provenance,
+            recipientActorId: context.recipient.id,
+          })
+          .unwrap();
+      } else {
+        context.inbox
+          .reply({
+            body: 'Already handled',
+            idempotencyKey: 'reply-before-reserve',
+            messageId: message.id,
+            provenance,
+            recipientActorId: context.recipient.id,
+          })
+          .unwrap();
+      }
+      expect(
+        errorOf(
+          context.inbox.reserveAttempt({
+            idempotencyKey: `attempt-after-${factType}`,
+            messageId: message.id,
+            scope: 'worker',
+          })
+        )
+      ).toBeInstanceOf(ConflictError);
+      expect(context.inbox.listAttempts(message.id).unwrap()).toEqual([]);
+    }
+    context.identity.close();
+  });
+
+  test('keeps reservations inspectable when recipient facts arrive before submission', () => {
+    const context = setup();
+    const reservations: DeliveryAttempt[] = [];
+    for (const factType of consumptionFactTypes) {
+      const message = deliveryMessage(context, `send-after-${factType}`);
+      const attempt = context.inbox
+        .reserveAttempt({
+          idempotencyKey: `attempt-before-${factType}`,
+          messageId: message.id,
+          scope: 'worker',
+        })
+        .unwrap();
+      const provenance: EvidenceProvenance = {
+        kind: 'native_tool',
+        reference: `${factType}-after-reserve`,
+      };
+      if (factType === 'read') {
+        context.inbox
+          .recordRead({
+            messageId: message.id,
+            provenance,
+            recipientActorId: context.recipient.id,
+          })
+          .unwrap();
+      } else if (factType === 'ack') {
+        context.inbox
+          .acknowledge({
+            messageId: message.id,
+            provenance,
+            recipientActorId: context.recipient.id,
+          })
+          .unwrap();
+      } else {
+        context.inbox
+          .reply({
+            body: 'Already handled',
+            idempotencyKey: 'reply-after-reserve',
+            messageId: message.id,
+            provenance,
+            recipientActorId: context.recipient.id,
+          })
+          .unwrap();
+      }
+      expect(errorOf(context.inbox.beginSubmission(attempt.id))).toBeInstanceOf(
+        ConflictError
+      );
+      expect(context.inbox.getAttempt(attempt.id).unwrap().status).toBe(
+        'reserved'
+      );
+      reservations.push(attempt);
+    }
+    context.identity.close();
+
+    const reopenedIdentity = openIdentityStore(
+      context.path,
+      identityDependencies()
+    ).unwrap();
+    const reopened = new InboxStore(reopenedIdentity, inboxDependencies());
+    for (const attempt of reservations) {
+      expect(errorOf(reopened.beginSubmission(attempt.id))).toBeInstanceOf(
+        ConflictError
+      );
+      expect(reopened.getAttempt(attempt.id).unwrap().status).toBe('reserved');
+    }
+    reopenedIdentity.close();
+  });
+
+  test('does not allow operator retry after recipient consumption evidence', () => {
+    const context = setup();
+    const message = deliveryMessage(context);
+    const attempt = context.inbox
+      .reserveAttempt({
+        idempotencyKey: 'attempt-before-read',
+        messageId: message.id,
+        scope: 'worker',
+      })
+      .unwrap();
+    context.inbox.beginSubmission(attempt.id).unwrap();
+    context.inbox
+      .recordUnknown({
+        attemptId: attempt.id,
+        reason: 'provider_result_unavailable',
+      })
+      .unwrap();
+    context.inbox
+      .recordRead({
+        messageId: message.id,
+        provenance: { kind: 'native_tool', reference: 'recipient-read' },
+        recipientActorId: context.recipient.id,
+      })
+      .unwrap();
+
+    expect(
+      errorOf(
+        context.inbox.allowOperatorRetry({
+          attemptId: attempt.id,
+          provenance: { kind: 'operator', reference: 'force-retry' },
+        })
+      )
+    ).toBeInstanceOf(ConflictError);
+    expect(
+      context.inbox.listAttemptEvidence({ attemptId: attempt.id }).unwrap()
+        .retryDisposition
+    ).toBeNull();
+    context.identity.close();
+  });
+
   test('preserves uncertain submission through restart and requires explicit reconciliation', () => {
     const path = temporaryDatabase();
     const identity = openIdentityStore(path, identityDependencies()).unwrap();
@@ -527,6 +693,97 @@ describe('inbox store', () => {
         .unwrap()
     ).toMatchObject({ status: 'reserved' });
     identity.close();
+  });
+
+  test('rejects a reconciliation cursor owned by another attempt', () => {
+    const context = setup();
+    const firstMessage = deliveryMessage(context);
+    const secondMessage = context.inbox
+      .send({
+        activation: 'request_delivery',
+        body: 'Second delivery',
+        idempotencyKey: 'send-2',
+        recipientReference: 'recipient',
+        senderActorId: context.sender.id,
+        stationId: context.station.id,
+      })
+      .unwrap();
+    const firstAttempt = context.inbox
+      .reserveAttempt({
+        idempotencyKey: 'attempt-a',
+        messageId: firstMessage.id,
+        scope: 'worker',
+      })
+      .unwrap();
+    context.inbox.beginSubmission(firstAttempt.id).unwrap();
+    context.inbox
+      .recordUnknown({
+        attemptId: firstAttempt.id,
+        reason: 'provider_result_unavailable',
+      })
+      .unwrap();
+    context.inbox
+      .reconcile({
+        attemptId: firstAttempt.id,
+        provenance: { kind: 'provider_evidence', reference: 'a-unknown' },
+        result: 'unknown',
+      })
+      .unwrap();
+
+    const secondAttempt = context.inbox
+      .reserveAttempt({
+        idempotencyKey: 'attempt-b',
+        messageId: secondMessage.id,
+        scope: 'worker',
+      })
+      .unwrap();
+    context.inbox.beginSubmission(secondAttempt.id).unwrap();
+    context.inbox
+      .recordUnknown({
+        attemptId: secondAttempt.id,
+        reason: 'provider_result_unavailable',
+      })
+      .unwrap();
+    context.inbox
+      .reconcile({
+        attemptId: secondAttempt.id,
+        provenance: { kind: 'provider_evidence', reference: 'b-unknown' },
+        result: 'unknown',
+      })
+      .unwrap();
+    const foreignCursor = context.inbox
+      .listAttemptEvidence({ attemptId: secondAttempt.id })
+      .unwrap().reconciliations[0]?.id;
+    expect(foreignCursor).toBeDefined();
+    if (foreignCursor === undefined) {
+      return;
+    }
+    context.inbox
+      .reconcile({
+        attemptId: firstAttempt.id,
+        provenance: { kind: 'native_tool', reference: 'a-not-consumed' },
+        result: 'not_consumed',
+      })
+      .unwrap();
+
+    expect(
+      errorOf(
+        context.inbox.listAttemptEvidence({
+          afterReconciliationId: foreignCursor,
+          attemptId: firstAttempt.id,
+        })
+      )
+    ).toBeInstanceOf(ValidationError);
+    expect(
+      context.inbox
+        .listAttemptEvidence({
+          afterReconciliationId: foreignCursor - 1,
+          attemptId: firstAttempt.id,
+        })
+        .unwrap()
+        .reconciliations.map((entry) => entry.result)
+    ).toEqual(['not_consumed']);
+    context.identity.close();
   });
 
   test('holds unknown outcomes until an explicit operator retry disposition', () => {
@@ -694,6 +951,13 @@ describe('inbox store', () => {
         },
       })
       .unwrap();
+    const retryAttempt = context.inbox
+      .reserveAttempt({
+        idempotencyKey: 'reserved-before-consumption',
+        messageId: message.id,
+        scope: 'worker',
+      })
+      .unwrap();
     context.inbox
       .reconcile({
         attemptId: attempt.id,
@@ -705,6 +969,12 @@ describe('inbox store', () => {
       })
       .unwrap();
 
+    expect(
+      errorOf(context.inbox.beginSubmission(retryAttempt.id))
+    ).toBeInstanceOf(ConflictError);
+    expect(context.inbox.getAttempt(retryAttempt.id).unwrap().status).toBe(
+      'reserved'
+    );
     expect(
       errorOf(
         context.inbox.reserveAttempt({
@@ -721,6 +991,12 @@ describe('inbox store', () => {
       identityDependencies()
     ).unwrap();
     const reopened = new InboxStore(reopenedIdentity, inboxDependencies());
+    expect(errorOf(reopened.beginSubmission(retryAttempt.id))).toBeInstanceOf(
+      ConflictError
+    );
+    expect(reopened.getAttempt(retryAttempt.id).unwrap().status).toBe(
+      'reserved'
+    );
     expect(
       reopened.listAttemptEvidence({ attemptId: attempt.id }).unwrap()
     ).toMatchObject({

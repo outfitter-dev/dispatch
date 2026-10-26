@@ -5,6 +5,7 @@ import * as Trails from '@ontrails/core';
 import { internalError } from '../identity/errors.js';
 import type { IdentityStore } from '../identity/store.js';
 import { transactionResult } from '../identity/transaction.js';
+import { messageHasRecipientConsumption } from './consumption.js';
 import type { AttemptRow, MessageRow } from './records.js';
 import {
   attemptFromRow,
@@ -107,6 +108,13 @@ export class AttemptRepository {
             new Trails.ConflictError('Message did not request delivery')
           );
         }
+        if (messageHasRecipientConsumption(this.database, message.id)) {
+          return Trails.Result.err(
+            new Trails.ConflictError(
+              'Message has recipient consumption evidence'
+            )
+          );
+        }
         const binding = this.identityStore.currentBinding(
           message.recipientActorId
         );
@@ -177,6 +185,15 @@ export class AttemptRepository {
             new Trails.ConflictError('Attempt cannot begin submission')
           );
         }
+        if (
+          messageHasRecipientConsumption(this.database, attempt.value.messageId)
+        ) {
+          return Trails.Result.err(
+            new Trails.ConflictError(
+              'Message has recipient consumption evidence'
+            )
+          );
+        }
         const binding = this.identityStore.currentBinding(
           attempt.value.targetActorId
         );
@@ -195,6 +212,13 @@ export class AttemptRepository {
           return Trails.Result.err(
             new Trails.ConflictError(
               'Attempt target is missing, stale, or unmanaged'
+            )
+          );
+        }
+        if (this.hasRetryHold(attempt.value.messageId, attempt.value.id)) {
+          return Trails.Result.err(
+            new Trails.ConflictError(
+              'Message has an unresolved delivery attempt'
             )
           );
         }
@@ -386,6 +410,15 @@ export class AttemptRepository {
             new Trails.ConflictError('Attempt does not hold retry')
           );
         }
+        if (
+          messageHasRecipientConsumption(this.database, attempt.value.messageId)
+        ) {
+          return Trails.Result.err(
+            new Trails.ConflictError(
+              'Message has recipient consumption evidence'
+            )
+          );
+        }
         if (this.latestReconciliation(input.attemptId)?.result === 'consumed') {
           return Trails.Result.err(
             new Trails.ConflictError('Consumed attempt cannot be retried')
@@ -434,9 +467,12 @@ export class AttemptRepository {
     }
   }
 
-  private hasRetryHold(messageId: string): boolean {
+  private hasRetryHold(
+    messageId: string,
+    excludedAttemptId: string | null = null
+  ): boolean {
     const rows = this.database
-      .query<HoldRow, [string]>(
+      .query<HoldRow, [string, string | null, string | null]>(
         `SELECT a.status, r.result AS reconciliation_result,
            d.attempt_id AS disposition
          FROM inbox_delivery_attempts a
@@ -446,9 +482,10 @@ export class AttemptRepository {
          )
          LEFT JOIN inbox_retry_dispositions d ON d.attempt_id = a.id
          WHERE a.message_id = ?
+           AND (? IS NULL OR a.id <> ?)
            AND a.status IN ('reserved', 'submitting', 'accepted_pending', 'unknown')`
       )
-      .all(messageId);
+      .all(messageId, excludedAttemptId, excludedAttemptId);
     return rows.some(
       (row) =>
         row.status === 'reserved' ||
