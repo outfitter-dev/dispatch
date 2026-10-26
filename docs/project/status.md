@@ -6,7 +6,9 @@ Dispatch Next has a private project repository, curated design record, and a
 runnable Trails foundation under DIS-97. The foundation provides one public
 read-only contract plus real CLI/MCP entrypoints and verification tooling. It
 now includes an internal SQLite identity store under DIS-99 and durable local
-observation under DIS-100. Messaging, a daemon, and UI are still pending. DIS-106 adds a separate provisional native-hook capture feed; it is not
+observation under DIS-100. DIS-101 adds bounded read-only agent and event
+inspection through the real CLI and MCP surfaces. Messaging, a daemon, and UI
+are still pending. DIS-106 adds a separate provisional native-hook capture feed; it is not
 the planned identity/event database. Earlier SessionStart and Codex-fork probes remain evidence for those
 narrow behaviors only.
 
@@ -183,4 +185,16 @@ DIS-100 adds a bounded [metadata import and observation journal](observation-sto
 Events and source cursors survive reopen; replay is offset-qualified, gaps are
 explicit, and state remains evidence-qualified. Stop means a turn boundary,
 not task completion or permission to control an owner. Import is CLI-only;
-DIS-101 adds agent/timeline reads through both public surfaces.
+DIS-101 adds [agent and timeline reads](inspection.md) through both public
+surfaces.
+
+## Inspection implementation
+
+DIS-101 exposes `agent.list`, `agent.show`, and `event.list` from shared authored
+Trails contracts. Inventory and timeline reads are bounded and stably ordered;
+opaque cursors are strict, versioned, scope-bound, and preserve fixed snapshots.
+Invalid cursors return a public validation error with first-page recovery.
+Results distinguish a missing observation projection from evidence-qualified
+unknown state, preserve observe/manage authority exactly as stored, and keep
+delivery explicitly unavailable. MCP includes only these reads plus
+`system.status`; observation import remains CLI-only.
