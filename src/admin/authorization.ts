@@ -81,7 +81,8 @@ const managedBinding = (
 
 const bindingInput = (
   input: AuthorizeAgentInput,
-  current: RuntimeBinding | null
+  current: RuntimeBinding | null,
+  renewGeneration: boolean
 ): RuntimeBindingInput => ({
   authority: 'manage',
   conversationId: input.canonicalConversationId,
@@ -90,6 +91,7 @@ const bindingInput = (
   processPid: input.processPid ?? current?.processPid ?? undefined,
   profileKey: input.profileKey,
   provider: input.provider,
+  renewGeneration,
   rexBlockId: optionalAssociationValue(input.rexBlockId, current?.rexBlockId),
   rexInstanceId: optionalAssociationValue(
     input.rexInstanceId,
@@ -180,9 +182,13 @@ export class AuthorizationRepository {
           `${auditSelect} WHERE conversation_id = ? ORDER BY generation`
         )
         .all(canonicalConversationId);
+      const bindings = this.identity.listBindings(canonicalConversationId);
+      if (bindings.isErr()) {
+        return bindings;
+      }
       const evidence: AuthorizationEvidence[] = [];
       for (const row of rows) {
-        const item = this.evidenceForRow(row);
+        const item = this.evidenceForRow(row, bindings.value);
         if (item.isErr()) {
           return item;
         }
@@ -204,8 +210,17 @@ export class AuthorizationRepository {
     if (current.isErr()) {
       return current;
     }
+    const currentAudit =
+      current.value === null
+        ? null
+        : this.auditRow(
+            input.canonicalConversationId,
+            current.value.generation
+          );
+    const renewGeneration =
+      current.value?.authority === 'manage' && currentAudit === null;
     const binding = this.identity.bindRuntime(
-      bindingInput(input, current.value)
+      bindingInput(input, current.value, renewGeneration)
     );
     if (binding.isErr()) {
       return binding;
@@ -253,13 +268,18 @@ export class AuthorizationRepository {
   }
 
   private evidenceForRow(
-    row: AuthorityAuditRow
+    row: AuthorityAuditRow,
+    knownBindings?: readonly RuntimeBinding[]
   ): Trails.Result<AuthorizationEvidence, IdentityStoreError> {
-    const bindings = this.identity.listBindings(row.conversation_id);
-    if (bindings.isErr()) {
-      return bindings;
+    let bindings = knownBindings;
+    if (bindings === undefined) {
+      const listed = this.identity.listBindings(row.conversation_id);
+      if (listed.isErr()) {
+        return listed;
+      }
+      bindings = listed.value;
     }
-    const binding = bindings.value.find(
+    const binding = bindings.find(
       (candidate) => candidate.generation === row.generation
     );
     if (binding === undefined) {
