@@ -1,9 +1,10 @@
 # AGENTS.md
 
 Dispatch Next is the Rex-backed successor project for Dispatch and a Trails
-dogfood application, built with Bun and TypeScript. This repository currently
-contains project design and research, not a runtime. Earlier notes use the
-working name Rex Radio; final product and CLI naming remain open.
+dogfood application, built with Bun and TypeScript. The runnable foundation has
+one read-only trail plus CLI/MCP surfaces; no agent runtime, provider adapter,
+database, or messaging path exists yet. Earlier notes use the working name Rex
+Radio; final product and CLI naming remain open.
 
 ## Start here
 
@@ -40,6 +41,9 @@ use a session named `radio-test`. Never use the active/default user session.**
 
 - Intended stack: Bun, strict TypeScript, `bun:sqlite`, and authored Trails/Zod
   contracts for CLI/MCP. Verify current APIs before introducing dependencies.
+- The qualified foundation uses Bun 1.4.2 and exact `@ontrails/*` 0.2.4 package
+  pins. Keep the family in lockstep and use the committed Bun lockfile. Upgrade
+  through a focused change with regenerated topology and consumer verification.
 - Dogfood Trails directly: author domain operations once and derive intentional
   CLI/MCP surfaces from those contracts. Use current Trails documentation and
   conventions; do not recreate Dispatch's Python surface-generation framework.
@@ -68,9 +72,9 @@ use a session named `radio-test`. Never use the active/default user session.**
   local proof before adding provider frameworks, network services, or policy engines.
 - Keep modules focused. Prefer existing primitives over speculative abstractions.
 - Define the outcome and the smallest check that proves it before implementation.
-- Use test-first development for new domain behavior. Once executable code exists,
-  follow its package scripts for tests, typechecking, lint, and build; do not claim
-  those checks exist or passed during this documentation-only bootstrap.
+- Use test-first development for new domain behavior. Run `bun run verify` for
+  the non-mutating suite. After contract or overlay changes, run the permitted
+  `bun run compile` command documented in the README and re-run validation.
 - For provider/Rex integration claims, record versions, exact target identities,
   expected/observed evidence, and unresolved limitations. Synthetic transport
   success alone is not an end-to-end messaging proof.

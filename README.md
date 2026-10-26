@@ -8,7 +8,9 @@ events, attention, and durable addressed messages.
 Previously bootstrapped as Rex Radio. The working repository name is
 `dispatch-next`; the final product and CLI names remain open.
 
-Status: repository bootstrap and design. No Radio runtime is implemented yet.
+Status: runnable Trails foundation. The repository has a read-only system status
+contract, CLI and MCP entrypoints, and verification tooling. Agent identity,
+events, messaging, storage, and Rex integration are not implemented yet.
 
 ## Direction
 
@@ -32,8 +34,43 @@ the explicitly targeted **`radio-test`** session to protect existing user work.
 
 ## Development
 
-There is no package manifest, build, test suite, or runnable CLI yet.
-Add only the tooling needed for the first verified slice.
+The foundation is qualified with Bun 1.4.2 and exact `@ontrails/*` 0.2.4
+packages. Install from the committed lockfile:
+
+```bash
+bun install --frozen-lockfile
+```
+
+The provisional CLI exposes one public read contract:
+
+```bash
+bun bin/cli.ts system status
+```
+
+It reports `implementationStatus: "foundation-only"` and
+`agentRuntimeAvailable: false`. Start the stdio MCP surface with:
+
+```bash
+bun bin/mcp.ts
+```
+
+Run the complete non-mutating check suite with:
+
+```bash
+bun run verify
+```
+
+When trail contracts or overlays change, regenerate and validate the committed
+topology artifact:
+
+```bash
+bun run compile --permit '{"id":"local-dev","scopes":["topo:write"]}'
+bun run validate
+```
+
+`compile` is intentionally separate because it updates `trails.lock`. CI installs
+with the lockfile frozen and runs the same typecheck, lint, format, topology,
+build, test, and Warden checks as `verify`.
 
 Use `gh stack` for dependent pull requests, rooted on `main`. The initial
 documentation branch demonstrates the workflow; see AGENTS.md for conventions.
