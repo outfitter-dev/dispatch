@@ -7,7 +7,8 @@ runnable Trails foundation under DIS-97. The foundation provides one public
 read-only contract plus real CLI/MCP entrypoints and verification tooling. It
 now includes an internal SQLite identity store under DIS-99 and durable local
 observation under DIS-100. DIS-101 adds bounded read-only agent and event
-inspection through the real CLI and MCP surfaces. Messaging, a daemon, and UI
+inspection through the real CLI and MCP surfaces. DIS-107 adds explicit local
+station enrollment and generation-fenced operator authority. Messaging, a daemon, and UI
 are still pending. DIS-106 adds a separate provisional native-hook capture feed; it is not
 the planned identity/event database. Earlier SessionStart and Codex-fork probes remain evidence for those
 narrow behaviors only.
@@ -30,6 +31,9 @@ narrow behaviors only.
   evidence only; it does not establish any agent or Rex behavior.
 - Keep logical agent identity, Radio conversation identity, native provider
   session, station, Rex server/session/block, and process generation distinct.
+- Register existing local native sessions as observe-only identities. Manage
+  authority requires a separate exact-key, generation-fenced, explicitly
+  confirmed operator action.
 - Prefer native provider delivery; use hook context presentation where supported;
   keep Rex terminal input as a guarded final fallback.
 - Keep message persistence, delivery attempt, provider acceptance, context
@@ -191,3 +195,16 @@ Results distinguish a missing observation projection from evidence-qualified
 unknown state, preserve observe/manage authority exactly as stored, and keep
 delivery explicitly unavailable. MCP includes only these reads plus
 `system.status`; observation import remains CLI-only.
+
+## Explicit local enrollment and authority
+
+DIS-107 adds the [CLI-only enrollment contract](enrollment.md). `station.ensure`
+bootstraps an idempotent canonical local station on a fresh database.
+`agent.register` creates or resumes an observe-only logical identity without a
+runtime binding. `agent.authorize` requires the full canonical ID, exact station/
+provider/profile/native-session key, expected generation, bounded operator
+reference, and explicit confirmation before creating `manage` authority. The
+binding and append-only operator attestation commit atomically. Retained Rex/
+process associations remain unverified routing evidence and never prove
+liveness. All three write trails are excluded from MCP; they perform no provider,
+Rex, terminal, or launch I/O.

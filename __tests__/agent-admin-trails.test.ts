@@ -1,0 +1,127 @@
+import { describe, expect, test } from 'bun:test';
+
+import { executeTrail, validateInput } from '@ontrails/core';
+
+import type {
+  AgentRegistrationInput,
+  AuthorizeAgentInput,
+} from '../src/admin/types.js';
+import { identityStoreResource } from '../src/services/identity.js';
+import { openIdentityStore } from '../src/store/identity/store.js';
+import { agentAuthorize, agentRegister } from '../src/trails/agent-admin.js';
+
+const nativeSessionId = '018f1f04-95d1-7b31-b90f-fdfb913ad650';
+
+describe('agent admin trails', () => {
+  test('declares public write contracts using only the identity resource', () => {
+    expect(agentRegister.id).toBe('agent.register');
+    expect(agentAuthorize.id).toBe('agent.authorize');
+    expect(agentRegister.intent).toBe('write');
+    expect(agentAuthorize.intent).toBe('write');
+    expect(agentRegister.permit).toBe('public');
+    expect(agentAuthorize.permit).toBe('public');
+    expect(agentRegister.resources).toEqual([identityStoreResource]);
+    expect(agentAuthorize.resources).toEqual([identityStoreResource]);
+  });
+
+  test('registers observe-only and authorizes manage through explicit inputs', async () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const resources = { [identityStoreResource.id]: identity };
+    const registrationInput: AgentRegistrationInput = {
+      alias: 'reviewer',
+      nativeSessionId,
+      profileKey: 'default',
+      provider: 'codex',
+      stationId: station.id,
+    };
+    const registered = await executeTrail(agentRegister, registrationInput, {
+      resources,
+    });
+    expect(registered.isOk()).toBe(true);
+    if (registered.isErr()) {
+      return;
+    }
+    const registration = agentRegister.output?.parse(registered.value);
+    expect(registration?.authority).toBe('observe');
+    expect(
+      identity
+        .currentBinding(registration?.canonicalConversationId ?? '')
+        .unwrap()
+    ).toBe(null);
+
+    const authorizationInput = {
+      canonicalConversationId: registration?.canonicalConversationId ?? '',
+      confirm: true,
+      expectedGeneration: 0,
+      nativeSessionId,
+      operatorReference: 'terminal:operator-approval-1',
+      profileKey: 'default',
+      provider: 'codex',
+      stationId: station.id,
+    } satisfies AuthorizeAgentInput;
+    const authorized = await executeTrail(agentAuthorize, authorizationInput, {
+      resources,
+    });
+    expect(authorized.isOk()).toBe(true);
+    if (authorized.isOk()) {
+      const evidence = agentAuthorize.output?.parse(authorized.value);
+      expect(evidence?.binding.authority).toBe('manage');
+      expect(evidence?.currentAssociationProvesLiveness).toBe(false);
+    }
+    identity.close();
+  });
+
+  test('rejects false confirmation at the authored schema boundary', () => {
+    const validated = validateInput(agentAuthorize.input, {
+      canonicalConversationId: `rs_${'0'.repeat(25)}1`,
+      confirm: false,
+      expectedGeneration: 0,
+      nativeSessionId,
+      operatorReference: 'terminal:operator-approval-1',
+      profileKey: 'default',
+      provider: 'codex',
+      stationId: `st_${'0'.repeat(25)}1`,
+    });
+
+    expect(validated.isErr()).toBe(true);
+  });
+
+  test('matches the identity store alias grammar at the authored boundary', () => {
+    const input = {
+      nativeSessionId,
+      profileKey: 'default',
+      provider: 'codex',
+      stationId: `st_${'0'.repeat(25)}1`,
+    };
+
+    expect(
+      agentRegister.input.safeParse({ ...input, alias: 'a'.repeat(81) }).success
+    ).toBe(false);
+    expect(
+      agentRegister.input.safeParse({ ...input, alias: 'rs_reserved' }).success
+    ).toBe(false);
+    expect(
+      agentRegister.input.safeParse({ ...input, alias: 'invalid alias!' })
+        .success
+    ).toBe(false);
+    expect(
+      agentRegister.input.safeParse({ ...input, alias: `@${'a'.repeat(80)}` })
+        .success
+    ).toBe(true);
+  });
+
+  test('documents every operator input and uses missing-identity examples', () => {
+    const registerShape = agentRegister.input.shape;
+    const authorizeShape = agentAuthorize.input.shape;
+
+    for (const field of Object.values(registerShape)) {
+      expect(field.description?.length).toBeGreaterThan(0);
+    }
+    for (const field of Object.values(authorizeShape)) {
+      expect(field.description?.length).toBeGreaterThan(0);
+    }
+    expect(agentRegister.examples?.[0]?.error).toBe('NotFoundError');
+    expect(agentAuthorize.examples?.[0]?.error).toBe('NotFoundError');
+  });
+});

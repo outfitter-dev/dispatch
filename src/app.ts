@@ -2,9 +2,11 @@ import { topo } from '@ontrails/core';
 import { z } from 'zod';
 
 import * as identityResources from './services/identity.js';
+import * as agentAdmin from './trails/agent-admin.js';
 import * as agentRead from './trails/agent-read.js';
 import * as eventRead from './trails/event-read.js';
 import * as observationImport from './trails/observation-import.js';
+import * as stationAdmin from './trails/station-admin.js';
 import * as systemStatus from './trails/system-status.js';
 
 export const app = topo(
@@ -13,7 +15,9 @@ export const app = topo(
   identityResources,
   agentRead,
   eventRead,
-  observationImport
+  observationImport,
+  agentAdmin,
+  stationAdmin
 );
 
 export const trailsOverlays = [

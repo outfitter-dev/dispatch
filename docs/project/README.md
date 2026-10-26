@@ -22,6 +22,8 @@ Start with [Project status](status.md), then use:
   state semantics, and recovery behavior.
 - [Read-only inspection](inspection.md) for the shared agent inventory/detail
   and fixed-snapshot event contracts, cursor bounds, and CLI/MCP boundary.
+- [Explicit local enrollment](enrollment.md) for station bootstrap, observe-only
+  registration, operator-confirmed authority, audit evidence, and CLI/MCP boundaries.
 - [Stable identity store](identity-store.md) for DIS-99 schema, reference rules,
   resource path, and generation semantics.
 - [Architecture](architecture.md) for the proposed product, identity, storage,
