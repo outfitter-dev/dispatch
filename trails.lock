@@ -6,7 +6,7 @@
     "entities": 0,
     "resources": 1,
     "signals": 0,
-    "trails": 18
+    "trails": 19
   },
   "topoGraph": {
     "activationGraph": {
@@ -2671,6 +2671,223 @@
           "required": [
             "attempts",
             "nextCursor"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "message",
+            "deliver"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "message",
+                "deliver"
+              ],
+              "source": "derived",
+              "target": "message.deliver"
+            }
+          ]
+        },
+        "description": "Submit one actor-owned message to its frozen local Codex target",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "actorId": "rs_00000000000000000000000001",
+              "idempotencyKey": "example-delivery",
+              "localStationId": "st_00000000000000000000000001",
+              "messageId": "missing",
+              "operatorReference": "operator/example"
+            },
+            "kind": "error",
+            "name": "Missing local actor",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "message.deliver",
+        "input": {
+          "properties": {
+            "actorId": {
+              "description": "Logical actor ID for this operation",
+              "type": "string"
+            },
+            "idempotencyKey": {
+              "description": "Stable idempotency key for this actor and operation",
+              "type": "string"
+            },
+            "localStationId": {
+              "description": "Exact canonical ID of the local station performing delivery",
+              "type": "string"
+            },
+            "messageId": {
+              "description": "Message ID",
+              "type": "string"
+            },
+            "operatorReference": {
+              "description": "Bounded local operator evidence reference",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "operatorReference",
+            "idempotencyKey",
+            "localStationId",
+            "messageId"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "acceptedNativeMessageId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "acceptedReceiptId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "attemptScope": {
+              "type": "string"
+            },
+            "bindingGeneration": {
+              "type": "number"
+            },
+            "id": {
+              "type": "string"
+            },
+            "idempotencyKey": {
+              "type": "string"
+            },
+            "messageId": {
+              "type": "string"
+            },
+            "profileKey": {
+              "type": "string"
+            },
+            "provider": {
+              "enum": [
+                "claude",
+                "codex"
+              ],
+              "type": "string"
+            },
+            "reservedAt": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "accepted_pending",
+                "rejected",
+                "reserved",
+                "submitting",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            "submissionStartedAt": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "targetActorId": {
+              "type": "string"
+            },
+            "targetNativeConversationId": {
+              "type": "string"
+            },
+            "terminalEvidence": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "native_tool",
+                        "operator",
+                        "provider_evidence"
+                      ],
+                      "type": "string"
+                    },
+                    "reference": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "reference"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "unknownReason": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "connection_lost",
+                    "process_interrupted",
+                    "provider_result_unavailable",
+                    "timeout"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "acceptedNativeMessageId",
+            "acceptedReceiptId",
+            "attemptScope",
+            "bindingGeneration",
+            "id",
+            "idempotencyKey",
+            "messageId",
+            "profileKey",
+            "provider",
+            "reservedAt",
+            "status",
+            "submissionStartedAt",
+            "targetActorId",
+            "targetNativeConversationId",
+            "terminalEvidence",
+            "unknownReason"
           ],
           "type": "object"
         },
@@ -6050,6 +6267,188 @@
           "trailId": "message.attempts"
         },
         {
+          "description": "Submit one actor-owned message to its frozen local Codex target",
+          "exportName": "messageDeliver",
+          "input": {
+            "properties": {
+              "actorId": {
+                "description": "Logical actor ID for this operation",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "description": "Stable idempotency key for this actor and operation",
+                "type": "string"
+              },
+              "localStationId": {
+                "description": "Exact canonical ID of the local station performing delivery",
+                "type": "string"
+              },
+              "messageId": {
+                "description": "Message ID",
+                "type": "string"
+              },
+              "operatorReference": {
+                "description": "Bounded local operator evidence reference",
+                "type": "string"
+              }
+            },
+            "required": [
+              "actorId",
+              "operatorReference",
+              "idempotencyKey",
+              "localStationId",
+              "messageId"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "acceptedNativeMessageId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "acceptedReceiptId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "attemptScope": {
+                "type": "string"
+              },
+              "bindingGeneration": {
+                "type": "number"
+              },
+              "id": {
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "type": "string"
+              },
+              "messageId": {
+                "type": "string"
+              },
+              "profileKey": {
+                "type": "string"
+              },
+              "provider": {
+                "enum": [
+                  "claude",
+                  "codex"
+                ],
+                "type": "string"
+              },
+              "reservedAt": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "accepted_pending",
+                  "rejected",
+                  "reserved",
+                  "submitting",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              "submissionStartedAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "targetActorId": {
+                "type": "string"
+              },
+              "targetNativeConversationId": {
+                "type": "string"
+              },
+              "terminalEvidence": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "native_tool",
+                          "operator",
+                          "provider_evidence"
+                        ],
+                        "type": "string"
+                      },
+                      "reference": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "reference"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unknownReason": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "connection_lost",
+                      "process_interrupted",
+                      "provider_result_unavailable",
+                      "timeout"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "acceptedNativeMessageId",
+              "acceptedReceiptId",
+              "attemptScope",
+              "bindingGeneration",
+              "id",
+              "idempotencyKey",
+              "messageId",
+              "profileKey",
+              "provider",
+              "reservedAt",
+              "status",
+              "submissionStartedAt",
+              "targetActorId",
+              "targetNativeConversationId",
+              "terminalEvidence",
+              "unknownReason"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "message.deliver"
+        },
+        {
           "description": "Record a read fact as an explicit local operator",
           "exportName": "messageRead",
           "input": {
@@ -6872,6 +7271,6 @@
     },
     "topoGraphSchemaVersion": 4
   },
-  "topoGraphHash": "df7a01bf054318b64b98a2a854ebfea64aa4b494c6fdbf59eef11345c673a4b2",
+  "topoGraphHash": "2310076b4bb63786c7fd70edd28fc25ab9788867c3c338f7215b6daf9cd73a9a",
   "version": 5
 }
