@@ -17,6 +17,14 @@ const collector = join(appRoot, 'bin/hook-capture.ts');
 const wrapper = join(appRoot, 'bin/hook-capture-wrapper.sh');
 const temporaryDirectories: string[] = [];
 
+const systemTimeout = (): string => {
+  const path = Bun.which('gtimeout') ?? Bun.which('timeout');
+  if (path === null) {
+    throw new Error('Tests require gtimeout or timeout');
+  }
+  return path;
+};
+
 const makeTemporaryDirectory = (): string => {
   const directory = mkdtempSync(join(tmpdir(), 'dispatch-hook-test-'));
   temporaryDirectories.push(directory);
@@ -64,8 +72,10 @@ describe('hook payload sanitization', () => {
           prompt: 'secret prompt',
           session_id: 'session-1',
           source: 'startup',
+          stop_hook_active: true,
           tool_input: { command: 'secret command' },
           tool_name: 'Bash',
+          turn_id: 'turn-1',
         },
         'claude'
       )
@@ -78,7 +88,9 @@ describe('hook payload sanitization', () => {
       permission_mode: 'default',
       session_id: 'session-1',
       source: 'claude',
+      stop_hook_active: true,
       tool_name: 'Bash',
+      turn_id: 'turn-1',
     });
   });
 
@@ -86,7 +98,10 @@ describe('hook payload sanitization', () => {
     expect(sanitizeHookPayload([], 'codex')).toBeNull();
     expect(sanitizeHookPayload('payload', 'codex')).toBeNull();
     expect(
-      sanitizeHookPayload({ session_id: 42, tool_name: null }, 'codex')
+      sanitizeHookPayload(
+        { session_id: 42, stop_hook_active: 'true', tool_name: null },
+        'codex'
+      )
     ).toEqual({ source: 'codex' });
   });
 });
@@ -189,11 +204,17 @@ describe('portable fail-open wrapper', () => {
   test('drops the event when no timeout helper is available', () => {
     const stateDirectory = makeTemporaryDirectory();
     const result = Bun.spawnSync(
-      ['/bin/sh', wrapper, process.execPath, collector, 'codex'],
+      [
+        '/bin/sh',
+        wrapper,
+        process.execPath,
+        collector,
+        'codex',
+        '/does/not/exist',
+      ],
       {
         env: {
           DISPATCH_HOOK_STATE_DIR: stateDirectory,
-          DISPATCH_HOOK_TIMEOUT_PATH: '/does/not/exist',
           PATH: makeTemporaryDirectory(),
         },
         stderr: 'pipe',
@@ -211,7 +232,14 @@ describe('portable fail-open wrapper', () => {
   test('drops the event when the runtime is unavailable', () => {
     const stateDirectory = makeTemporaryDirectory();
     const result = Bun.spawnSync(
-      ['/bin/sh', wrapper, '/does/not/exist', collector, 'codex'],
+      [
+        '/bin/sh',
+        wrapper,
+        '/does/not/exist',
+        collector,
+        'codex',
+        systemTimeout(),
+      ],
       {
         env: { ...process.env, DISPATCH_HOOK_STATE_DIR: stateDirectory },
         stderr: 'pipe',
@@ -226,7 +254,7 @@ describe('portable fail-open wrapper', () => {
     expect([...new Bun.Glob('*').scanSync(stateDirectory)]).toEqual([]);
   });
 
-  test('uses the timeout helper and forwards source metadata', () => {
+  test('uses only the pinned timeout helper and forwards source metadata', () => {
     const root = makeTemporaryDirectory();
     const helpers = join(root, 'helpers');
     const stateDirectory = join(root, 'state');
@@ -239,12 +267,19 @@ describe('portable fail-open wrapper', () => {
     chmodSync(join(helpers, 'gtimeout'), 0o700);
 
     const result = Bun.spawnSync(
-      ['/bin/sh', wrapper, process.execPath, collector, 'codex'],
+      [
+        '/bin/sh',
+        wrapper,
+        process.execPath,
+        collector,
+        'codex',
+        join(helpers, 'gtimeout'),
+      ],
       {
         env: {
           ...process.env,
           DISPATCH_HOOK_STATE_DIR: stateDirectory,
-          DISPATCH_HOOK_TIMEOUT_PATH: join(helpers, 'gtimeout'),
+          DISPATCH_HOOK_TIMEOUT_PATH: '/does/not/exist',
           HOOK_ARGUMENTS_LOG: argumentsLog,
           PATH: helpers,
         },
@@ -272,7 +307,14 @@ describe('portable fail-open wrapper', () => {
     const stateDirectory = makeTemporaryDirectory();
     const startedAt = Date.now();
     const child = Bun.spawn(
-      ['/bin/sh', wrapper, process.execPath, collector, 'claude'],
+      [
+        '/bin/sh',
+        wrapper,
+        process.execPath,
+        collector,
+        'claude',
+        systemTimeout(),
+      ],
       {
         env: { ...process.env, DISPATCH_HOOK_STATE_DIR: stateDirectory },
         stderr: 'pipe',
@@ -285,5 +327,34 @@ describe('portable fail-open wrapper', () => {
     expect(await child.exited).toBe(0);
     expect(Date.now() - startedAt).toBeLessThan(2500);
     expect([...new Bun.Glob('*').scanSync(stateDirectory)]).toEqual([]);
+  });
+
+  test('hard-kills a stuck runtime that ignores TERM', async () => {
+    const root = makeTemporaryDirectory();
+    const stuckRuntime = join(root, 'stuck-runtime');
+    writeFileSync(
+      stuckRuntime,
+      "#!/bin/sh\ntrap '' TERM\nwhile :; do :; done\n"
+    );
+    chmodSync(stuckRuntime, 0o700);
+    const startedAt = Date.now();
+    const child = Bun.spawn(
+      ['/bin/sh', wrapper, stuckRuntime, collector, 'claude', systemTimeout()],
+      {
+        stderr: 'pipe',
+        stdin: Buffer.from('{"session_id":"never-read"}'),
+        stdout: 'pipe',
+      }
+    );
+
+    const [exitCode, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    expect(exitCode).toBe(0);
+    expect(Date.now() - startedAt).toBeLessThan(2500);
+    expect(stdout).toBe('');
+    expect(stderr).toBe('');
   });
 });

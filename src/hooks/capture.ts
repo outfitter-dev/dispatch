@@ -12,6 +12,7 @@ export const HOOK_INPUT_TIMEOUT_MS = 750;
 
 const metadataFields = [
   'session_id',
+  'turn_id',
   'hook_event_name',
   'cwd',
   'transcript_path',
@@ -26,7 +27,7 @@ const metadataFields = [
 ] as const;
 
 export type HookSource = 'claude' | 'codex';
-export type HookMetadata = Readonly<Record<string, string>>;
+export type HookMetadata = Readonly<Record<string, boolean | string>>;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -39,7 +40,7 @@ export const sanitizeHookPayload = (
     return null;
   }
 
-  const metadata: Record<string, string> = { source };
+  const metadata: Record<string, boolean | string> = { source };
   if (typeof payload.source === 'string') {
     metadata.native_source = payload.source;
   }
@@ -48,6 +49,9 @@ export const sanitizeHookPayload = (
     if (typeof value === 'string') {
       metadata[field] = value;
     }
+  }
+  if (typeof payload.stop_hook_active === 'boolean') {
+    metadata.stop_hook_active = payload.stop_hook_active;
   }
   return metadata;
 };
