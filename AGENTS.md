@@ -2,8 +2,9 @@
 
 Dispatch Next is the Rex-backed successor project for Dispatch and a Trails
 dogfood application, built with Bun and TypeScript. The runnable foundation has
-one read-only trail plus CLI/MCP surfaces; no agent runtime, provider adapter,
-database, or messaging path exists yet. Earlier notes use the working name Rex
+one read-only trail plus CLI/MCP surfaces, a private SQLite identity store, and
+a provisional native-hook capture feed. Agent runtime, durable event projection,
+provider delivery adapters, and messaging remain pending. Earlier notes use the working name Rex
 Radio; final product and CLI naming remain open.
 
 ## Start here
