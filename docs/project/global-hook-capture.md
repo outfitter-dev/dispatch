@@ -134,6 +134,7 @@ settings file with an old backup if other settings have changed since install.
 Private pre-install backups and the install manifest are kept under the local
 hook installation directory; they are not committed to this repository.
 
-The [native proof](proofs/2026-10-26-global-hook-capture.md) records actual
+The [initial native proof](proofs/2026-10-26-global-hook-capture.md) and
+[reviewed-commit refresh](proofs/2026-10-26-collector-refresh.md) record actual
 activation, provider versions, emitted events, and limits separately from these
 implementation details.
