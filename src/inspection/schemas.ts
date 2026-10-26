@@ -63,7 +63,12 @@ export const runtimeBindingSchema = z.object({
 
 export const agentReadModelSchema = z.object({
   capabilities: z.object({
-    delivery: z.literal(false),
+    delivery: z.object({
+      readiness: z.literal('requires-preflight'),
+      requiresManage: z.literal(true),
+      route: z.enum(['codex-queue', 'experimental-claude-channel']),
+      scope: z.literal('local-default-profile'),
+    }),
     inspection: z.literal(true),
   }),
   createdAt: z.string(),

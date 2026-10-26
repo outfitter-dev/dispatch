@@ -1,9 +1,9 @@
 # Dispatch Next
 
 Dispatch Next is the working successor project for Dispatch, anchored in Rex
-and built as a Trails dogfood application with Bun and TypeScript.
-It will connect native agent sessions through stable identity, inspectable
-events, attention, and durable addressed messages.
+and built as a Trails dogfood application with Bun and TypeScript. It connects
+native agent sessions through stable identity, inspectable events, attention,
+durable addressed messages, and provider-specific local delivery routes.
 
 Previously bootstrapped as Rex Radio. The working repository name is
 `dispatch-next`; the final product and CLI names remain open.
@@ -12,8 +12,10 @@ Status: runnable Trails foundation, an internal SQLite identity store, durable
 local observation, and read-only agent/event inspection through CLI and MCP.
 The identity store persists scoped native conversation mappings, aliases, fork
 lineage, and runtime-binding generations. The CLI can import bounded native
-metadata into a durable event journal and conservative projections. Messaging
-is the next dependent slice.
+metadata into a durable event journal and conservative projections. Codex native
+queue delivery and the experimental Claude session channel are implemented;
+native runtime ownership remains external and every target still requires fresh
+preflight before delivery.
 
 ## Direction
 
@@ -53,9 +55,12 @@ bun bin/cli.ts agent show --id rs_...
 bun bin/cli.ts event list --agent-id rs_... --limit 100
 ```
 
-`system.status` reports `implementationStatus: "local-observation"` and
-`agentRuntimeAvailable: false`. The stdio MCP surface exposes the same four
-reads; observation import remains CLI-only. Start MCP with:
+`system.status` reports `implementationStatus: "local-messaging"`, the two
+implemented native routes, and `runtimeOwnership: "external"`. This reports
+route implementation, not current native-owner readiness. Agent inspection
+likewise reports `readiness: "requires-preflight"` even for a stored managed
+binding. The stdio MCP surface exposes the same four reads; observation import
+remains CLI-only. Start MCP with:
 
 ```bash
 bun bin/mcp.ts

@@ -9,13 +9,17 @@ import { systemStatus } from '../src/trails/system-status.js';
 import { agentList } from '../src/trails/agent-read.js';
 
 const expectedStatus = {
-  agentRuntimeAvailable: false,
-  implementationStatus: 'local-observation',
+  implementationStatus: 'local-messaging',
+  nativeRoutes: {
+    claude: 'experimental-session-channel',
+    codex: 'native-queue',
+  },
+  runtimeOwnership: 'external',
   service: 'dispatch-next',
 } as const;
 
 describe('system.status surface parity', () => {
-  test('returns the same local-observation status through CLI and MCP', async () => {
+  test('returns the same implemented-route status through CLI and MCP', async () => {
     const cli = createCliHarness({ graph: app });
     const mcp = createMcpHarness({ graph: app });
 

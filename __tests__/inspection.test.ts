@@ -118,7 +118,15 @@ describe('public inspection reads', () => {
       if (shown.isOk()) {
         const value = agentShowOutputSchema.parse(shown.value);
         expect(value.agent).toMatchObject({
-          capabilities: { delivery: false, inspection: true },
+          capabilities: {
+            delivery: {
+              readiness: 'requires-preflight',
+              requiresManage: true,
+              route: 'codex-queue',
+              scope: 'local-default-profile',
+            },
+            inspection: true,
+          },
           id: conversation.id,
           nativeKeys: [
             {
@@ -176,11 +184,71 @@ describe('public inspection reads', () => {
         const value = agentListOutputSchema.parse(pageTwo.value);
         expect(value.agents.map((agent) => agent.id)).toEqual([second.id]);
         expect(value.agents[0]).toMatchObject({
+          capabilities: {
+            delivery: {
+              readiness: 'requires-preflight',
+              requiresManage: true,
+              route: 'codex-queue',
+              scope: 'local-default-profile',
+            },
+          },
           observation: null,
           observationAvailability: 'absent',
           runtimeBindingAvailability: 'absent',
         });
         expect(value.nextCursor).toBeNull();
+      }
+    } finally {
+      identity.close();
+    }
+  });
+
+  test('keeps a managed binding subject to delivery preflight', async () => {
+    const { identity, options, station } = setup();
+    try {
+      const nativeKey: NativeKey = {
+        nativeConversationId: 'native-managed',
+        profileKey: 'default',
+        provider: 'claude',
+        stationId: station.id,
+      };
+      const { conversation } = identity
+        .registerConversation(nativeKey)
+        .unwrap();
+      identity
+        .bindRuntime({
+          ...nativeKey,
+          authority: 'manage',
+          conversationId: conversation.id,
+          expectedGeneration: 0,
+          processPid: 5150,
+          rexBlockId: 'block-managed',
+          rexInstanceId: 'instance-studio',
+          rexServer: 'studio-rex',
+          rexSessionId: 'radio-test',
+        })
+        .unwrap();
+      const shown = await run(
+        app,
+        'agent.show',
+        { id: conversation.id },
+        options
+      );
+      expect(shown.isOk()).toBe(true);
+      if (shown.isOk()) {
+        const value = agentShowOutputSchema.parse(shown.value);
+        expect(value.agent).toMatchObject({
+          capabilities: {
+            delivery: {
+              readiness: 'requires-preflight',
+              requiresManage: true,
+              route: 'experimental-claude-channel',
+              scope: 'local-default-profile',
+            },
+          },
+          runtimeBinding: { authority: 'manage' },
+          runtimeBindingAvailability: 'persisted-unverified',
+        });
       }
     } finally {
       identity.close();

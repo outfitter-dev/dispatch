@@ -47,6 +47,9 @@ const conversationFromRow = (row: ConversationRow): Conversation => ({
   stationId: row.station_id,
 });
 
+const deliveryRoute = (provider: Conversation['provider']) =>
+  provider === 'codex' ? 'codex-queue' : 'experimental-claude-channel';
+
 const publicBinding = (binding: RuntimeBinding | null) => {
   if (binding === null) {
     return null;
@@ -237,7 +240,15 @@ export class InspectionReader {
         return projection;
       }
       return Trails.Result.ok({
-        capabilities: { delivery: false, inspection: true },
+        capabilities: {
+          delivery: {
+            readiness: 'requires-preflight',
+            requiresManage: true,
+            route: deliveryRoute(conversation.provider),
+            scope: 'local-default-profile',
+          },
+          inspection: true,
+        },
         ...conversation,
         nativeKeys: publicNativeKeys,
         nativeKeysTruncated,

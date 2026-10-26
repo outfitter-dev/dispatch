@@ -185,7 +185,15 @@ describe('real inspection processes', () => {
     expect(mcpEvents.structuredContent).toEqual(JSON.parse(cliEvents.stdout));
     expect(mcpAgent.structuredContent).toMatchObject({
       agent: {
-        capabilities: { delivery: false, inspection: true },
+        capabilities: {
+          delivery: {
+            readiness: 'requires-preflight',
+            requiresManage: true,
+            route: 'codex-queue',
+            scope: 'local-default-profile',
+          },
+          inspection: true,
+        },
         runtimeBinding: { rexSessionId: 'radio-test' },
       },
     });
