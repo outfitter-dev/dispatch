@@ -49,13 +49,22 @@ const runCollector = (
     stdout: 'pipe',
   });
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 const readOnlyLog = (stateDirectory: string): Record<string, unknown>[] => {
   const files = [...new Bun.Glob('*.jsonl').scanSync(stateDirectory)];
   expect(files).toHaveLength(1);
   return readFileSync(join(stateDirectory, files[0] ?? ''), 'utf-8')
     .trim()
     .split('\n')
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
+    .map((line) => {
+      const value: unknown = JSON.parse(line);
+      if (!isRecord(value)) {
+        throw new Error('Expected a JSON object hook record');
+      }
+      return value;
+    });
 };
 
 describe('hook payload sanitization', () => {
