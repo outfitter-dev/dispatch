@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 
 import * as Trails from '@ontrails/core';
@@ -18,9 +19,34 @@ const storePath = (
     }
     return configured;
   }
-  const stateRoot =
-    env?.XDG_STATE_HOME ??
-    join(env?.HOME ?? process.env.HOME ?? process.cwd(), '.local', 'state');
+  const configuredStateRoot = env?.XDG_STATE_HOME;
+  if (
+    configuredStateRoot !== undefined &&
+    configuredStateRoot.trim().length > 0
+  ) {
+    if (!isAbsolute(configuredStateRoot)) {
+      throw new Trails.InternalError(
+        'XDG_STATE_HOME must be an absolute path when set'
+      );
+    }
+    return join(configuredStateRoot, 'dispatch-next', 'dispatch.db');
+  }
+  const configuredHome = env?.HOME;
+  if (
+    configuredHome !== undefined &&
+    configuredHome.trim().length > 0 &&
+    !isAbsolute(configuredHome)
+  ) {
+    throw new Trails.InternalError('HOME must be an absolute path when set');
+  }
+  const home =
+    configuredHome === undefined || configuredHome.trim().length === 0
+      ? homedir()
+      : configuredHome;
+  if (!isAbsolute(home)) {
+    throw new Trails.InternalError('Could not resolve an absolute home path');
+  }
+  const stateRoot = join(home, '.local', 'state');
   return join(stateRoot, 'dispatch-next', 'dispatch.db');
 };
 
@@ -48,7 +74,7 @@ export const identityStoreResource = Trails.resource<IdentityStore>(
   {
     create: (context) => createStore(context.env),
     dispose: (store) => store.close(),
-    health: () => Trails.Result.ok({ status: 'healthy' }),
+    health: (store) => store.health(),
     mock: () => openIdentityStore(':memory:').unwrap(),
   }
 );

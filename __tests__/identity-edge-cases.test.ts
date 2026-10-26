@@ -232,6 +232,39 @@ describe('identity edge cases', () => {
     store.close();
   });
 
+  test('reserves the rs_ namespace for canonical conversation references', () => {
+    const store = openIdentityStore(
+      temporaryDatabase(),
+      fixedDependencies()
+    ).unwrap();
+    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    for (const alias of ['rs_reviewer', `rs_${'0'.repeat(26)}`]) {
+      const registered = store.registerConversation(
+        registration(station.id, `native-${alias}`, { alias })
+      );
+      expect(registered.isErr()).toBe(true);
+      if (registered.isErr()) {
+        expect(registered.error).toBeInstanceOf(ValidationError);
+        expect(registered.error.message).toContain('reserved');
+      }
+    }
+    expect(store.listConversations().unwrap()).toEqual([]);
+
+    const { conversation } = store
+      .registerConversation(registration(station.id, 'native-valid'))
+      .unwrap();
+    const assigned = store.assignAlias({
+      alias: 'RS_builder',
+      conversationId: conversation.id,
+    });
+    expect(assigned.isErr()).toBe(true);
+    if (assigned.isErr()) {
+      expect(assigned.error).toBeInstanceOf(ValidationError);
+      expect(assigned.error.message).toContain('reserved');
+    }
+    store.close();
+  });
+
   test('rejects mismatched fork provenance and changed lineage on resume', () => {
     const store = openIdentityStore(
       temporaryDatabase(),

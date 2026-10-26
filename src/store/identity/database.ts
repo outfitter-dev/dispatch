@@ -15,6 +15,28 @@ export const defaultIdentityStoreDependencies: IdentityStoreDependencies = {
   idGenerator: createIdentityId,
 };
 
+export const pingIdentityDatabase = (
+  database: Database
+): Trails.Result<{ status: 'healthy' }, Trails.InternalError> => {
+  try {
+    const migration = database
+      .query<{ version: number }, []>(
+        'SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1'
+      )
+      .get();
+    if (migration?.version !== 1) {
+      return Trails.Result.err(
+        new Trails.InternalError('Identity database schema is unavailable')
+      );
+    }
+    return Trails.Result.ok({ status: 'healthy' });
+  } catch (error) {
+    return Trails.Result.err(
+      internalError('Identity database health check failed', error)
+    );
+  }
+};
+
 const isMissingFileError = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && error.code === 'ENOENT';
 

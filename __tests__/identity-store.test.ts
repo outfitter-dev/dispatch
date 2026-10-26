@@ -268,6 +268,10 @@ describe('identity store', () => {
     if (reused.isErr()) {
       expect(reused.error).toBeInstanceOf(ConflictError);
     }
+    const reconciled = store
+      .registerConversation(forkInput(station.id, parent.id, 'native-fork'))
+      .unwrap();
+    expect(reconciled).toEqual({ conversation: fork, created: false });
     store.close();
   });
 
