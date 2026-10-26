@@ -14,6 +14,8 @@ Start with [Project status](status.md), then use:
 
 - [Execution plan](execution-plan.md) for the first nine issues, milestones, and
   dependency sequence.
+- [Global observational hooks](global-hook-capture.md) for DIS-106 scope, failure
+  bounds, local capture location, and rollback.
 - [First native provider probe](proofs/2026-10-26-native-provider-probe.md) for
   the bounded Codex queue/ACK proof, Claude observation, and remaining limits.
 - [Architecture](architecture.md) for the proposed product, identity, storage,
