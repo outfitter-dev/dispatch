@@ -18,7 +18,7 @@ describe('system.status surface parity', () => {
     const cli = createCliHarness({ graph: app });
     const mcp = createMcpHarness({ graph: app });
 
-    const cliResult = await cli.run('system status --output json');
+    const cliResult = await cli.run('system status');
     const mcpResult = await mcp.callTool(
       deriveToolName(app.name, systemStatus.id),
       {}
