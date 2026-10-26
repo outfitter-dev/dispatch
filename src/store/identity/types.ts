@@ -1,0 +1,79 @@
+export type Provider = 'claude' | 'codex';
+export type RuntimeAuthority = 'manage' | 'observe';
+
+export type Station = Readonly<{
+  createdAt: string;
+  id: string;
+  name: string;
+}>;
+
+export type Conversation = Readonly<{
+  createdAt: string;
+  id: string;
+  parentId: string | null;
+  provider: Provider;
+  stationId: string;
+}>;
+
+export type NativeKey = Readonly<{
+  nativeConversationId: string;
+  profileKey: string;
+  provider: Provider;
+  stationId: string;
+}>;
+
+/** A persisted routing association; current status does not prove liveness. */
+export type RuntimeBinding = Readonly<{
+  authority: RuntimeAuthority;
+  boundAt: string;
+  conversationId: string;
+  endedAt: string | null;
+  generation: number;
+  nativeConversationId: string;
+  processPid: number | null;
+  profileKey: string;
+  provider: Provider;
+  rexBlockId: string | null;
+  rexInstanceId: string | null;
+  rexServer: string | null;
+  rexSessionId: string | null;
+  stationId: string;
+}>;
+
+export type IdentityIdKind = 'rs' | 'st';
+
+export type IdentityStoreDependencies = Readonly<{
+  clock: () => string;
+  idGenerator: (kind: IdentityIdKind) => string;
+}>;
+
+export type RegisterConversationInput = NativeKey &
+  Readonly<{
+    alias?: string;
+    parentId?: string;
+  }>;
+
+type RuntimeLocation = Readonly<{
+  authority?: RuntimeAuthority;
+  conversationId: string;
+  expectedGeneration: number;
+  processPid?: number;
+  rexBlockId?: string;
+  rexInstanceId?: string;
+  rexServer?: string;
+  rexSessionId?: string;
+}>;
+
+/**
+ * Runtime callers may pass the native provenance as a named value. The flat
+ * form remains convenient for provider adapters that already hold these
+ * fields independently.
+ */
+export type RuntimeBindingInput = RuntimeLocation &
+  (NativeKey | Readonly<{ nativeKey: NativeKey }>);
+
+export type ResolveConversationInput = Readonly<{
+  provider?: Provider;
+  reference: string;
+  stationId: string;
+}>;

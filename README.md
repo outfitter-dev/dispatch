@@ -8,9 +8,11 @@ events, attention, and durable addressed messages.
 Previously bootstrapped as Rex Radio. The working repository name is
 `dispatch-next`; the final product and CLI names remain open.
 
-Status: runnable Trails foundation. The repository has a read-only system status
-contract, CLI and MCP entrypoints, and verification tooling. Agent identity,
-events, messaging, storage, and Rex integration are not implemented yet.
+Status: runnable Trails foundation, an internal SQLite identity store, and
+provisional native-hook capture. The identity store persists scoped native
+conversation mappings, aliases, fork lineage, and runtime-binding generations.
+Public CLI/MCP reads still expose foundation status; event ingestion, agent
+inspection, and messaging are the next dependent slices.
 
 ## Direction
 
