@@ -152,6 +152,14 @@ const evidenceIsNewer = (
   );
 };
 
+const evidenceIsStale = (
+  capturedAt: string | null,
+  nowMs: number,
+  staleAfterMs: number
+): boolean =>
+  capturedAt === null ||
+  Math.max(0, nowMs - Date.parse(capturedAt)) > staleAfterMs;
+
 export const projectionFromRow = (
   row: ProjectionRow,
   nowMs: number,
@@ -161,7 +169,7 @@ export const projectionFromRow = (
     row.last_observed_at === null ? null : Date.parse(row.last_observed_at);
   const ageMs = observedMs === null ? null : Math.max(0, nowMs - observedMs);
   const stale = ageMs === null || ageMs > staleAfterMs;
-  const unknown = stale || row.health === 'degraded';
+  const degraded = row.health === 'degraded';
   const presenceNewerThanActivity = evidenceIsNewer(
     row.presence_at,
     row.presence_sequence,
@@ -182,7 +190,9 @@ export const projectionFromRow = (
       state: effectiveState(
         row.activity,
         'unknown',
-        unknown || presenceNewerThanActivity
+        degraded ||
+          evidenceIsStale(row.activity_at, nowMs, staleAfterMs) ||
+          presenceNewerThanActivity
       ),
     },
     attention: {
@@ -193,7 +203,9 @@ export const projectionFromRow = (
       state: effectiveState(
         row.attention,
         'unknown',
-        unknown || presenceNewerThanAttention
+        degraded ||
+          evidenceIsStale(row.attention_at, nowMs, staleAfterMs) ||
+          presenceNewerThanAttention
       ),
     },
     conversationId: row.conversation_id,
@@ -209,7 +221,11 @@ export const projectionFromRow = (
       capturedAt: row.presence_at,
       lastKnownState: row.presence,
       sequence: row.presence_sequence,
-      state: effectiveState(row.presence, 'unknown', unknown),
+      state: effectiveState(
+        row.presence,
+        'unknown',
+        degraded || evidenceIsStale(row.presence_at, nowMs, staleAfterMs)
+      ),
     },
     task: { state: 'unknown' },
   };

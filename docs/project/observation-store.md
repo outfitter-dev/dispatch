@@ -52,6 +52,11 @@ can establish interrupted. SessionStart/End are lifecycle evidence, not continuo
 process probes. Notifications record observed attention without claiming a human
 is blocked. Task state stays unknown. Older captured evidence remains in history
 without overwriting fresher dimension state. Staleness and gaps expose uncertainty.
+Each dimension expires using its own capture timestamp. Overall feed freshness
+is reported separately: a new notification cannot refresh old working evidence.
+A later record from the source that owns a gap can restore source health even
+when importing historical capture; older evidence from another source cannot
+clear that gap merely because it was imported later.
 
 Rex observations require explicit native corroboration and the exact server,
 instance, session, block and process tuple. They may establish an observe-only

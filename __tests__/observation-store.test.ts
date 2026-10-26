@@ -72,12 +72,13 @@ const sourcePosition = (
   sourceId: number,
   byteStart: number,
   byteEnd: number,
-  recordHash: string
+  recordHash: string,
+  generation = 1
 ): SourceRecordPosition => ({
   byteEnd,
   byteStart,
   checkpointHash: `checkpoint-${byteEnd}`,
-  generation: 1,
+  generation,
   length: byteEnd,
   recordHash,
   sourceId,
@@ -444,6 +445,54 @@ describe('observation journal and projection', () => {
     identity.close();
   });
 
+  test('does not refresh stale native dimensions from an unrelated notification', () => {
+    const { identity, observations, station } = setup();
+    const key = nativeKey(station.id);
+    observations
+      .recordNativeObservation({
+        envelope: envelope('SessionStart', '2026-10-26T21:50:00.000Z'),
+        nativeKey: key,
+      })
+      .unwrap();
+    observations
+      .recordNativeObservation({
+        envelope: envelope('PreToolUse', '2026-10-26T21:50:01.000Z'),
+        nativeKey: key,
+      })
+      .unwrap();
+    const notification = observations
+      .recordNativeObservation({
+        envelope: envelope('Notification', '2026-10-26T21:59:50.000Z', {
+          notification_type: 'permission_prompt',
+        }),
+        nativeKey: key,
+      })
+      .unwrap();
+    expect(notification.conversationId).not.toBeNull();
+    if (notification.conversationId === null) {
+      return;
+    }
+
+    const projection = observations
+      .getProjection(notification.conversationId)
+      .unwrap();
+    expect(projection.freshness).toMatchObject({ ageMs: 10_000, stale: false });
+    expect(projection.activity).toMatchObject({
+      lastKnownState: 'working',
+      state: 'unknown',
+    });
+    expect(projection.presence).toMatchObject({
+      lastKnownState: 'present',
+      state: 'unknown',
+    });
+    expect(projection.attention).toMatchObject({
+      lastKnownState: 'observed',
+      notificationType: 'permission_prompt',
+      state: 'observed',
+    });
+    identity.close();
+  });
+
   test('invalidates older activity and attention at newer native lifecycle transitions', () => {
     const { identity, observations, station } = setup();
     const key = nativeKey(station.id);
@@ -652,6 +701,158 @@ describe('observation journal and projection', () => {
 });
 
 describe('observation uncertainty and reads', () => {
+  test('recovers same-source historical gaps without clearing another source gap', () => {
+    const { identity, observations, station } = setup();
+    const makeSource = (key: string) =>
+      observations
+        .ensureSource({
+          key,
+          path: `/capture/${key}.jsonl`,
+          profileKey: 'default',
+          provider: 'codex',
+          stationId: station.id,
+        })
+        .unwrap();
+    const firstSource = makeSource('first-source');
+    const secondSource = makeSource('second-source');
+    for (const source of [firstSource, secondSource]) {
+      observations
+        .startSourceGeneration({
+          device: 'dev-1',
+          expectedGeneration: 0,
+          headFingerprint: `head-${source.id}`,
+          inode: `inode-${source.id}`,
+          length: 0,
+          reason: 'initial',
+          sourceId: source.id,
+        })
+        .unwrap();
+    }
+    const observed = observations
+      .ingestSourceRecord(
+        sourcePosition(firstSource.id, 0, 100, 'initial-native'),
+        (transaction) =>
+          transaction.recordNativeObservation({
+            envelope: envelope('SessionStart', '2026-10-26T21:00:00.000Z'),
+          })
+      )
+      .unwrap().value;
+    expect(observed?.conversationId).not.toBeNull();
+    if (observed === null || observed.conversationId === null) {
+      return;
+    }
+    observations
+      .ingestSourceRecord(
+        sourcePosition(secondSource.id, 0, 100, 'associate-second-source'),
+        (transaction) =>
+          transaction.recordNativeObservation({
+            envelope: envelope('PreToolUse', '2026-10-26T21:00:01.000Z'),
+          })
+      )
+      .unwrap();
+    observations
+      .ingestSourceRecord(
+        sourcePosition(firstSource.id, 100, 120, 'first-gap'),
+        (transaction) =>
+          transaction.recordGap({
+            capturedAt: '2026-10-26T22:00:00.000Z',
+            reason: 'malformed_record',
+          })
+      )
+      .unwrap();
+    observations
+      .ingestSourceRecord(
+        sourcePosition(secondSource.id, 100, 200, 'other-source-valid'),
+        (transaction) =>
+          transaction.recordNativeObservation({
+            envelope: envelope('PostToolUse', '2026-10-26T21:00:02.000Z'),
+          })
+      )
+      .unwrap();
+    expect(
+      observations.getProjection(observed.conversationId).unwrap().health
+    ).toBe('degraded');
+
+    observations
+      .ingestSourceRecord(
+        sourcePosition(firstSource.id, 120, 220, 'same-source-valid'),
+        (transaction) =>
+          transaction.recordNativeObservation({
+            envelope: envelope('Stop', '2026-10-26T21:00:03.000Z'),
+          })
+      )
+      .unwrap();
+    expect(
+      observations.getProjection(observed.conversationId).unwrap().health
+    ).toBe('healthy');
+    identity.close();
+  });
+
+  test('recovers from a source replacement when the new generation yields valid evidence', () => {
+    const { identity, observations, station } = setup();
+    const source = observations
+      .ensureSource({
+        key: 'rotating-source',
+        path: '/capture/rotating.jsonl',
+        profileKey: 'default',
+        provider: 'codex',
+        stationId: station.id,
+      })
+      .unwrap();
+    observations
+      .startSourceGeneration({
+        device: 'dev-1',
+        expectedGeneration: 0,
+        headFingerprint: 'head-1',
+        inode: 'inode-1',
+        length: 0,
+        reason: 'initial',
+        sourceId: source.id,
+      })
+      .unwrap();
+    const observed = observations
+      .ingestSourceRecord(
+        sourcePosition(source.id, 0, 100, 'generation-one'),
+        (transaction) =>
+          transaction.recordNativeObservation({
+            envelope: envelope('SessionStart', '2026-10-26T21:00:00.000Z'),
+          })
+      )
+      .unwrap().value;
+    expect(observed?.conversationId).not.toBeNull();
+    if (observed === null || observed.conversationId === null) {
+      return;
+    }
+    observations
+      .startSourceGeneration({
+        device: 'dev-1',
+        expectedGeneration: 1,
+        headFingerprint: 'head-2',
+        inode: 'inode-2',
+        length: 0,
+        reason: 'source_replaced',
+        sourceId: source.id,
+      })
+      .unwrap();
+    expect(
+      observations.getProjection(observed.conversationId).unwrap().health
+    ).toBe('degraded');
+
+    observations
+      .ingestSourceRecord(
+        sourcePosition(source.id, 0, 100, 'generation-two', 2),
+        (transaction) =>
+          transaction.recordNativeObservation({
+            envelope: envelope('Stop', '2026-10-26T21:00:01.000Z'),
+          })
+      )
+      .unwrap();
+    expect(
+      observations.getProjection(observed.conversationId).unwrap().health
+    ).toBe('healthy');
+    identity.close();
+  });
+
   test('preserves last facts across gaps and reports stale state as unknown, not disconnected', () => {
     const { identity, observations, setNow, station } = setup();
     const start = observations
