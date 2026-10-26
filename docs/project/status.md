@@ -62,6 +62,24 @@ messaging. See the [execution plan](execution-plan.md) for issue links and
 dependencies. DIS-97 is the first implementation slice; DIS-98 qualifies the
 native integration assumptions alongside it. Linear owns live execution status.
 
+## First execution evidence
+
+- **DIS-97:** runnable foundation is in [PR #2](https://github.com/outfitter-dev/dispatch-next/pull/2),
+  stacked on the documentation bootstrap. Local full verification passes nine
+  tests plus typecheck, lint/format, topology validation, build, and Warden.
+  This proves CLI/MCP foundation behavior, not provider integration.
+- **DIS-98:** a [bounded native probe](proofs/2026-10-26-native-provider-probe.md)
+  proved idle Codex queue submission, exact native consumption, and an explicit
+  recipient ACK. Claude identity/observation was corroborated, but post-launch
+  owner-addressed delivery remains unproven. Busy/interrupted delivery and
+  automated hook-based binding remain open; the isolated Codex hook attempt
+  showed exit 127 after trust was declined. No global hook changes were made.
+- **TRL-1416:** [CLI harness flag fidelity](https://linear.app/outfitter/issue/TRL-1416)
+  is the first concrete upstream finding. Published Trails 0.2.4's harness accepts
+  unregistered flags that the actual Commander CLI rejects. Dispatch's parity
+  assertion now uses supported syntax, and real subprocess tests cover the
+  actual surface. The framework fix remains upstream work.
+
 ## Next proof
 
 Use disposable Claude and Codex agents inside the explicitly targeted

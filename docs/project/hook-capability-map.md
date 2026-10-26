@@ -1,5 +1,9 @@
 # Rex Radio: Claude and Codex hook capability map
 
+Later bounded evidence: [DIS-98 native provider probe](proofs/2026-10-26-native-provider-probe.md)
+proves idle Codex native queue delivery and Claude observation. It does not prove
+the full hook matrix below; automatic binding was not established in that probe.
+
 Date: 2026-10-26. Read-only documentation/source audit. Installed CLI versions:
 Claude Code 2.1.310 and Codex 0.164.0. No new hooks installed, sessions started,
 messages sent, or broad runtime conformance tests run. Earlier exploratory
