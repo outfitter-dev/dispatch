@@ -6,7 +6,7 @@
     "entities": 0,
     "resources": 1,
     "signals": 0,
-    "trails": 2
+    "trails": 5
   },
   "topoGraph": {
     "activationGraph": {
@@ -18,6 +18,1234 @@
     },
     "activationSources": {},
     "entries": [
+      {
+        "cli": {
+          "path": [
+            "agent",
+            "list"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "agent",
+                "list"
+              ],
+              "source": "derived",
+              "target": "agent.list"
+            }
+          ]
+        },
+        "description": "List a bounded snapshot of locally registered agents and evidence-qualified state",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "expected": {
+              "agents": [],
+              "nextCursor": null
+            },
+            "input": {},
+            "kind": "success",
+            "name": "Empty local inventory",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "agent.list",
+        "input": {
+          "properties": {
+            "cursor": {
+              "description": "Opaque continuation cursor from the preceding page",
+              "type": "string"
+            },
+            "limit": {
+              "default": 20,
+              "description": "Maximum agents to return, from 1 through 50",
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "intent": "read",
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "agents": {
+              "items": {
+                "properties": {
+                  "capabilities": {
+                    "properties": {
+                      "delivery": {
+                        "const": false
+                      },
+                      "inspection": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "delivery",
+                      "inspection"
+                    ],
+                    "type": "object"
+                  },
+                  "createdAt": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "nativeKeys": {
+                    "items": {
+                      "properties": {
+                        "nativeConversationId": {
+                          "type": "string"
+                        },
+                        "profileKey": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "nativeConversationId",
+                        "profileKey"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "nativeKeysTruncated": {
+                    "type": "boolean"
+                  },
+                  "observation": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "activity": {
+                            "properties": {
+                              "capturedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "lastKnownState": {
+                                "enum": [
+                                  "boundary",
+                                  "interrupted",
+                                  "unknown",
+                                  "working"
+                                ],
+                                "type": "string"
+                              },
+                              "sequence": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "state": {
+                                "enum": [
+                                  "boundary",
+                                  "interrupted",
+                                  "unknown",
+                                  "working"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "capturedAt",
+                              "lastKnownState",
+                              "sequence",
+                              "state"
+                            ],
+                            "type": "object"
+                          },
+                          "attention": {
+                            "properties": {
+                              "capturedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "lastKnownState": {
+                                "enum": [
+                                  "observed",
+                                  "unknown"
+                                ],
+                                "type": "string"
+                              },
+                              "notificationType": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "sequence": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "state": {
+                                "enum": [
+                                  "observed",
+                                  "unknown"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "capturedAt",
+                              "lastKnownState",
+                              "sequence",
+                              "state",
+                              "notificationType"
+                            ],
+                            "type": "object"
+                          },
+                          "conversationId": {
+                            "type": "string"
+                          },
+                          "freshness": {
+                            "properties": {
+                              "ageMs": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "capturedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "stale": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "ageMs",
+                              "capturedAt",
+                              "stale"
+                            ],
+                            "type": "object"
+                          },
+                          "health": {
+                            "enum": [
+                              "degraded",
+                              "healthy"
+                            ],
+                            "type": "string"
+                          },
+                          "lastGapSequence": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "lastSequence": {
+                            "type": "number"
+                          },
+                          "presence": {
+                            "properties": {
+                              "capturedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "lastKnownState": {
+                                "enum": [
+                                  "absent",
+                                  "present",
+                                  "unknown"
+                                ],
+                                "type": "string"
+                              },
+                              "sequence": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "state": {
+                                "enum": [
+                                  "absent",
+                                  "present",
+                                  "unknown"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "capturedAt",
+                              "lastKnownState",
+                              "sequence",
+                              "state"
+                            ],
+                            "type": "object"
+                          },
+                          "task": {
+                            "properties": {
+                              "state": {
+                                "const": "unknown"
+                              }
+                            },
+                            "required": [
+                              "state"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "activity",
+                          "attention",
+                          "conversationId",
+                          "freshness",
+                          "health",
+                          "lastGapSequence",
+                          "lastSequence",
+                          "presence",
+                          "task"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "observationAvailability": {
+                    "enum": [
+                      "absent",
+                      "available"
+                    ],
+                    "type": "string"
+                  },
+                  "parentId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "provider": {
+                    "enum": [
+                      "claude",
+                      "codex"
+                    ],
+                    "type": "string"
+                  },
+                  "runtimeBinding": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "authority": {
+                            "enum": [
+                              "manage",
+                              "observe"
+                            ],
+                            "type": "string"
+                          },
+                          "boundAt": {
+                            "type": "string"
+                          },
+                          "endedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "generation": {
+                            "type": "number"
+                          },
+                          "nativeConversationId": {
+                            "type": "string"
+                          },
+                          "processPid": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "profileKey": {
+                            "type": "string"
+                          },
+                          "rexBlockId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "rexInstanceId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "rexServer": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "rexSessionId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "authority",
+                          "boundAt",
+                          "endedAt",
+                          "generation",
+                          "nativeConversationId",
+                          "processPid",
+                          "profileKey",
+                          "rexBlockId",
+                          "rexInstanceId",
+                          "rexServer",
+                          "rexSessionId"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "runtimeBindingAvailability": {
+                    "enum": [
+                      "absent",
+                      "persisted-unverified"
+                    ],
+                    "type": "string"
+                  },
+                  "stationId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "capabilities",
+                  "createdAt",
+                  "id",
+                  "nativeKeys",
+                  "nativeKeysTruncated",
+                  "observation",
+                  "observationAvailability",
+                  "parentId",
+                  "provider",
+                  "runtimeBinding",
+                  "runtimeBindingAvailability",
+                  "stationId"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "nextCursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "agents",
+            "nextCursor"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "agent",
+            "show"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "agent",
+                "show"
+              ],
+              "source": "derived",
+              "target": "agent.show"
+            }
+          ]
+        },
+        "description": "Show one exact local agent identity, native scope, binding, and observation state",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "id": "rs_00000000000000000000000001"
+            },
+            "kind": "error",
+            "name": "Unknown agent",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "agent.show",
+        "input": {
+          "properties": {
+            "id": {
+              "description": "Exact canonical agent conversation ID",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "intent": "read",
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "agent": {
+              "properties": {
+                "capabilities": {
+                  "properties": {
+                    "delivery": {
+                      "const": false
+                    },
+                    "inspection": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "delivery",
+                    "inspection"
+                  ],
+                  "type": "object"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "nativeKeys": {
+                  "items": {
+                    "properties": {
+                      "nativeConversationId": {
+                        "type": "string"
+                      },
+                      "profileKey": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "nativeConversationId",
+                      "profileKey"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "nativeKeysTruncated": {
+                  "type": "boolean"
+                },
+                "observation": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "activity": {
+                          "properties": {
+                            "capturedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "lastKnownState": {
+                              "enum": [
+                                "boundary",
+                                "interrupted",
+                                "unknown",
+                                "working"
+                              ],
+                              "type": "string"
+                            },
+                            "sequence": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "state": {
+                              "enum": [
+                                "boundary",
+                                "interrupted",
+                                "unknown",
+                                "working"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "capturedAt",
+                            "lastKnownState",
+                            "sequence",
+                            "state"
+                          ],
+                          "type": "object"
+                        },
+                        "attention": {
+                          "properties": {
+                            "capturedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "lastKnownState": {
+                              "enum": [
+                                "observed",
+                                "unknown"
+                              ],
+                              "type": "string"
+                            },
+                            "notificationType": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "sequence": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "state": {
+                              "enum": [
+                                "observed",
+                                "unknown"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "capturedAt",
+                            "lastKnownState",
+                            "sequence",
+                            "state",
+                            "notificationType"
+                          ],
+                          "type": "object"
+                        },
+                        "conversationId": {
+                          "type": "string"
+                        },
+                        "freshness": {
+                          "properties": {
+                            "ageMs": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "capturedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "stale": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "ageMs",
+                            "capturedAt",
+                            "stale"
+                          ],
+                          "type": "object"
+                        },
+                        "health": {
+                          "enum": [
+                            "degraded",
+                            "healthy"
+                          ],
+                          "type": "string"
+                        },
+                        "lastGapSequence": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lastSequence": {
+                          "type": "number"
+                        },
+                        "presence": {
+                          "properties": {
+                            "capturedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "lastKnownState": {
+                              "enum": [
+                                "absent",
+                                "present",
+                                "unknown"
+                              ],
+                              "type": "string"
+                            },
+                            "sequence": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "state": {
+                              "enum": [
+                                "absent",
+                                "present",
+                                "unknown"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "capturedAt",
+                            "lastKnownState",
+                            "sequence",
+                            "state"
+                          ],
+                          "type": "object"
+                        },
+                        "task": {
+                          "properties": {
+                            "state": {
+                              "const": "unknown"
+                            }
+                          },
+                          "required": [
+                            "state"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "activity",
+                        "attention",
+                        "conversationId",
+                        "freshness",
+                        "health",
+                        "lastGapSequence",
+                        "lastSequence",
+                        "presence",
+                        "task"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "observationAvailability": {
+                  "enum": [
+                    "absent",
+                    "available"
+                  ],
+                  "type": "string"
+                },
+                "parentId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "provider": {
+                  "enum": [
+                    "claude",
+                    "codex"
+                  ],
+                  "type": "string"
+                },
+                "runtimeBinding": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "authority": {
+                          "enum": [
+                            "manage",
+                            "observe"
+                          ],
+                          "type": "string"
+                        },
+                        "boundAt": {
+                          "type": "string"
+                        },
+                        "endedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "generation": {
+                          "type": "number"
+                        },
+                        "nativeConversationId": {
+                          "type": "string"
+                        },
+                        "processPid": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "profileKey": {
+                          "type": "string"
+                        },
+                        "rexBlockId": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "rexInstanceId": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "rexServer": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "rexSessionId": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "authority",
+                        "boundAt",
+                        "endedAt",
+                        "generation",
+                        "nativeConversationId",
+                        "processPid",
+                        "profileKey",
+                        "rexBlockId",
+                        "rexInstanceId",
+                        "rexServer",
+                        "rexSessionId"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "runtimeBindingAvailability": {
+                  "enum": [
+                    "absent",
+                    "persisted-unverified"
+                  ],
+                  "type": "string"
+                },
+                "stationId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "capabilities",
+                "createdAt",
+                "id",
+                "nativeKeys",
+                "nativeKeysTruncated",
+                "observation",
+                "observationAvailability",
+                "parentId",
+                "provider",
+                "runtimeBinding",
+                "runtimeBindingAvailability",
+                "stationId"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "agent"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "event",
+            "list"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "event",
+                "list"
+              ],
+              "source": "derived",
+              "target": "event.list"
+            }
+          ]
+        },
+        "description": "List a bounded fixed-snapshot event timeline for one exact local agent",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "agentId": "rs_00000000000000000000000001"
+            },
+            "kind": "error",
+            "name": "Unknown agent timeline",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "event.list",
+        "input": {
+          "properties": {
+            "agentId": {
+              "description": "Exact canonical agent conversation ID",
+              "type": "string"
+            },
+            "cursor": {
+              "description": "Opaque continuation cursor from the preceding timeline page",
+              "type": "string"
+            },
+            "limit": {
+              "default": 100,
+              "description": "Maximum timeline events to return, from 1 through 200",
+              "type": "number"
+            }
+          },
+          "required": [
+            "agentId"
+          ],
+          "type": "object"
+        },
+        "intent": "read",
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "events": {
+              "items": {
+                "properties": {
+                  "byteEnd": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "byteStart": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "capturedAt": {
+                    "type": "string"
+                  },
+                  "conversationId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "eventName": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "disconnect",
+                      "gap",
+                      "native",
+                      "rex"
+                    ],
+                    "type": "string"
+                  },
+                  "metadata": {},
+                  "provider": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "claude",
+                          "codex"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recordHash": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recordedAt": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "number"
+                  },
+                  "sourceGeneration": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "sourceId": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "byteEnd",
+                  "byteStart",
+                  "capturedAt",
+                  "conversationId",
+                  "eventName",
+                  "kind",
+                  "metadata",
+                  "provider",
+                  "recordHash",
+                  "recordedAt",
+                  "sequence",
+                  "sourceGeneration",
+                  "sourceId"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "nextCursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "throughSequence": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "events",
+            "nextCursor",
+            "throughSequence"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
       {
         "cli": {
           "path": [
@@ -244,6 +1472,1137 @@
       "excluded": [],
       "exports": [
         {
+          "description": "List a bounded snapshot of locally registered agents and evidence-qualified state",
+          "exportName": "agentList",
+          "input": {
+            "properties": {
+              "cursor": {
+                "description": "Opaque continuation cursor from the preceding page",
+                "type": "string"
+              },
+              "limit": {
+                "default": 20,
+                "description": "Maximum agents to return, from 1 through 50",
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
+          "intent": "read",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "agents": {
+                "items": {
+                  "properties": {
+                    "capabilities": {
+                      "properties": {
+                        "delivery": {
+                          "const": false
+                        },
+                        "inspection": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "delivery",
+                        "inspection"
+                      ],
+                      "type": "object"
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "nativeKeys": {
+                      "items": {
+                        "properties": {
+                          "nativeConversationId": {
+                            "type": "string"
+                          },
+                          "profileKey": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "nativeConversationId",
+                          "profileKey"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "nativeKeysTruncated": {
+                      "type": "boolean"
+                    },
+                    "observation": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "activity": {
+                              "properties": {
+                                "capturedAt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "lastKnownState": {
+                                  "enum": [
+                                    "boundary",
+                                    "interrupted",
+                                    "unknown",
+                                    "working"
+                                  ],
+                                  "type": "string"
+                                },
+                                "sequence": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "state": {
+                                  "enum": [
+                                    "boundary",
+                                    "interrupted",
+                                    "unknown",
+                                    "working"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "capturedAt",
+                                "lastKnownState",
+                                "sequence",
+                                "state"
+                              ],
+                              "type": "object"
+                            },
+                            "attention": {
+                              "properties": {
+                                "capturedAt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "lastKnownState": {
+                                  "enum": [
+                                    "observed",
+                                    "unknown"
+                                  ],
+                                  "type": "string"
+                                },
+                                "notificationType": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "sequence": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "state": {
+                                  "enum": [
+                                    "observed",
+                                    "unknown"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "capturedAt",
+                                "lastKnownState",
+                                "sequence",
+                                "state",
+                                "notificationType"
+                              ],
+                              "type": "object"
+                            },
+                            "conversationId": {
+                              "type": "string"
+                            },
+                            "freshness": {
+                              "properties": {
+                                "ageMs": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "capturedAt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "stale": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "ageMs",
+                                "capturedAt",
+                                "stale"
+                              ],
+                              "type": "object"
+                            },
+                            "health": {
+                              "enum": [
+                                "degraded",
+                                "healthy"
+                              ],
+                              "type": "string"
+                            },
+                            "lastGapSequence": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "lastSequence": {
+                              "type": "number"
+                            },
+                            "presence": {
+                              "properties": {
+                                "capturedAt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "lastKnownState": {
+                                  "enum": [
+                                    "absent",
+                                    "present",
+                                    "unknown"
+                                  ],
+                                  "type": "string"
+                                },
+                                "sequence": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "state": {
+                                  "enum": [
+                                    "absent",
+                                    "present",
+                                    "unknown"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "capturedAt",
+                                "lastKnownState",
+                                "sequence",
+                                "state"
+                              ],
+                              "type": "object"
+                            },
+                            "task": {
+                              "properties": {
+                                "state": {
+                                  "const": "unknown"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "activity",
+                            "attention",
+                            "conversationId",
+                            "freshness",
+                            "health",
+                            "lastGapSequence",
+                            "lastSequence",
+                            "presence",
+                            "task"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "observationAvailability": {
+                      "enum": [
+                        "absent",
+                        "available"
+                      ],
+                      "type": "string"
+                    },
+                    "parentId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "provider": {
+                      "enum": [
+                        "claude",
+                        "codex"
+                      ],
+                      "type": "string"
+                    },
+                    "runtimeBinding": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "authority": {
+                              "enum": [
+                                "manage",
+                                "observe"
+                              ],
+                              "type": "string"
+                            },
+                            "boundAt": {
+                              "type": "string"
+                            },
+                            "endedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "generation": {
+                              "type": "number"
+                            },
+                            "nativeConversationId": {
+                              "type": "string"
+                            },
+                            "processPid": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "profileKey": {
+                              "type": "string"
+                            },
+                            "rexBlockId": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "rexInstanceId": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "rexServer": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "rexSessionId": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "authority",
+                            "boundAt",
+                            "endedAt",
+                            "generation",
+                            "nativeConversationId",
+                            "processPid",
+                            "profileKey",
+                            "rexBlockId",
+                            "rexInstanceId",
+                            "rexServer",
+                            "rexSessionId"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "runtimeBindingAvailability": {
+                      "enum": [
+                        "absent",
+                        "persisted-unverified"
+                      ],
+                      "type": "string"
+                    },
+                    "stationId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "capabilities",
+                    "createdAt",
+                    "id",
+                    "nativeKeys",
+                    "nativeKeysTruncated",
+                    "observation",
+                    "observationAvailability",
+                    "parentId",
+                    "provider",
+                    "runtimeBinding",
+                    "runtimeBindingAvailability",
+                    "stationId"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "nextCursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "agents",
+              "nextCursor"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "agent.list"
+        },
+        {
+          "description": "Show one exact local agent identity, native scope, binding, and observation state",
+          "exportName": "agentShow",
+          "input": {
+            "properties": {
+              "id": {
+                "description": "Exact canonical agent conversation ID",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "intent": "read",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "agent": {
+                "properties": {
+                  "capabilities": {
+                    "properties": {
+                      "delivery": {
+                        "const": false
+                      },
+                      "inspection": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "delivery",
+                      "inspection"
+                    ],
+                    "type": "object"
+                  },
+                  "createdAt": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "nativeKeys": {
+                    "items": {
+                      "properties": {
+                        "nativeConversationId": {
+                          "type": "string"
+                        },
+                        "profileKey": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "nativeConversationId",
+                        "profileKey"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "nativeKeysTruncated": {
+                    "type": "boolean"
+                  },
+                  "observation": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "activity": {
+                            "properties": {
+                              "capturedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "lastKnownState": {
+                                "enum": [
+                                  "boundary",
+                                  "interrupted",
+                                  "unknown",
+                                  "working"
+                                ],
+                                "type": "string"
+                              },
+                              "sequence": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "state": {
+                                "enum": [
+                                  "boundary",
+                                  "interrupted",
+                                  "unknown",
+                                  "working"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "capturedAt",
+                              "lastKnownState",
+                              "sequence",
+                              "state"
+                            ],
+                            "type": "object"
+                          },
+                          "attention": {
+                            "properties": {
+                              "capturedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "lastKnownState": {
+                                "enum": [
+                                  "observed",
+                                  "unknown"
+                                ],
+                                "type": "string"
+                              },
+                              "notificationType": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "sequence": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "state": {
+                                "enum": [
+                                  "observed",
+                                  "unknown"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "capturedAt",
+                              "lastKnownState",
+                              "sequence",
+                              "state",
+                              "notificationType"
+                            ],
+                            "type": "object"
+                          },
+                          "conversationId": {
+                            "type": "string"
+                          },
+                          "freshness": {
+                            "properties": {
+                              "ageMs": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "capturedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "stale": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "ageMs",
+                              "capturedAt",
+                              "stale"
+                            ],
+                            "type": "object"
+                          },
+                          "health": {
+                            "enum": [
+                              "degraded",
+                              "healthy"
+                            ],
+                            "type": "string"
+                          },
+                          "lastGapSequence": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "lastSequence": {
+                            "type": "number"
+                          },
+                          "presence": {
+                            "properties": {
+                              "capturedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "lastKnownState": {
+                                "enum": [
+                                  "absent",
+                                  "present",
+                                  "unknown"
+                                ],
+                                "type": "string"
+                              },
+                              "sequence": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "state": {
+                                "enum": [
+                                  "absent",
+                                  "present",
+                                  "unknown"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "capturedAt",
+                              "lastKnownState",
+                              "sequence",
+                              "state"
+                            ],
+                            "type": "object"
+                          },
+                          "task": {
+                            "properties": {
+                              "state": {
+                                "const": "unknown"
+                              }
+                            },
+                            "required": [
+                              "state"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "activity",
+                          "attention",
+                          "conversationId",
+                          "freshness",
+                          "health",
+                          "lastGapSequence",
+                          "lastSequence",
+                          "presence",
+                          "task"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "observationAvailability": {
+                    "enum": [
+                      "absent",
+                      "available"
+                    ],
+                    "type": "string"
+                  },
+                  "parentId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "provider": {
+                    "enum": [
+                      "claude",
+                      "codex"
+                    ],
+                    "type": "string"
+                  },
+                  "runtimeBinding": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "authority": {
+                            "enum": [
+                              "manage",
+                              "observe"
+                            ],
+                            "type": "string"
+                          },
+                          "boundAt": {
+                            "type": "string"
+                          },
+                          "endedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "generation": {
+                            "type": "number"
+                          },
+                          "nativeConversationId": {
+                            "type": "string"
+                          },
+                          "processPid": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "profileKey": {
+                            "type": "string"
+                          },
+                          "rexBlockId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "rexInstanceId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "rexServer": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "rexSessionId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "authority",
+                          "boundAt",
+                          "endedAt",
+                          "generation",
+                          "nativeConversationId",
+                          "processPid",
+                          "profileKey",
+                          "rexBlockId",
+                          "rexInstanceId",
+                          "rexServer",
+                          "rexSessionId"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "runtimeBindingAvailability": {
+                    "enum": [
+                      "absent",
+                      "persisted-unverified"
+                    ],
+                    "type": "string"
+                  },
+                  "stationId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "capabilities",
+                  "createdAt",
+                  "id",
+                  "nativeKeys",
+                  "nativeKeysTruncated",
+                  "observation",
+                  "observationAvailability",
+                  "parentId",
+                  "provider",
+                  "runtimeBinding",
+                  "runtimeBindingAvailability",
+                  "stationId"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "agent"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "agent.show"
+        },
+        {
+          "description": "List a bounded fixed-snapshot event timeline for one exact local agent",
+          "exportName": "eventList",
+          "input": {
+            "properties": {
+              "agentId": {
+                "description": "Exact canonical agent conversation ID",
+                "type": "string"
+              },
+              "cursor": {
+                "description": "Opaque continuation cursor from the preceding timeline page",
+                "type": "string"
+              },
+              "limit": {
+                "default": 100,
+                "description": "Maximum timeline events to return, from 1 through 200",
+                "type": "number"
+              }
+            },
+            "required": [
+              "agentId"
+            ],
+            "type": "object"
+          },
+          "intent": "read",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "events": {
+                "items": {
+                  "properties": {
+                    "byteEnd": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "byteStart": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "capturedAt": {
+                      "type": "string"
+                    },
+                    "conversationId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "eventName": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "disconnect",
+                        "gap",
+                        "native",
+                        "rex"
+                      ],
+                      "type": "string"
+                    },
+                    "metadata": {},
+                    "provider": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "claude",
+                            "codex"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "recordHash": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "recordedAt": {
+                      "type": "string"
+                    },
+                    "sequence": {
+                      "type": "number"
+                    },
+                    "sourceGeneration": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sourceId": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "byteEnd",
+                    "byteStart",
+                    "capturedAt",
+                    "conversationId",
+                    "eventName",
+                    "kind",
+                    "metadata",
+                    "provider",
+                    "recordHash",
+                    "recordedAt",
+                    "sequence",
+                    "sourceGeneration",
+                    "sourceId"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "nextCursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "throughSequence": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "events",
+              "nextCursor",
+              "throughSequence"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "event.list"
+        },
+        {
           "description": "Import a bounded batch of private native hook metadata into the local timeline",
           "exportName": "observationImport",
           "input": {
@@ -381,6 +2740,6 @@
     },
     "topoGraphSchemaVersion": 4
   },
-  "topoGraphHash": "f11b86218acefba36a656ab9b71de98ada740bde414bd3ba1d74aafe1cad1bce",
+  "topoGraphHash": "b5bd74a47bb4dcfc99e112d3c0852cb9e01ccf9b8c166ce7b37420a251447fe5",
   "version": 5
 }

@@ -159,6 +159,9 @@ describe('observation import surface', () => {
     if (tools.isOk()) {
       expect(tools.value.map((tool) => tool.trailId)).toEqual([
         'system.status',
+        'agent.list',
+        'agent.show',
+        'event.list',
       ]);
     }
   });

@@ -1,0 +1,290 @@
+import type { Database } from 'bun:sqlite';
+
+import * as Trails from '@ontrails/core';
+
+import type { IdentityStore } from '../store/identity/store.js';
+import type { Conversation, RuntimeBinding } from '../store/identity/types.js';
+import type { ObservationStore } from '../store/observations/store.js';
+import type { ObservationProjection } from '../store/observations/types.js';
+import {
+  decodeAgentCursor,
+  decodeEventCursor,
+  encodeAgentCursor,
+  encodeEventCursor,
+} from './cursor.js';
+import type { AgentCursor } from './cursor.js';
+import type {
+  AgentListOutput,
+  AgentReadModel,
+  EventListOutput,
+} from './schemas.js';
+
+interface ConversationRow {
+  created_at: string;
+  id: string;
+  parent_id: string | null;
+  provider: 'claude' | 'codex';
+  station_id: string;
+}
+
+interface NativeKeyRow {
+  native_conversation_id: string;
+  profile_key: string;
+}
+
+interface SnapshotRow {
+  snapshot_row_id: number;
+}
+
+const conversationSelect =
+  'SELECT id, station_id, provider, parent_id, created_at FROM conversations';
+
+const conversationFromRow = (row: ConversationRow): Conversation => ({
+  createdAt: row.created_at,
+  id: row.id,
+  parentId: row.parent_id,
+  provider: row.provider,
+  stationId: row.station_id,
+});
+
+const publicBinding = (binding: RuntimeBinding | null) => {
+  if (binding === null) {
+    return null;
+  }
+  return {
+    authority: binding.authority,
+    boundAt: binding.boundAt,
+    endedAt: binding.endedAt,
+    generation: binding.generation,
+    nativeConversationId: binding.nativeConversationId,
+    processPid: binding.processPid,
+    profileKey: binding.profileKey,
+    rexBlockId: binding.rexBlockId,
+    rexInstanceId: binding.rexInstanceId,
+    rexServer: binding.rexServer,
+    rexSessionId: binding.rexSessionId,
+  };
+};
+
+export class InspectionReader {
+  private readonly database: Database;
+  private readonly identity: IdentityStore;
+  private readonly observations: ObservationStore;
+
+  constructor(identity: IdentityStore, observations: ObservationStore) {
+    this.database = identity.databaseConnection();
+    this.identity = identity;
+    this.observations = observations;
+  }
+
+  listAgents(input: {
+    cursor?: string;
+    limit: number;
+  }): Trails.Result<AgentListOutput, Error> {
+    const decoded =
+      input.cursor === undefined
+        ? Trails.Result.ok<AgentCursor | null>(null)
+        : decodeAgentCursor(input.cursor);
+    if (decoded.isErr()) {
+      return decoded;
+    }
+    try {
+      const snapshotRowId =
+        decoded.value?.snapshotRowId ?? this.agentSnapshot();
+      if (snapshotRowId === null) {
+        return Trails.Result.ok({ agents: [], nextCursor: null });
+      }
+      if (decoded.value !== null) {
+        const validCursor = this.validateAgentCursor(decoded.value);
+        if (validCursor.isErr()) {
+          return validCursor;
+        }
+      }
+      const afterCreatedAt = decoded.value?.afterCreatedAt ?? '';
+      const afterId = decoded.value?.afterId ?? '';
+      const rows = this.database
+        .query<ConversationRow, [number, string, string, string, number]>(
+          `${conversationSelect}
+           WHERE rowid <= ?
+             AND (created_at > ? OR (created_at = ? AND id > ?))
+           ORDER BY created_at, id LIMIT ?`
+        )
+        .all(
+          snapshotRowId,
+          afterCreatedAt,
+          afterCreatedAt,
+          afterId,
+          input.limit + 1
+        );
+      const hasMore = rows.length > input.limit;
+      if (hasMore) {
+        rows.pop();
+      }
+      const agents: AgentReadModel[] = [];
+      for (const row of rows) {
+        const model = this.agentModel(conversationFromRow(row));
+        if (model.isErr()) {
+          return model;
+        }
+        agents.push(model.value);
+      }
+      const last = rows.at(-1);
+      return Trails.Result.ok({
+        agents,
+        nextCursor:
+          hasMore && last !== undefined
+            ? encodeAgentCursor({
+                afterCreatedAt: last.created_at,
+                afterId: last.id,
+                scope: 'agent.list',
+                snapshotRowId,
+                version: 1,
+              })
+            : null,
+      });
+    } catch (error) {
+      return Trails.Result.err(
+        new Trails.InternalError('Could not list agents', {
+          cause: error instanceof Error ? error : undefined,
+        })
+      );
+    }
+  }
+
+  showAgent(id: string): Trails.Result<AgentReadModel, Error> {
+    const conversation = this.identity.getConversation(id);
+    return conversation.isErr()
+      ? conversation
+      : this.agentModel(conversation.value);
+  }
+
+  listEvents(input: {
+    conversationId: string;
+    cursor?: string;
+    limit: number;
+  }): Trails.Result<EventListOutput, Error> {
+    const decoded =
+      input.cursor === undefined ? null : decodeEventCursor(input.cursor);
+    if (decoded?.isErr()) {
+      return decoded;
+    }
+    const eventCursor = decoded?.isOk() === true ? decoded.value : null;
+    if (
+      eventCursor !== null &&
+      eventCursor.conversationId !== input.conversationId
+    ) {
+      return Trails.Result.err(
+        new Trails.ValidationError(
+          'Cursor does not match this agent; restart from the first page'
+        )
+      );
+    }
+    const page = this.observations.listTimeline({
+      afterSequence: eventCursor?.afterSequence,
+      conversationId: input.conversationId,
+      limit: input.limit,
+      throughSequence: eventCursor?.throughSequence,
+    });
+    if (page.isErr()) {
+      return page;
+    }
+    return Trails.Result.ok({
+      events: page.value.events,
+      nextCursor:
+        page.value.nextAfterSequence === null
+          ? null
+          : encodeEventCursor({
+              afterSequence: page.value.nextAfterSequence,
+              conversationId: input.conversationId,
+              scope: 'event.list',
+              throughSequence: page.value.throughSequence,
+              version: 1,
+            }),
+      throughSequence: page.value.throughSequence,
+    });
+  }
+
+  private agentModel(
+    conversation: Conversation
+  ): Trails.Result<AgentReadModel, Error> {
+    try {
+      const nativeKeys = this.database
+        .query<NativeKeyRow, [string, number]>(
+          `SELECT profile_key, native_conversation_id FROM native_keys
+           WHERE conversation_id = ?
+           ORDER BY profile_key, native_conversation_id LIMIT ?`
+        )
+        .all(conversation.id, 21);
+      const nativeKeysTruncated = nativeKeys.length > 20;
+      if (nativeKeysTruncated) {
+        nativeKeys.pop();
+      }
+      const publicNativeKeys = nativeKeys.map((row) => ({
+        nativeConversationId: row.native_conversation_id,
+        profileKey: row.profile_key,
+      }));
+      const binding = this.identity.currentBinding(conversation.id);
+      if (binding.isErr()) {
+        return binding;
+      }
+      const projection = this.observations.getProjection(conversation.id);
+      let observation: ObservationProjection | null;
+      if (projection.isOk()) {
+        observation = projection.value;
+      } else if (projection.error instanceof Trails.NotFoundError) {
+        observation = null;
+      } else {
+        return projection;
+      }
+      return Trails.Result.ok({
+        capabilities: { delivery: false, inspection: true },
+        ...conversation,
+        nativeKeys: publicNativeKeys,
+        nativeKeysTruncated,
+        observation,
+        observationAvailability: observation === null ? 'absent' : 'available',
+        runtimeBinding: publicBinding(binding.value),
+        runtimeBindingAvailability:
+          binding.value === null ? 'absent' : 'persisted-unverified',
+      });
+    } catch (error) {
+      return Trails.Result.err(
+        new Trails.InternalError('Could not inspect agent', {
+          cause: error instanceof Error ? error : undefined,
+        })
+      );
+    }
+  }
+
+  private agentSnapshot(): number | null {
+    const last = this.database
+      .query<SnapshotRow, []>(
+        'SELECT rowid AS snapshot_row_id FROM conversations ORDER BY rowid DESC LIMIT 1'
+      )
+      .get();
+    return last?.snapshot_row_id ?? null;
+  }
+
+  private validateAgentCursor(
+    cursor: AgentCursor
+  ): Trails.Result<void, Trails.ValidationError> {
+    const snapshotExists = this.database
+      .query<{ present: number }, [number]>(
+        'SELECT 1 AS present FROM conversations WHERE rowid = ?'
+      )
+      .get(cursor.snapshotRowId);
+    const afterExists = this.database
+      .query<{ present: number }, [number, string, string]>(
+        `SELECT 1 AS present FROM conversations
+         WHERE rowid <= ? AND created_at = ? AND id = ?`
+      )
+      .get(cursor.snapshotRowId, cursor.afterCreatedAt, cursor.afterId);
+    return snapshotExists === null || afterExists === null
+      ? Trails.Result.err(
+          new Trails.ValidationError(
+            'Invalid cursor; restart from the first page'
+          )
+        )
+      : Trails.Result.ok();
+  }
+}
