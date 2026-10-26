@@ -234,6 +234,30 @@ describe('identity store resource', () => {
     store.close();
   });
 
+  test('keeps identity health valid when later schema migrations are installed', async () => {
+    const store = await identityStoreResource.mock?.();
+    expect(store).toBeDefined();
+    if (store === undefined) {
+      return;
+    }
+    try {
+      store
+        .databaseConnection()
+        .run(
+          "INSERT INTO schema_migrations (version, applied_at) VALUES (2, '2026-10-26T23:00:00.000Z')"
+        );
+      const health = await identityStoreResource.health?.(store);
+      expect(health?.isOk()).toBe(true);
+      store
+        .databaseConnection()
+        .run('DELETE FROM schema_migrations WHERE version = 1');
+      const missing = await identityStoreResource.health?.(store);
+      expect(missing?.isErr()).toBe(true);
+    } finally {
+      store.close();
+    }
+  });
+
   test('reports an unavailable schema as unhealthy', async () => {
     const store = await identityStoreResource.mock?.();
     expect(store).toBeDefined();
