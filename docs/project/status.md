@@ -48,6 +48,15 @@ roadmap work. Create focused implementation issues as scope is established and
 framework findings as they are observed. Original Dispatch projects remain
 unchanged pending individual reconciliation. Live statuses are owned by Linear.
 
+## Execution plan
+
+On 2026-10-26, Matt authorized setting up issues and launching work. The first
+local proof is decomposed into **DIS-97 through DIS-105**, under three milestones:
+runnable Trails foundation, trustworthy local observation, and acknowledged local
+messaging. See the [execution plan](execution-plan.md) for issue links and
+dependencies. DIS-97 is the first implementation slice; DIS-98 qualifies the
+native integration assumptions alongside it. Linear owns live execution status.
+
 ## Next proof
 
 Use disposable Claude and Codex agents inside the explicitly targeted

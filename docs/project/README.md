@@ -12,6 +12,8 @@ visibly distinct.
 
 Start with [Project status](status.md), then use:
 
+- [Execution plan](execution-plan.md) for the first nine issues, milestones, and
+  dependency sequence.
 - [Architecture](architecture.md) for the proposed product, identity, storage,
   messaging, station, import, and delivery model.
 - [Hook capability map](hook-capability-map.md) for current Claude/Codex event
