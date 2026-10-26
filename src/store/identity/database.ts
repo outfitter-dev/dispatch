@@ -21,7 +21,7 @@ export const pingIdentityDatabase = (
   try {
     const migration = database
       .query<{ version: number }, []>(
-        'SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1'
+        'SELECT version FROM schema_migrations WHERE version = 1'
       )
       .get();
     if (migration?.version !== 1) {
