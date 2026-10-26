@@ -76,6 +76,22 @@ const runMcp = async (): Promise<{
 };
 
 describe('real surface processes', () => {
+  test('runs the package bin directly with its declared interpreter', () => {
+    const result = Bun.spawnSync(['./bin/cli.ts', 'system', 'status'], {
+      cwd: appRoot,
+      stderr: 'pipe',
+      stdout: 'pipe',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.stderr.toString()).toBe('');
+    expect(JSON.parse(result.stdout.toString())).toEqual({
+      agentRuntimeAvailable: false,
+      implementationStatus: 'foundation-only',
+      service: 'dispatch-next',
+    });
+  });
+
   test('keeps CLI result JSON on stdout and diagnostics off stderr', () => {
     const result = runCli();
 
