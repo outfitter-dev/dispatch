@@ -58,6 +58,8 @@ type RuntimeLocation = Readonly<{
   conversationId: string;
   expectedGeneration: number;
   processPid?: number;
+  /** Advance an otherwise-identical binding after a fresh authority decision. */
+  renewGeneration?: boolean;
   rexBlockId?: string;
   rexInstanceId?: string;
   rexServer?: string;

@@ -304,6 +304,72 @@ describe('agent admin store', () => {
     identity.close();
   });
 
+  test('creates fresh authority when a legacy manage binding has no audit', () => {
+    const path = temporaryDatabase();
+    let now = '2026-10-01T12:00:00.000Z';
+    const identity = openIdentityStore(path, {
+      ...dependencies(),
+      clock: () => now,
+    }).unwrap();
+    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const registered = registerAgent(identity, {
+      nativeSessionId,
+      profileKey: 'default',
+      provider: 'codex',
+      stationId: station.id,
+    }).unwrap();
+    const legacy = identity
+      .bindRuntime({
+        authority: 'manage',
+        conversationId: registered.canonicalConversationId,
+        expectedGeneration: 0,
+        nativeConversationId: nativeSessionId,
+        profileKey: 'default',
+        provider: 'codex',
+        stationId: station.id,
+      })
+      .unwrap();
+    expect(legacy.boundAt).toBe(now);
+
+    now = '2026-10-26T23:00:00.000Z';
+    const input: AuthorizeAgentInput = {
+      canonicalConversationId: registered.canonicalConversationId,
+      confirm: true,
+      expectedGeneration: legacy.generation,
+      nativeSessionId,
+      operatorReference: 'terminal:fresh-operator-attestation',
+      profileKey: 'default',
+      provider: 'codex',
+      stationId: station.id,
+    };
+    const evidence = authorizeAgent(identity, input).unwrap();
+
+    expect(evidence.authorizedAt).toBe(now);
+    expect(evidence.binding.boundAt).toBe(now);
+    expect(evidence.binding.generation).toBe(legacy.generation + 1);
+    expect(
+      identity.listBindings(registered.canonicalConversationId).unwrap()
+    ).toMatchObject([
+      { endedAt: now, generation: legacy.generation },
+      { endedAt: null, generation: evidence.binding.generation },
+    ]);
+    identity.close();
+
+    const reopenedIdentity = openIdentityStore(path).unwrap();
+    const retried = authorizeAgent(reopenedIdentity, input).unwrap();
+    expect(retried).toEqual(evidence);
+    expect(
+      createAdminStore(reopenedIdentity)
+        .unwrap()
+        .listAuthorizationEvidence(registered.canonicalConversationId)
+        .unwrap()
+    ).toEqual([evidence]);
+    expect(
+      reopenedIdentity.listBindings(registered.canonicalConversationId).unwrap()
+    ).toHaveLength(2);
+    reopenedIdentity.close();
+  });
+
   test('preserves observed Rex fields without claiming they are verified or alive', () => {
     const identity = openIdentityStore(
       temporaryDatabase(),

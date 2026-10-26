@@ -25,6 +25,14 @@ const bindingSelect = `SELECT
   rex_block_id, process_pid, authority, bound_at, ended_at
   FROM runtime_bindings`;
 
+const isIdenticalReplay = (
+  input: RuntimeBindingInput,
+  currentGeneration: number
+): boolean =>
+  input.renewGeneration !== true &&
+  (input.expectedGeneration === currentGeneration ||
+    input.expectedGeneration + 1 === currentGeneration);
+
 export class RuntimeBindingRepository {
   private readonly conversations: ConversationRepository;
   private readonly database: Database;
@@ -128,8 +136,7 @@ export class RuntimeBindingRepository {
     if (
       current !== null &&
       bindingsEqual(current, desired) &&
-      (input.expectedGeneration === currentGeneration ||
-        input.expectedGeneration + 1 === currentGeneration)
+      isIdenticalReplay(input, currentGeneration)
     ) {
       return Trails.Result.ok(bindingFromRow(current));
     }
