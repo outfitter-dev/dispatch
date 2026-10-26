@@ -253,3 +253,19 @@ and no other Rex block was touched.
 
 No repository files, Git state, Linear issues, shared configuration, hook
 definitions, credentials, services, or unrelated Rex resources were changed.
+
+
+## Subsequent native-route qualification
+
+The [Claude channel proof](2026-10-26-claude-native-channel.md) establishes a
+local development-channel route into the same running owner. The
+[Codex busy/interruption proof](2026-10-26-codex-busy-interrupted-queue.md)
+establishes normal busy queue consumption and an accepted-but-unknown boundary
+after interruption. Neither transport receipt is recipient acknowledgment.
+
+These later results supersede the first probe's unknown Claude-route and busy
+Codex questions. The channel currently requires explicit experimental launch
+configuration; approved-plugin distribution remains a separate capability.
+DIS-106 separately proves global lifecycle capture. Exact durable identity
+binding and complete product recovery remain implementation/proof work under
+DIS-99 through DIS-105.
