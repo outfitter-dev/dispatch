@@ -76,6 +76,24 @@ use a session named `radio-test`. Never use the active/default user session.**
   success alone is not an end-to-end messaging proof.
 - Preserve unrelated dirty work. Coordinate parallel writers and worktree owners.
 
+## Linear ownership
+
+- Initiative: [Dispatch Next (I-4)](https://linear.app/outfitter/initiative/dispatch-next-548a16aa0267), led by DIS.
+- Dispatch product issues belong to **DIS**, initially in
+  [Local agent coordination (P-DIS-192)](https://linear.app/outfitter/project/dispatch-next-local-agent-coordination-f6d7144f4c67).
+- Trails framework findings belong to **TRL**, initially in
+  [Dispatch Next dogfood (P-TRL-193)](https://linear.app/outfitter/project/trails-dispatch-next-dogfood-b844c316c613).
+- Both projects roll up to the same initiative. Keep issue ownership with the
+  implementation team; link affected DIS and TRL issues. Use blocking relations
+  only for actual execution dependencies.
+- Search before creating issues. Reuse canonical upstream work and preserve its
+  existing project when appropriate. Include versions, a bounded reproduction,
+  expected/actual behavior, and consumer impact in new framework findings.
+- Verify an upstream fix in Dispatch Next before claiming the integration is
+  resolved. Keep project intent and local design notes aligned.
+- Original Dispatch projects require individual reconciliation; do not bulk move
+  or close them merely because this successor initiative exists.
+
 ## GitHub and stacks
 
 - Remote: private `outfitter-dev/dispatch-next`; default branch: `main`.

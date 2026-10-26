@@ -32,6 +32,22 @@ are evidence for those narrow behaviors only.
 - Use `radio-test` for every Rex-driven experiment. Explicitly target and verify
   it; do not act in active/default user sessions.
 
+## Linear organization
+
+Created and verified on 2026-10-26, all initially Planned:
+
+- [Dispatch Next initiative (I-4)](https://linear.app/outfitter/initiative/dispatch-next-548a16aa0267), led by **DIS**.
+- [Dispatch Next: local agent coordination (P-DIS-192)](https://linear.app/outfitter/project/dispatch-next-local-agent-coordination-f6d7144f4c67), owned by **DIS**.
+- [Trails: Dispatch Next dogfood (P-TRL-193)](https://linear.app/outfitter/project/trails-dispatch-next-dogfood-b844c316c613), owned by **TRL**.
+
+The initiative groups both projects. Dispatch behavior stays in DIS; framework
+fixes, capability gaps, docs, and developer-experience findings stay in TRL.
+Cross-link the affected issues and express genuine blockers as dependencies.
+Reuse existing canonical issues rather than duplicating them or moving unrelated
+roadmap work. Create focused implementation issues as scope is established and
+framework findings as they are observed. Original Dispatch projects remain
+unchanged pending individual reconciliation. Live statuses are owned by Linear.
+
 ## Next proof
 
 Use disposable Claude and Codex agents inside the explicitly targeted
