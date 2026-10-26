@@ -2,6 +2,7 @@ import { Result, trail } from '@ontrails/core';
 import type { TrailContext, TrailsError } from '@ontrails/core';
 import { z } from 'zod';
 
+import { deliverClaudeMessage } from '../delivery/claude.js';
 import { deliverCodexMessage } from '../delivery/codex.js';
 import { showMessage } from '../messaging/actions.js';
 import { operatorPrincipal } from '../messaging/context.js';
@@ -46,13 +47,22 @@ const deliver = async (
   if (owned.isErr()) {
     return owned;
   }
-  const delivered = await deliverCodexMessage({
-    codexPath: context.env?.DISPATCH_CODEX_PATH,
-    idempotencyKey: input.idempotencyKey,
-    inbox: services.inboxStore,
-    localStationId: input.localStationId,
-    messageId: input.messageId,
-  });
+  const delivered =
+    owned.value.message.recipientProvider === 'claude'
+      ? await deliverClaudeMessage({
+          idempotencyKey: input.idempotencyKey,
+          inbox: services.inboxStore,
+          localStationId: input.localStationId,
+          messageId: input.messageId,
+          socketPath: context.env?.DISPATCH_CLAUDE_CHANNEL_SOCKET ?? '',
+        })
+      : await deliverCodexMessage({
+          codexPath: context.env?.DISPATCH_CODEX_PATH,
+          idempotencyKey: input.idempotencyKey,
+          inbox: services.inboxStore,
+          localStationId: input.localStationId,
+          messageId: input.messageId,
+        });
   return delivered.isErr()
     ? Result.err(delivered.error)
     : Result.ok(delivered.value);
@@ -60,7 +70,7 @@ const deliver = async (
 
 export const messageDeliver = trail('message.deliver', {
   description:
-    'Submit one actor-owned message to its frozen local Codex target',
+    'Submit one actor-owned message through its frozen local provider target',
   examples: [
     {
       error: 'NotFoundError',

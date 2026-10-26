@@ -2698,7 +2698,7 @@
             }
           ]
         },
-        "description": "Submit one actor-owned message to its frozen local Codex target",
+        "description": "Submit one actor-owned message through its frozen local provider target",
         "exampleCount": 1,
         "examples": [
           {
@@ -6267,7 +6267,7 @@
           "trailId": "message.attempts"
         },
         {
-          "description": "Submit one actor-owned message to its frozen local Codex target",
+          "description": "Submit one actor-owned message through its frozen local provider target",
           "exportName": "messageDeliver",
           "input": {
             "properties": {
@@ -7271,6 +7271,6 @@
     },
     "topoGraphSchemaVersion": 4
   },
-  "topoGraphHash": "2310076b4bb63786c7fd70edd28fc25ab9788867c3c338f7215b6daf9cd73a9a",
+  "topoGraphHash": "4cc99a2a8d7736d280b5fb2b491d6cd21e3f796ee3cb1ad0e8f7f7e360211421",
   "version": 5
 }

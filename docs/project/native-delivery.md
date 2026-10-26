@@ -1,19 +1,23 @@
-# Native Codex delivery
+# Native provider delivery
 
-DIS-103 adds one CLI-only provider submission path for messages already admitted
-with `request_delivery`. It targets the exact Codex conversation, profile,
-station, authority, and binding generation frozen on the durable message. It
-does not discover sessions, change authority, address another station, or expose
-provider controls to model input.
+DIS-103 and DIS-104 add CLI-only provider submission for messages already
+admitted with `request_delivery`. `message.deliver` selects Codex or Claude from
+the provider frozen on the message. It targets the exact conversation, profile,
+station, authority, and binding generation recorded at admission. It does not
+discover sessions, change authority, address another station, or expose provider
+selection or transport paths to model input.
 
 ## Operator workflow
 
-Configure the trusted Codex executable outside the authored trail input. The
-default is the `codex` resolved on `PATH`; an absolute override is useful for a
-pinned local installation or a test fixture:
+Configure the trusted provider transport outside the authored trail input.
+Codex defaults to the `codex` resolved on `PATH`; an absolute override is useful
+for a pinned local installation or test fixture. Claude requires an absolute
+path to the private actor-bound channel socket:
 
 ```sh
 export DISPATCH_CODEX_PATH=/absolute/path/to/codex
+# Required only when the frozen recipient provider is Claude:
+export DISPATCH_CLAUDE_CHANNEL_SOCKET=/private/dispatch-next/channel.sock
 bun bin/cli.ts message deliver \
   --actor-id rs_EXACT_MESSAGE_OWNER_ID \
   --operator-reference local/native-delivery \
@@ -24,23 +28,50 @@ bun bin/cli.ts message deliver \
 
 The acting actor must be the message sender or recipient. The message must have
 requested delivery, belong to the selected local station, target Codex's
-`default` profile, and retain a current `manage` binding for the exact native
-UUID and generation captured at admission. These checks happen before provider
-I/O. `codexPath` and provider selection are intentionally absent from CLI/model
-input.
+or Claude's `default` profile, and retain a current `manage` binding for the
+exact native identity and generation captured at admission. These checks happen
+before provider I/O. Missing, empty, or relative Claude socket configuration is
+also rejected before reserving a new attempt. Provider and transport selection
+are intentionally absent from CLI/model input.
 
-The operation reserves an idempotent `codex-native-queue` attempt, marks it
-`submitting`, and then invokes `codex queue --thread ... --message ...` without a
-shell. Repeating the same delivery idempotency key returns the existing attempt
-instead of submitting again.
+The operation reserves an idempotent provider-scoped attempt, marks it
+`submitting`, and then invokes either `codex queue --thread ... --message ...`
+without a shell or the private Claude Unix-socket bridge. Repeating the same
+delivery idempotency key returns the existing attempt instead of submitting
+again. This remains true for accepted, unknown, or interrupted attempts if the
+local transport configuration is later removed. A held `reserved` attempt must
+pass current configuration and the store's exact-target claim before it can
+resume.
+
+## Experimental Claude channel
+
+Claude delivery requires `bin/claude-channel.ts` to be configured as the MCP
+server for the exact managed owner. Its trusted environment must contain
+`DISPATCH_NEXT_DB`, `DISPATCH_CLAUDE_CHANNEL_SOCKET`, and the exact
+`DISPATCH_NEXT_ACTOR_ID`, `DISPATCH_NEXT_ACTOR_NATIVE_ID`,
+`DISPATCH_NEXT_ACTOR_GENERATION`, `DISPATCH_NEXT_ACTOR_PROVIDER=claude`, and
+`DISPATCH_NEXT_ACTOR_PROFILE=default` values. The channel revalidates that bound
+owner before startup and delivery.
+
+Claude Code must also be launched with Channels explicitly enabled for that
+configured server, using its development-only native channel option:
+
+```text
+--dangerously-load-development-channels server:YOUR_CONFIGURED_SERVER_NAME
+```
+
+Without both the actor-bound environment and that explicit native enablement,
+the route is unavailable. This is an experimental local-development channel,
+not an approved or installed production Claude plugin. The MCP channel carries
+the actor inbox tools, while `message.deliver` itself remains CLI-only.
 
 ## Receipts and recovery
 
-An exact queue receipt records `accepted_pending`. This proves only that the
-native queue accepted the message for the frozen thread. It does not prove that
-the recipient read it, acknowledged it, accepted responsibility, or completed
-work. Those remain separate durable facts recorded through the actor-bound MCP
-surface.
+An exact Codex queue receipt or Claude HTTP 202 response records
+`accepted_pending`. This proves only that the selected native transport accepted
+the message for the frozen owner. It does not prove that the recipient read it,
+acknowledged it, accepted responsibility, or completed work. Those remain
+separate durable facts recorded through the actor-bound MCP surface.
 
 Ambiguous provider results become `unknown`; a process interruption can leave
 an attempt durably `submitting`. Both states hold automatic retry. Inspect them
@@ -55,11 +86,13 @@ the reconciliation and retry-disposition contract.
 read-only MCP allowlist and the actor-bound messaging MCP allowlist. Actors can
 read and acknowledge a delivered message, but cannot initiate native delivery.
 
-The automated process proof uses a disposable executable that emits the exact
-Codex queue receipt grammar. It proves CLI wiring, argument transport, durable
-state transitions, idempotency, pre-I/O authority checks, and MCP exclusion. It
-does **not** prove a live installed Codex version, queue service availability,
-native consumption, busy-owner behavior, or recipient ACK. The earlier
+The automated process proofs use a disposable Codex executable and an owned
+private Unix-socket bridge. They prove CLI routing, exact-target request
+transport, durable state transitions, idempotency, pre-I/O authority and
+configuration checks, and MCP exclusion. They do **not** prove a live installed
+provider version, native consumption, busy-owner behavior, or recipient ACK.
+The earlier
 [bounded native provider probe](proofs/2026-10-26-native-provider-probe.md)
-records the separate live queue/consumption experiment; an end-to-end proof
-through this public contract remains a later gate.
+and [Claude native-channel proof](proofs/2026-10-26-claude-native-channel.md)
+record separate live experiments; an end-to-end proof through this public
+contract remains a later gate.
