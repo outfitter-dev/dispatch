@@ -8,12 +8,12 @@ events, attention, and durable addressed messages.
 Previously bootstrapped as Rex Radio. The working repository name is
 `dispatch-next`; the final product and CLI names remain open.
 
-Status: runnable Trails foundation, an internal SQLite identity store, and
-provisional native-hook capture. The identity store persists scoped native
-conversation mappings, aliases, fork lineage, and runtime-binding generations.
-The CLI can import bounded native metadata into a durable event journal and
-conservative projections. Agent inspection and messaging are the next dependent
-slices.
+Status: runnable Trails foundation, an internal SQLite identity store, durable
+local observation, and read-only agent/event inspection through CLI and MCP.
+The identity store persists scoped native conversation mappings, aliases, fork
+lineage, and runtime-binding generations. The CLI can import bounded native
+metadata into a durable event journal and conservative projections. Messaging
+is the next dependent slice.
 
 ## Direction
 
@@ -44,14 +44,18 @@ packages. Install from the committed lockfile:
 bun install --frozen-lockfile
 ```
 
-The provisional CLI exposes one public read contract:
+The CLI exposes four public read contracts:
 
 ```bash
 bun bin/cli.ts system status
+bun bin/cli.ts agent list --limit 20
+bun bin/cli.ts agent show --id rs_...
+bun bin/cli.ts event list --agent-id rs_... --limit 100
 ```
 
-It reports `implementationStatus: "local-observation"` and
-`agentRuntimeAvailable: false`. Start the stdio MCP surface with:
+`system.status` reports `implementationStatus: "local-observation"` and
+`agentRuntimeAvailable: false`. The stdio MCP surface exposes the same four
+reads; observation import remains CLI-only. Start MCP with:
 
 ```bash
 bun bin/mcp.ts

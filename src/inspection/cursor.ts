@@ -5,6 +5,14 @@ const maxCursorLength = 1024;
 const encodedCursor = /^[A-Za-z0-9_-]+$/;
 const conversationId = /^rs_[0-7][0-9a-hjkmnp-tv-z]{25}$/;
 
+export const cursorRecoveryMessage =
+  'Invalid cursor; restart from the first page';
+
+export const boundedCursorSchema = z
+  .string()
+  .min(1, cursorRecoveryMessage)
+  .max(maxCursorLength, cursorRecoveryMessage);
+
 const agentCursorSchema = z
   .object({
     afterCreatedAt: z.string().datetime({ offset: true }),
@@ -44,32 +52,22 @@ const decode = <T>(
     cursor.length > maxCursorLength ||
     !encodedCursor.test(cursor)
   ) {
-    return Trails.Result.err(
-      new Trails.ValidationError('Invalid cursor; restart from the first page')
-    );
+    return Trails.Result.err(new Trails.ValidationError(cursorRecoveryMessage));
   }
   try {
     const bytes = Buffer.from(cursor, 'base64url');
     if (bytes.toString('base64url') !== cursor || bytes.byteLength > 768) {
       return Trails.Result.err(
-        new Trails.ValidationError(
-          'Invalid cursor; restart from the first page'
-        )
+        new Trails.ValidationError(cursorRecoveryMessage)
       );
     }
     const parsed: unknown = JSON.parse(bytes.toString('utf-8'));
     const validated = schema.safeParse(parsed);
     return validated.success
       ? Trails.Result.ok(validated.data)
-      : Trails.Result.err(
-          new Trails.ValidationError(
-            'Invalid cursor; restart from the first page'
-          )
-        );
+      : Trails.Result.err(new Trails.ValidationError(cursorRecoveryMessage));
   } catch {
-    return Trails.Result.err(
-      new Trails.ValidationError('Invalid cursor; restart from the first page')
-    );
+    return Trails.Result.err(new Trails.ValidationError(cursorRecoveryMessage));
   }
 };
 

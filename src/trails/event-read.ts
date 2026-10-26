@@ -1,6 +1,7 @@
 import { Result, trail } from '@ontrails/core';
 import { z } from 'zod';
 
+import { boundedCursorSchema } from '../inspection/cursor.js';
 import { InspectionReader } from '../inspection/reader.js';
 import { eventListOutputSchema } from '../inspection/schemas.js';
 import type { EventListOutput } from '../inspection/schemas.js';
@@ -37,10 +38,7 @@ export const eventList = trail('event.list', {
       .string()
       .regex(/^rs_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
       .describe('Exact canonical agent conversation ID'),
-    cursor: z
-      .string()
-      .min(1)
-      .max(1024)
+    cursor: boundedCursorSchema
       .optional()
       .describe('Opaque continuation cursor from the preceding timeline page'),
     limit: z

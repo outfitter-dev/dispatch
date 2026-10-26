@@ -191,28 +191,59 @@ describe('real inspection processes', () => {
     });
   });
 
-  test('renders invalid cursors as public validation errors on both processes', async () => {
-    const { database } = fixture();
-    const cli = runCli(database, [
-      'agent',
-      'list',
-      '--cursor',
-      'not-a-valid-cursor',
-    ]);
-    expect(cli.success).toBe(false);
-    expect(cli.stdout).toBe('');
-    expect(cli.stderr).toContain('restart from the first page');
+  test('renders empty and overlong cursors with recovery on both processes', async () => {
+    const { conversationId, database } = fixture();
+    const overlong = 'x'.repeat(1025);
+    const cliResults = [
+      runCli(database, ['agent', 'list', '--cursor', '']),
+      runCli(database, ['agent', 'list', '--cursor', overlong]),
+      runCli(database, [
+        'event',
+        'list',
+        '--agent-id',
+        conversationId,
+        '--cursor',
+        '',
+      ]),
+      runCli(database, [
+        'event',
+        'list',
+        '--agent-id',
+        conversationId,
+        '--cursor',
+        overlong,
+      ]),
+    ];
+    for (const cli of cliResults) {
+      expect(cli.success).toBe(false);
+      expect(cli.stdout).toBe('');
+      expect(cli.stderr).toContain('restart from the first page');
+    }
 
     const responses = await runMcp(database, [
       {
-        arguments: { cursor: 'not-a-valid-cursor' },
+        arguments: { cursor: '' },
         name: 'dispatch_next_agent_list',
       },
+      {
+        arguments: { cursor: overlong },
+        name: 'dispatch_next_agent_list',
+      },
+      {
+        arguments: { agentId: conversationId, cursor: '' },
+        name: 'dispatch_next_event_list',
+      },
+      {
+        arguments: { agentId: conversationId, cursor: overlong },
+        name: 'dispatch_next_event_list',
+      },
     ]);
-    const mcp = toolCallResultSchema.parse(
-      responses.find((response) => response.id === 3)?.result
-    );
-    expect(mcp.isError).toBe(true);
-    expect(mcp.content[0]?.text).toContain('restart from the first page');
+    for (const id of [3, 4, 5, 6]) {
+      const mcp = toolCallResultSchema.parse(
+        responses.find((response) => response.id === id)?.result
+      );
+      expect(mcp.isError).toBe(true);
+      expect(mcp.content[0]?.text).toContain('restart from the first page');
+    }
   });
 });

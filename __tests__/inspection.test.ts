@@ -336,6 +336,41 @@ describe('public inspection reads', () => {
     }
   });
 
+  test('keeps first-page recovery in public errors for empty and overlong cursors', async () => {
+    const { identity, options, station } = setup();
+    try {
+      const { conversation } = identity
+        .registerConversation(key(station.id, 'native-lengths'))
+        .unwrap();
+      const overlong = 'x'.repeat(1025);
+      const results = await Promise.all([
+        run(app, 'agent.list', { cursor: '' }, options),
+        run(app, 'agent.list', { cursor: overlong }, options),
+        run(
+          app,
+          'event.list',
+          { agentId: conversation.id, cursor: '' },
+          options
+        ),
+        run(
+          app,
+          'event.list',
+          { agentId: conversation.id, cursor: overlong },
+          options
+        ),
+      ]);
+      for (const result of results) {
+        expect(result.isErr()).toBe(true);
+        if (result.isErr()) {
+          expect(result.error).toBeInstanceOf(ValidationError);
+          expect(result.error.message).toContain('restart from the first page');
+        }
+      }
+    } finally {
+      identity.close();
+    }
+  });
+
   test('marks bounded native-key results when additional keys exist', async () => {
     const { identity, options, station } = setup();
     try {

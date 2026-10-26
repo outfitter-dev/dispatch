@@ -1,6 +1,7 @@
 import { Result, trail } from '@ontrails/core';
 import { z } from 'zod';
 
+import { boundedCursorSchema } from '../inspection/cursor.js';
 import { InspectionReader } from '../inspection/reader.js';
 import {
   agentListOutputSchema,
@@ -10,10 +11,7 @@ import type { AgentListOutput, AgentReadModel } from '../inspection/schemas.js';
 import { identityStoreResource } from '../services/identity.js';
 import { observationStoreFrom } from '../services/observations.js';
 
-const cursorInput = z
-  .string()
-  .min(1)
-  .max(1024)
+const cursorInput = boundedCursorSchema
   .optional()
   .describe('Opaque continuation cursor from the preceding page');
 
