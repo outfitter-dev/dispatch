@@ -1,0 +1,289 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { appendHookRecord, sanitizeHookPayload } from '../src/hooks/capture.js';
+
+const appRoot = new URL('..', import.meta.url).pathname;
+const collector = join(appRoot, 'bin/hook-capture.ts');
+const wrapper = join(appRoot, 'bin/hook-capture-wrapper.sh');
+const temporaryDirectories: string[] = [];
+
+const makeTemporaryDirectory = (): string => {
+  const directory = mkdtempSync(join(tmpdir(), 'dispatch-hook-test-'));
+  temporaryDirectories.push(directory);
+  return directory;
+};
+
+afterEach(() => {
+  for (const directory of temporaryDirectories.splice(0)) {
+    Bun.spawnSync(['/bin/rm', '-rf', directory]);
+  }
+});
+
+const runCollector = (
+  input: string,
+  stateDirectory: string,
+  source = 'claude'
+) =>
+  Bun.spawnSync([process.execPath, collector, '--source', source], {
+    env: { ...process.env, DISPATCH_HOOK_STATE_DIR: stateDirectory },
+    stderr: 'pipe',
+    stdin: Buffer.from(input),
+    stdout: 'pipe',
+  });
+
+const readOnlyLog = (stateDirectory: string): Record<string, unknown>[] => {
+  const files = [...new Bun.Glob('*.jsonl').scanSync(stateDirectory)];
+  expect(files).toHaveLength(1);
+  return readFileSync(join(stateDirectory, files[0] ?? ''), 'utf-8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+};
+
+describe('hook payload sanitization', () => {
+  test('keeps only approved metadata and injects the source', () => {
+    expect(
+      sanitizeHookPayload(
+        {
+          agent_id: 'agent-1',
+          content: 'secret response',
+          cwd: '/worktree',
+          hook_event_name: 'Notification',
+          notification_type: 'permission_prompt',
+          permission_mode: 'default',
+          prompt: 'secret prompt',
+          session_id: 'session-1',
+          source: 'startup',
+          tool_input: { command: 'secret command' },
+          tool_name: 'Bash',
+        },
+        'claude'
+      )
+    ).toEqual({
+      agent_id: 'agent-1',
+      cwd: '/worktree',
+      hook_event_name: 'Notification',
+      native_source: 'startup',
+      notification_type: 'permission_prompt',
+      permission_mode: 'default',
+      session_id: 'session-1',
+      source: 'claude',
+      tool_name: 'Bash',
+    });
+  });
+
+  test('rejects non-object payloads and non-string metadata', () => {
+    expect(sanitizeHookPayload([], 'codex')).toBeNull();
+    expect(sanitizeHookPayload('payload', 'codex')).toBeNull();
+    expect(
+      sanitizeHookPayload({ session_id: 42, tool_name: null }, 'codex')
+    ).toEqual({ source: 'codex' });
+  });
+});
+
+describe('hook record storage', () => {
+  test('creates private directories and append-only daily JSONL files', () => {
+    const root = makeTemporaryDirectory();
+    const stateDirectory = join(root, 'nested', 'hooks');
+
+    expect(
+      appendHookRecord(stateDirectory, { session_id: 'one', source: 'codex' })
+    ).toBe(true);
+    expect(statSync(stateDirectory).mode.toString(8).slice(-3)).toBe('700');
+
+    const files = [...new Bun.Glob('*.jsonl').scanSync(stateDirectory)];
+    const logPath = join(stateDirectory, files[0] ?? '');
+    expect(statSync(logPath).mode.toString(8).slice(-3)).toBe('600');
+
+    expect(
+      appendHookRecord(stateDirectory, { session_id: 'two', source: 'codex' })
+    ).toBe(true);
+    expect(readOnlyLog(stateDirectory)).toEqual([
+      { session_id: 'one', source: 'codex' },
+      { session_id: 'two', source: 'codex' },
+    ]);
+  });
+
+  test('fails open when storage is unavailable', () => {
+    expect(
+      appendHookRecord('/dev/null/hooks', {
+        session_id: 'ignored',
+        source: 'claude',
+      })
+    ).toBe(false);
+  });
+
+  test('preserves complete records across concurrent writers', async () => {
+    const stateDirectory = makeTemporaryDirectory();
+    const writers = Array.from({ length: 24 }, (_, index) =>
+      Bun.spawn([process.execPath, collector, '--source', 'codex'], {
+        env: { ...process.env, DISPATCH_HOOK_STATE_DIR: stateDirectory },
+        stderr: 'pipe',
+        stdin: Buffer.from(JSON.stringify({ session_id: `session-${index}` })),
+        stdout: 'pipe',
+      })
+    );
+
+    expect(await Promise.all(writers.map((writer) => writer.exited))).toEqual(
+      Array.from({ length: writers.length }, () => 0)
+    );
+    const records = readOnlyLog(stateDirectory);
+    expect(records).toHaveLength(writers.length);
+    expect(new Set(records.map((record) => record.session_id)).size).toBe(
+      writers.length
+    );
+  });
+});
+
+describe('collector process', () => {
+  test('silently exits zero for malformed and oversized input', () => {
+    for (const input of ['{nope', 'x'.repeat(256 * 1024 + 1)]) {
+      const stateDirectory = makeTemporaryDirectory();
+      const result = runCollector(input, stateDirectory);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString()).toBe('');
+      expect(result.stderr.toString()).toBe('');
+      expect([...new Bun.Glob('*').scanSync(stateDirectory)]).toEqual([]);
+    }
+  });
+
+  test('writes approved metadata without content fields', () => {
+    const stateDirectory = makeTemporaryDirectory();
+    const result = runCollector(
+      JSON.stringify({
+        hook_event_name: 'Stop',
+        prompt: 'do not record this',
+        reason: 'completed',
+        session_id: 'session-1',
+      }),
+      stateDirectory
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe('');
+    expect(result.stderr.toString()).toBe('');
+    expect(readOnlyLog(stateDirectory)).toEqual([
+      expect.objectContaining({
+        captured_at: expect.any(String),
+        hook_event_name: 'Stop',
+        reason: 'completed',
+        schema_version: 1,
+        session_id: 'session-1',
+        source: 'claude',
+      }),
+    ]);
+  });
+});
+
+describe('portable fail-open wrapper', () => {
+  test('drops the event when no timeout helper is available', () => {
+    const stateDirectory = makeTemporaryDirectory();
+    const result = Bun.spawnSync(
+      ['/bin/sh', wrapper, process.execPath, collector, 'codex'],
+      {
+        env: {
+          DISPATCH_HOOK_STATE_DIR: stateDirectory,
+          DISPATCH_HOOK_TIMEOUT_PATH: '/does/not/exist',
+          PATH: makeTemporaryDirectory(),
+        },
+        stderr: 'pipe',
+        stdin: Buffer.from('{"session_id":"dropped"}'),
+        stdout: 'pipe',
+      }
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe('');
+    expect(result.stderr.toString()).toBe('');
+    expect([...new Bun.Glob('*').scanSync(stateDirectory)]).toEqual([]);
+  });
+
+  test('drops the event when the runtime is unavailable', () => {
+    const stateDirectory = makeTemporaryDirectory();
+    const result = Bun.spawnSync(
+      ['/bin/sh', wrapper, '/does/not/exist', collector, 'codex'],
+      {
+        env: { ...process.env, DISPATCH_HOOK_STATE_DIR: stateDirectory },
+        stderr: 'pipe',
+        stdin: Buffer.from('{"session_id":"dropped"}'),
+        stdout: 'pipe',
+      }
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe('');
+    expect(result.stderr.toString()).toBe('');
+    expect([...new Bun.Glob('*').scanSync(stateDirectory)]).toEqual([]);
+  });
+
+  test('uses the timeout helper and forwards source metadata', () => {
+    const root = makeTemporaryDirectory();
+    const helpers = join(root, 'helpers');
+    const stateDirectory = join(root, 'state');
+    const argumentsLog = join(root, 'arguments');
+    mkdirSync(helpers);
+    writeFileSync(
+      join(helpers, 'gtimeout'),
+      '#!/bin/sh\nprintf "%s\\n" "$@" > "$HOOK_ARGUMENTS_LOG"\nshift 2\nexec "$@"\n'
+    );
+    chmodSync(join(helpers, 'gtimeout'), 0o700);
+
+    const result = Bun.spawnSync(
+      ['/bin/sh', wrapper, process.execPath, collector, 'codex'],
+      {
+        env: {
+          ...process.env,
+          DISPATCH_HOOK_STATE_DIR: stateDirectory,
+          DISPATCH_HOOK_TIMEOUT_PATH: join(helpers, 'gtimeout'),
+          HOOK_ARGUMENTS_LOG: argumentsLog,
+          PATH: helpers,
+        },
+        stderr: 'pipe',
+        stdin: Buffer.from('{"session_id":"forwarded"}'),
+        stdout: 'pipe',
+      }
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(readFileSync(argumentsLog, 'utf-8').split('\n').slice(0, 2)).toEqual(
+      ['--kill-after=.2s', '1s']
+    );
+    expect(readOnlyLog(stateDirectory)).toEqual([
+      expect.objectContaining({
+        captured_at: expect.any(String),
+        schema_version: 1,
+        session_id: 'forwarded',
+        source: 'codex',
+      }),
+    ]);
+  });
+
+  test('bounds a collector whose stdin never closes', async () => {
+    const stateDirectory = makeTemporaryDirectory();
+    const startedAt = Date.now();
+    const child = Bun.spawn(
+      ['/bin/sh', wrapper, process.execPath, collector, 'claude'],
+      {
+        env: { ...process.env, DISPATCH_HOOK_STATE_DIR: stateDirectory },
+        stderr: 'pipe',
+        stdin: 'pipe',
+        stdout: 'pipe',
+      }
+    );
+
+    child.stdin.write('{"session_id":"never-finished"');
+    expect(await child.exited).toBe(0);
+    expect(Date.now() - startedAt).toBeLessThan(2500);
+    expect([...new Bun.Glob('*').scanSync(stateDirectory)]).toEqual([]);
+  });
+});
