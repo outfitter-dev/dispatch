@@ -227,11 +227,25 @@ export class ObservationProjectionRepository {
            END,
            last_sequence = max(last_sequence, ?),
            health = CASE
-             WHEN degraded_at IS NULL OR degraded_at <= ? THEN 'healthy'
+             WHEN degraded_at IS NULL OR degraded_at <= ? OR (
+               ? IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM observation_events AS gap_event
+                 WHERE gap_event.sequence = observation_projections.last_gap_sequence
+                   AND gap_event.source_id = ?
+                   AND gap_event.sequence < ?
+               )
+             ) THEN 'healthy'
              ELSE health
            END,
            degraded_at = CASE
-             WHEN degraded_at IS NULL OR degraded_at <= ? THEN NULL
+             WHEN degraded_at IS NULL OR degraded_at <= ? OR (
+               ? IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM observation_events AS gap_event
+                 WHERE gap_event.sequence = observation_projections.last_gap_sequence
+                   AND gap_event.source_id = ?
+                   AND gap_event.sequence < ?
+               )
+             ) THEN NULL
              ELSE degraded_at
            END
        WHERE conversation_id = ?`,
@@ -240,7 +254,13 @@ export class ObservationProjectionRepository {
         event.capturedAt,
         event.sequence,
         event.capturedAt,
+        event.sourceId,
+        event.sourceId,
+        event.sequence,
         event.capturedAt,
+        event.sourceId,
+        event.sourceId,
+        event.sequence,
         conversationId,
       ]
     );
