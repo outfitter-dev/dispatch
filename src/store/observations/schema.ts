@@ -99,6 +99,94 @@ CREATE TABLE observation_projections (
 ) STRICT;
 `;
 
+const migrationFive = `
+CREATE TABLE observation_projection_gaps (
+  conversation_id TEXT NOT NULL REFERENCES conversations(id),
+  scope TEXT NOT NULL,
+  source_id INTEGER REFERENCES observation_sources(id),
+  gap_sequence INTEGER NOT NULL REFERENCES observation_events(sequence),
+  captured_at TEXT NOT NULL,
+  PRIMARY KEY(conversation_id, scope),
+  CHECK(
+    (source_id IS NULL AND scope = 'global:' || gap_sequence) OR
+    (source_id IS NOT NULL AND scope = 'source:' || source_id)
+  )
+) STRICT;
+
+WITH source_gap_targets AS (
+  SELECT projection_source.conversation_id, gap.source_id, gap.sequence
+  FROM observation_events AS gap
+  JOIN observation_projection_sources AS projection_source
+    ON projection_source.source_id = gap.source_id
+   AND gap.sequence >= projection_source.first_sequence
+  WHERE gap.conversation_id IS NULL
+    AND gap.kind IN ('gap', 'disconnect')
+  UNION
+  SELECT gap.conversation_id, gap.source_id, gap.sequence
+  FROM observation_events AS gap
+  WHERE gap.conversation_id IS NOT NULL
+    AND gap.source_id IS NOT NULL
+    AND gap.kind IN ('gap', 'disconnect')
+),
+unresolved_source_gaps AS (
+  SELECT target.conversation_id, target.source_id,
+    max(target.sequence) AS gap_sequence
+  FROM source_gap_targets AS target
+  WHERE NOT EXISTS (
+    SELECT 1 FROM observation_events AS native
+    WHERE native.conversation_id = target.conversation_id
+      AND native.source_id = target.source_id
+      AND native.kind = 'native'
+      AND native.sequence > target.sequence
+  )
+  GROUP BY target.conversation_id, target.source_id
+)
+INSERT INTO observation_projection_gaps(
+  conversation_id, scope, source_id, gap_sequence, captured_at
+)
+SELECT unresolved.conversation_id, 'source:' || unresolved.source_id,
+  unresolved.source_id, unresolved.gap_sequence, gap.captured_at
+FROM unresolved_source_gaps AS unresolved
+JOIN observation_events AS gap ON gap.sequence = unresolved.gap_sequence;
+
+INSERT INTO observation_projection_gaps(
+  conversation_id, scope, source_id, gap_sequence, captured_at
+)
+SELECT gap.conversation_id, 'global:' || gap.sequence, NULL,
+  gap.sequence, gap.captured_at
+FROM observation_events AS gap
+WHERE gap.conversation_id IS NOT NULL
+  AND gap.source_id IS NULL
+  AND gap.kind IN ('gap', 'disconnect')
+  AND NOT EXISTS (
+    SELECT 1 FROM observation_events AS native
+    WHERE native.conversation_id = gap.conversation_id
+      AND native.kind = 'native'
+      AND (
+        native.captured_at > gap.captured_at OR
+        (native.captured_at = gap.captured_at AND native.sequence > gap.sequence)
+      )
+  );
+
+UPDATE observation_projections
+SET health = CASE
+      WHEN EXISTS (
+        SELECT 1 FROM observation_projection_gaps AS gap
+        WHERE gap.conversation_id = observation_projections.conversation_id
+      ) THEN 'degraded'
+      ELSE 'healthy'
+    END,
+    degraded_at = (
+      SELECT captured_at FROM observation_projection_gaps AS gap
+      WHERE gap.conversation_id = observation_projections.conversation_id
+      ORDER BY gap_sequence DESC LIMIT 1
+    ),
+    last_gap_sequence = (
+      SELECT max(gap_sequence) FROM observation_projection_gaps AS gap
+      WHERE gap.conversation_id = observation_projections.conversation_id
+    );
+`;
+
 export const migrateObservationDatabase = (database: Database): void => {
   database.run(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -108,18 +196,28 @@ export const migrateObservationDatabase = (database: Database): void => {
   `);
   database
     .transaction(() => {
-      const applied = database
+      const observationStore = database
         .query<{ present: number }, []>(
           'SELECT 1 AS present FROM schema_migrations WHERE version = 2'
         )
         .get();
-      if (applied !== null) {
-        return;
+      if (observationStore === null) {
+        database.run(migrationTwo);
+        database.run(
+          "INSERT INTO schema_migrations(version, applied_at) VALUES (2, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+        );
       }
-      database.run(migrationTwo);
-      database.run(
-        "INSERT INTO schema_migrations(version, applied_at) VALUES (2, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
-      );
+      const projectionGaps = database
+        .query<{ present: number }, []>(
+          'SELECT 1 AS present FROM schema_migrations WHERE version = 5'
+        )
+        .get();
+      if (projectionGaps === null) {
+        database.run(migrationFive);
+        database.run(
+          "INSERT INTO schema_migrations(version, applied_at) VALUES (5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+        );
+      }
     })
     .immediate();
 };
