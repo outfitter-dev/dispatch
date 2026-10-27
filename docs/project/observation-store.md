@@ -54,9 +54,13 @@ is blocked. Task state stays unknown. Older captured evidence remains in history
 without overwriting fresher dimension state. Staleness and gaps expose uncertainty.
 Each dimension expires using its own capture timestamp. Overall feed freshness
 is reported separately: a new notification cannot refresh old working evidence.
-A later record from the source that owns a gap can restore source health even
-when importing historical capture; older evidence from another source cannot
-clear that gap merely because it was imported later.
+A later qualified record from the source that owns a gap can restore that
+source's health even when importing historical capture. Each source retains its
+own unresolved gap, so evidence from another source cannot clear it, and one
+source recovering cannot hide another source's outstanding gap. Unscoped gaps
+require sufficiently recent native capture evidence. `lastGapSequence` reports
+the latest unresolved gap, or null when none remain; journal history is retained.
+Migration 5 rebuilds this materialized gap state from the existing journal.
 
 Rex observations require explicit native corroboration and the exact server,
 instance, session, block and process tuple. They may establish an observe-only

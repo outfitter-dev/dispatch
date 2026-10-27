@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 
+import { ObservationProjectionGapRepository } from './projection-gaps.js';
 import { projectionFromRow } from './records.js';
 import type { ProjectionRow } from './records.js';
 import type { ObservationEvent, ObservationProjection } from './types.js';
@@ -48,11 +49,13 @@ const projectedPresence = (
 export class ObservationProjectionRepository {
   private readonly clock: () => string;
   private readonly database: Database;
+  private readonly gaps: ObservationProjectionGapRepository;
   private readonly staleAfterMs: number;
 
   constructor(database: Database, clock: () => string, staleAfterMs: number) {
     this.clock = clock;
     this.database = database;
+    this.gaps = new ObservationProjectionGapRepository(database);
     this.staleAfterMs = staleAfterMs;
   }
 
@@ -121,22 +124,7 @@ export class ObservationProjectionRepository {
   markGap(conversationIds: string[], event: ObservationEvent): void {
     for (const conversationId of conversationIds) {
       this.ensure(conversationId, event.sequence);
-      this.database.run(
-        `UPDATE observation_projections
-         SET health = 'degraded', degraded_at = ?, last_gap_sequence = ?,
-             last_sequence = max(last_sequence, ?)
-         WHERE conversation_id = ?
-           AND (degraded_at IS NULL OR degraded_at <= ?)
-           AND (last_observed_at IS NULL OR last_observed_at <= ?)`,
-        [
-          event.capturedAt,
-          event.sequence,
-          event.sequence,
-          conversationId,
-          event.capturedAt,
-          event.capturedAt,
-        ]
-      );
+      this.gaps.mark(conversationId, event);
     }
   }
 
@@ -225,45 +213,11 @@ export class ObservationProjectionRepository {
              WHEN last_observed_at IS NULL OR last_observed_at <= ? THEN ?
              ELSE last_observed_at
            END,
-           last_sequence = max(last_sequence, ?),
-           health = CASE
-             WHEN degraded_at IS NULL OR degraded_at <= ? OR (
-               ? IS NOT NULL AND EXISTS (
-                 SELECT 1 FROM observation_events AS gap_event
-                 WHERE gap_event.sequence = observation_projections.last_gap_sequence
-                   AND gap_event.source_id = ?
-                   AND gap_event.sequence < ?
-               )
-             ) THEN 'healthy'
-             ELSE health
-           END,
-           degraded_at = CASE
-             WHEN degraded_at IS NULL OR degraded_at <= ? OR (
-               ? IS NOT NULL AND EXISTS (
-                 SELECT 1 FROM observation_events AS gap_event
-                 WHERE gap_event.sequence = observation_projections.last_gap_sequence
-                   AND gap_event.source_id = ?
-                   AND gap_event.sequence < ?
-               )
-             ) THEN NULL
-             ELSE degraded_at
-           END
+           last_sequence = max(last_sequence, ?)
        WHERE conversation_id = ?`,
-      [
-        event.capturedAt,
-        event.capturedAt,
-        event.sequence,
-        event.capturedAt,
-        event.sourceId,
-        event.sourceId,
-        event.sequence,
-        event.capturedAt,
-        event.sourceId,
-        event.sourceId,
-        event.sequence,
-        conversationId,
-      ]
+      [event.capturedAt, event.capturedAt, event.sequence, conversationId]
     );
+    this.gaps.resolve(conversationId, event);
   }
 
   private materialize(row: ProjectionRow): ObservationProjection {

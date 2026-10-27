@@ -702,7 +702,7 @@ describe('observation journal and projection', () => {
 
 describe('observation uncertainty and reads', () => {
   test('recovers same-source historical gaps without clearing another source gap', () => {
-    const { identity, observations, station } = setup();
+    const { identity, observations, path, station } = setup();
     const makeSource = (key: string) =>
       observations
         .ensureSource({
@@ -765,7 +765,7 @@ describe('observation uncertainty and reads', () => {
         sourcePosition(secondSource.id, 100, 200, 'other-source-valid'),
         (transaction) =>
           transaction.recordNativeObservation({
-            envelope: envelope('PostToolUse', '2026-10-26T21:00:02.000Z'),
+            envelope: envelope('PostToolUse', '2026-10-26T23:00:00.000Z'),
           })
       )
       .unwrap();
@@ -773,6 +773,20 @@ describe('observation uncertainty and reads', () => {
       observations.getProjection(observed.conversationId).unwrap().health
     ).toBe('degraded');
 
+    const secondGap = observations
+      .ingestSourceRecord(
+        sourcePosition(secondSource.id, 200, 220, 'second-gap'),
+        (transaction) =>
+          transaction.recordGap({
+            capturedAt: '2026-10-26T22:30:00.000Z',
+            reason: 'malformed_record',
+          })
+      )
+      .unwrap().value;
+    expect(secondGap).not.toBeNull();
+    if (secondGap === null) {
+      return;
+    }
     observations
       .ingestSourceRecord(
         sourcePosition(firstSource.id, 120, 220, 'same-source-valid'),
@@ -783,9 +797,48 @@ describe('observation uncertainty and reads', () => {
       )
       .unwrap();
     expect(
-      observations.getProjection(observed.conversationId).unwrap().health
-    ).toBe('healthy');
+      observations.getProjection(observed.conversationId).unwrap()
+    ).toMatchObject({
+      health: 'degraded',
+      lastGapSequence: secondGap.sequence,
+    });
+
+    const database = identity.databaseConnection();
+    database.run('DROP TABLE observation_projection_gaps');
+    database.run('DELETE FROM schema_migrations WHERE version = 5');
+    database.run(
+      `UPDATE observation_projections
+       SET health = 'healthy', degraded_at = NULL, last_gap_sequence = NULL`
+    );
     identity.close();
+
+    const reopenedIdentity = openIdentityStore(
+      path,
+      identityDependencies(identifiers(), () => '2026-10-26T22:00:00.000Z')
+    ).unwrap();
+    const reopened = new ObservationStore(reopenedIdentity, {
+      clock: () => '2026-10-26T22:00:00.000Z',
+      staleAfterMs: 60_000,
+    });
+    expect(
+      reopened.getProjection(observed.conversationId).unwrap()
+    ).toMatchObject({
+      health: 'degraded',
+      lastGapSequence: secondGap.sequence,
+    });
+    reopened
+      .ingestSourceRecord(
+        sourcePosition(secondSource.id, 220, 320, 'second-source-recovery'),
+        (transaction) =>
+          transaction.recordNativeObservation({
+            envelope: envelope('Stop', '2026-10-26T21:00:04.000Z'),
+          })
+      )
+      .unwrap();
+    expect(
+      reopened.getProjection(observed.conversationId).unwrap().health
+    ).toBe('healthy');
+    reopenedIdentity.close();
   });
 
   test('recovers from a source replacement when the new generation yields valid evidence', () => {
@@ -854,7 +907,7 @@ describe('observation uncertainty and reads', () => {
   });
 
   test('preserves last facts across gaps and reports stale state as unknown, not disconnected', () => {
-    const { identity, observations, setNow, station } = setup();
+    const { identity, observations, path, station } = setup();
     const start = observations
       .recordNativeObservation({
         envelope: envelope('SessionStart', '2026-10-26T22:00:00.000Z'),
@@ -881,6 +934,16 @@ describe('observation uncertainty and reads', () => {
 
     observations
       .recordNativeObservation({
+        envelope: envelope('PreToolUse', '2026-10-26T22:00:05.000Z'),
+        nativeKey: nativeKey(station.id),
+      })
+      .unwrap();
+    expect(
+      observations.getProjection(start.conversationId).unwrap().health
+    ).toBe('degraded');
+
+    observations
+      .recordNativeObservation({
         envelope: envelope('PreToolUse', '2026-10-26T22:00:20.000Z'),
         nativeKey: nativeKey(station.id),
       })
@@ -888,15 +951,41 @@ describe('observation uncertainty and reads', () => {
     expect(
       observations.getProjection(start.conversationId).unwrap().health
     ).toBe('healthy');
-    setNow('2026-10-26T22:02:00.000Z');
-    const stale = observations.getProjection(start.conversationId).unwrap();
+
+    observations
+      .recordDisconnect({
+        capturedAt: '2026-10-26T22:00:15.000Z',
+        conversationId: start.conversationId,
+      })
+      .unwrap();
+    expect(
+      observations.getProjection(start.conversationId).unwrap().health
+    ).toBe('healthy');
+
+    const database = identity.databaseConnection();
+    database.run('DROP TABLE observation_projection_gaps');
+    database.run('DELETE FROM schema_migrations WHERE version = 5');
+    identity.close();
+    const reopenedIdentity = openIdentityStore(
+      path,
+      identityDependencies(identifiers(), () => '2026-10-26T22:02:00.000Z')
+    ).unwrap();
+    const reopened = new ObservationStore(reopenedIdentity, {
+      clock: () => '2026-10-26T22:02:00.000Z',
+      staleAfterMs: 60_000,
+    });
+    expect(reopened.getProjection(start.conversationId).unwrap().health).toBe(
+      'healthy'
+    );
+
+    const stale = reopened.getProjection(start.conversationId).unwrap();
     expect(stale.freshness).toMatchObject({ ageMs: 100_000, stale: true });
     expect(stale.presence).toMatchObject({
       lastKnownState: 'present',
       state: 'unknown',
     });
     expect(stale.presence.state).not.toBe('absent');
-    identity.close();
+    reopenedIdentity.close();
   });
 
   test('records source replacement as a gap without consuming the new generation cursor and survives reopen', () => {
