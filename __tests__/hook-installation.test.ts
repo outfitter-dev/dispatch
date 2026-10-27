@@ -2,11 +2,14 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -432,5 +435,35 @@ describe('global hook installation', () => {
       wrapperSha256:
         '306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb',
     });
+  });
+
+  test('updates symlinked provider configuration without replacing the links', () => {
+    const paths = setup();
+    const dotfiles = join(paths.root, 'dotfiles');
+    const claudeTarget = join(dotfiles, 'claude/settings.json');
+    const codexTarget = join(dotfiles, 'codex/hooks.json');
+    const claudePath = join(paths.homeDirectory, '.claude/settings.json');
+    const codexPath = join(paths.homeDirectory, '.codex/hooks.json');
+    const originalClaude = '{"futureSetting":{"enabled":true}}\n';
+    mkdirSync(join(dotfiles, 'claude'), { recursive: true });
+    mkdirSync(join(dotfiles, 'codex'), { recursive: true });
+    writeFileSync(claudeTarget, originalClaude);
+    symlinkSync(claudeTarget, claudePath);
+    symlinkSync('../../dotfiles/codex/hooks.json', codexPath);
+
+    const report = install(paths);
+
+    expect(lstatSync(claudePath).isSymbolicLink()).toBe(true);
+    expect(lstatSync(codexPath).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(claudePath)).toBe(claudeTarget);
+    expect(readlinkSync(codexPath)).toBe('../../dotfiles/codex/hooks.json');
+    const claude = readJsonObject(claudeTarget);
+    expect(claude.futureSetting).toEqual({ enabled: true });
+    expect(ownedCommands(claude)).toHaveLength(9);
+    expect(ownedCommands(readJsonObject(codexTarget))).toHaveLength(7);
+    expect(
+      readFileSync(join(report.backupDirectory, 'claude.json'), 'utf-8')
+    ).toBe(originalClaude);
+    expect(existsSync(join(report.backupDirectory, 'codex.json'))).toBe(false);
   });
 });

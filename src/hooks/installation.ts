@@ -4,8 +4,10 @@ import {
   chmodSync,
   constants,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   unlinkSync,
@@ -86,6 +88,37 @@ const bytesEqual = (
 
 const hash = (value: Uint8Array | null): string | null =>
   value === null ? null : createHash('sha256').update(value).digest('hex');
+
+const isMissingPath = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === 'ENOENT';
+
+// POSIX rename replaces a symlink at the destination. Follow the chain and
+// replace the final file so dotfile links keep pointing at the updated target.
+const followSymlinks = (path: string): string => {
+  const seen = new Set<string>();
+  let current = path;
+  for (let depth = 0; depth < 40; depth += 1) {
+    if (seen.has(current)) {
+      throw new Error(`refusing to follow a symlink chain: ${path}`);
+    }
+    seen.add(current);
+    try {
+      if (!lstatSync(current).isSymbolicLink()) {
+        return current;
+      }
+    } catch (error) {
+      if (isMissingPath(error)) {
+        return current;
+      }
+      throw error;
+    }
+    const linkTarget = readlinkSync(current);
+    current = isAbsolute(linkTarget)
+      ? linkTarget
+      : join(dirname(current), linkTarget);
+  }
+  throw new Error(`refusing to follow a symlink chain: ${path}`);
+};
 
 const writeAtomic = (path: string, value: Uint8Array, mode: number): void => {
   const temporary = join(dirname(path), `.dispatch-hooks-${randomUUID()}`);
@@ -236,7 +269,7 @@ const installHookCaptureOrThrow = (
         throw new Error('configuration changed during installation');
       }
       mkdirSync(dirname(preparation.path), { mode: 0o700, recursive: true });
-      writeAtomic(preparation.path, preparation.updated, 0o600);
+      writeAtomic(followSymlinks(preparation.path), preparation.updated, 0o600);
       completedProviders.push(preparation.provider);
     } catch (error) {
       throw new HookInstallationError(
