@@ -9,9 +9,9 @@
   "scripts": {
     "build": "tsc -b",
     "compile": "trails compile",
-    "format:check": "bunx ultracite check src bin __tests__ .github package.json tsconfig.json tsconfig.tests.json oxlint.config.ts .oxfmtrc.jsonc",
-    "format:fix": "bunx ultracite fix src bin __tests__ .github package.json tsconfig.json tsconfig.tests.json oxlint.config.ts .oxfmtrc.jsonc",
-    "lint": "oxlint ./src ./bin ./__tests__",
+    "format:check": "bunx ultracite check src bin __tests__ fixtures .github package.json tsconfig.json tsconfig.tests.json oxlint.config.ts .oxfmtrc.jsonc",
+    "format:fix": "bunx ultracite fix src bin __tests__ fixtures .github package.json tsconfig.json tsconfig.tests.json oxlint.config.ts .oxfmtrc.jsonc",
+    "lint": "oxlint ./src ./bin ./__tests__ ./fixtures",
     "test": "bun test",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json",
     "validate": "trails validate",

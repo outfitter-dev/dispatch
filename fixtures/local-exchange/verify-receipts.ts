@@ -3,13 +3,18 @@
 import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
-function fail(message: string): never {
+const fail = (message: string): never => {
   throw new Error(message);
-}
+};
 
-function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) fail(message);
-}
+const assert: (condition: unknown, message: string) => asserts condition = (
+  condition,
+  message
+) => {
+  if (!condition) {
+    fail(message);
+  }
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -27,7 +32,7 @@ const array = (value: unknown, name: string): unknown[] => {
 const readJson = async (path: string): Promise<Record<string, unknown>> =>
   record(await Bun.file(path).json(), path);
 
-const requested = process.argv[2];
+const [requested] = process.argv.slice(2);
 assert(
   requested !== undefined,
   'usage: bun verify-receipts.ts /absolute/run-root'
@@ -232,7 +237,7 @@ const blocks = array(inventory.blocks, 'inventory.blocks').map((value, index) =>
   record(value, `block[${index}]`)
 );
 assert(
-  blocks.length === 1 && blocks[0].label === 'shell',
+  blocks.length === 1 && blocks[0]?.label === 'shell',
   'owned Rex blocks were not fully cleaned up'
 );
 
@@ -243,6 +248,7 @@ const walk = (directory: string): void => {
   const directoryStats = lstatSync(directory);
   assert(!directoryStats.isSymbolicLink(), `symlink directory: ${directory}`);
   assert(
+    // oxlint-disable-next-line no-bitwise -- Permission bits are a bit mask.
     (directoryStats.mode & 0o777) === 0o700,
     `directory mode is not 0700: ${directory}`
   );
@@ -255,6 +261,7 @@ const walk = (directory: string): void => {
       walk(path);
     } else if (stats.isFile()) {
       assert(
+        // oxlint-disable-next-line no-bitwise -- Permission bits are a bit mask.
         (stats.mode & 0o777) === 0o600,
         `regular file mode is not 0600: ${path}`
       );
@@ -267,15 +274,14 @@ const walk = (directory: string): void => {
 walk(root);
 assert(sockets === 0, 'run root still contains sockets');
 
-const checksumLines = readFileSync(join(root, 'SHA256SUMS'), 'utf8')
+const checksumLines = readFileSync(join(root, 'SHA256SUMS'), 'utf-8')
   .trim()
   .split('\n');
 let transientDatabaseChecksums = 0;
 for (const line of checksumLines) {
-  const match = /^([0-9a-f]{64})  (.+)$/.exec(line);
+  const match = /^([0-9a-f]{64}) {2}(.+)$/.exec(line);
   assert(match !== null, `invalid checksum line: ${line}`);
-  const expected = match[1];
-  const relativePath = match[2];
+  const [, expected, relativePath] = match;
   assert(
     expected !== undefined && relativePath !== undefined,
     'malformed checksum entry'
@@ -306,20 +312,20 @@ for (const line of checksumLines) {
 console.log(
   JSON.stringify(
     {
-      status: 'pass',
-      root: relative(process.cwd(), root) || '.',
+      checksums: checksumLines.length,
+      directories,
       ids: {
-        messageId: manifestRoundTrip.messageId,
         attemptId: manifestRoundTrip.attemptId,
+        messageId: manifestRoundTrip.messageId,
         replyMessageId: manifestRoundTrip.replyMessageId,
       },
       oneActualDispatchClaim: true,
-      checksums: checksumLines.length,
-      stableChecksums: checksumLines.length - transientDatabaseChecksums,
-      transientDatabaseChecksums,
-      directories,
       regularFiles,
+      root: relative(process.cwd(), root) || '.',
       sockets,
+      stableChecksums: checksumLines.length - transientDatabaseChecksums,
+      status: 'pass',
+      transientDatabaseChecksums,
     },
     null,
     2
