@@ -68,12 +68,17 @@ native integration assumptions alongside it. Linear owns live execution status.
   stacked on the documentation bootstrap. Local full verification passes ten
   tests plus typecheck, lint/format, topology validation, build, and Warden.
   This proves CLI/MCP foundation behavior, not provider integration.
-- **DIS-98:** a [bounded native probe](proofs/2026-10-26-native-provider-probe.md)
+- **DIS-98:** the [initial bounded native probe](proofs/2026-10-26-native-provider-probe.md)
   proved idle Codex queue submission, exact native consumption, and an explicit
-  recipient ACK. Claude identity/observation was corroborated, but post-launch
-  owner-addressed delivery remains unproven. Busy/interrupted delivery and
-  automated hook-based binding remain open; the isolated Codex hook attempt
-  showed exit 127 after trust was declined. No global hook changes were made.
+  recipient ACK. At that point, post-launch Claude delivery and busy/interrupted
+  Codex delivery remained open. Later isolated follow-ups proved an
+  [existing-owner Claude development channel](proofs/2026-10-26-claude-native-channel.md)
+  and characterized [busy and interrupted Codex queue behavior](proofs/2026-10-26-codex-busy-interrupted-queue.md):
+  normal busy completion consumed the queued turn, while an accepted item after
+  interruption remained unknown and unsafe to retry automatically. These are
+  native probe results, rather than application delivery or automatic binding
+  qualification. Automatic hook-based binding, experimental-channel operation,
+  and durable unknown-outcome reconciliation remain subsequent integration work.
 - **TRL-1416:** [CLI harness flag fidelity](https://linear.app/outfitter/issue/TRL-1416)
   is the first concrete upstream finding. Published Trails 0.2.4's harness accepts
   unregistered flags that the actual Commander CLI rejects. Dispatch's parity
