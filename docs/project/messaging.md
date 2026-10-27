@@ -23,6 +23,12 @@ provider. Bodies are limited to 64 KiB of UTF-8. Native transcripts remain
 canonical; this database stores only intentionally addressed message bodies and
 bounded operational evidence.
 
+`--recipient-reference` accepts a full canonical logical conversation ID, a
+unique 12–26 character `rs_` prefix, or an alias scoped to the sender's station.
+It does not accept a provider-native conversation ID. Native IDs remain frozen
+routing metadata behind the logical identity; resolving them would also require
+an explicit provider/profile ambiguity policy.
+
 Admission freezes the logical recipient, native target, profile, authority, and
 binding generation. An identical request with the same sender-scoped idempotency
 key returns the original message. A changed body, recipient request, or activation

@@ -3081,7 +3081,7 @@
               "type": "string"
             },
             "recipientReference": {
-              "description": "Recipient actor ID, native ID, or alias in the sender station",
+              "description": "Recipient canonical logical ID, unique logical ID prefix, or alias in the sender station",
               "type": "string"
             }
           },
@@ -6347,7 +6347,7 @@
                 "type": "string"
               },
               "recipientReference": {
-                "description": "Recipient actor ID, native ID, or alias in the sender station",
+                "description": "Recipient canonical logical ID, unique logical ID prefix, or alias in the sender station",
                 "type": "string"
               }
             },
@@ -6872,6 +6872,6 @@
     },
     "topoGraphSchemaVersion": 4
   },
-  "topoGraphHash": "bb06ce1b018ba5a47d7c52f6b500e6270f30dae54b5c9650a035b7ec96fc21c7",
+  "topoGraphHash": "df7a01bf054318b64b98a2a854ebfea64aa4b494c6fdbf59eef11345c673a4b2",
   "version": 5
 }

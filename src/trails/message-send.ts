@@ -29,7 +29,9 @@ const sendFields = {
   recipientReference: z
     .string()
     .min(1)
-    .describe('Recipient actor ID, native ID, or alias in the sender station'),
+    .describe(
+      'Recipient canonical logical ID, unique logical ID prefix, or alias in the sender station'
+    ),
 };
 
 const output = z.object({ message: messageSchema });
