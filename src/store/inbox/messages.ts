@@ -243,6 +243,11 @@ export class MessageRepository {
     if (recipient.isErr()) {
       return recipient;
     }
+    if (recipient.value.stationId !== input.stationId) {
+      return Trails.Result.err(
+        new Trails.ConflictError('Recipient does not belong to station')
+      );
+    }
     const correlation = this.validateReplyCorrelation(
       input.replyTo,
       sender.value.id,

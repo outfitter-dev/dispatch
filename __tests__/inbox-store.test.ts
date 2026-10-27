@@ -46,8 +46,9 @@ const identityDependencies = (): IdentityStoreDependencies => {
       'rs_00000000000000000000000001',
       'rs_00000000000000000000000002',
       'rs_00000000000000000000000003',
+      'rs_10000000000000000000000000',
     ],
-    st: ['st_00000000000000000000000001'],
+    st: ['st_00000000000000000000000001', 'st_10000000000000000000000000'],
   };
   return {
     clock: () => '2026-10-26T21:00:00.000Z',
@@ -206,6 +207,67 @@ describe('inbox store', () => {
       idempotencyKey: 'too-large',
     });
     expect(errorOf(tooLarge)).toBeInstanceOf(ValidationError);
+    context.identity.close();
+  });
+
+  test('rejects foreign-station canonical IDs and prefixes before admission', () => {
+    const context = setup();
+    const foreignStation = context.identity
+      .ensureStation({ name: 'Remote' })
+      .unwrap();
+    const foreign = context.identity
+      .registerConversation({
+        nativeConversationId: 'native-foreign',
+        profileKey: 'default',
+        provider: 'claude',
+        stationId: foreignStation.id,
+      })
+      .unwrap().conversation;
+
+    for (const target of [
+      { idempotencyKey: 'foreign-canonical', reference: foreign.id },
+      {
+        idempotencyKey: 'foreign-prefix',
+        reference: foreign.id.slice(0, 15),
+      },
+    ]) {
+      const result = context.inbox.send({
+        body: 'Must remain station-local.',
+        idempotencyKey: target.idempotencyKey,
+        recipientReference: target.reference,
+        senderActorId: context.sender.id,
+        stationId: context.station.id,
+      });
+      expect(errorOf(result)).toBeInstanceOf(ConflictError);
+    }
+
+    const database = context.identity.databaseConnection();
+    expect(
+      database
+        .query<{ count: number }, []>(
+          'SELECT count(*) AS count FROM inbox_messages'
+        )
+        .get()?.count
+    ).toBe(0);
+    expect(
+      database
+        .query<{ count: number }, []>(
+          'SELECT count(*) AS count FROM inbox_delivery_attempts'
+        )
+        .get()?.count
+    ).toBe(0);
+
+    const local = context.inbox
+      .send({
+        body: 'Same-station delivery remains valid.',
+        idempotencyKey: 'local-canonical',
+        recipientReference: context.recipient.id,
+        senderActorId: context.sender.id,
+        stationId: context.station.id,
+      })
+      .unwrap();
+    expect(local.recipientActorId).toBe(context.recipient.id);
+    expect(local.stationId).toBe(context.station.id);
     context.identity.close();
   });
 
