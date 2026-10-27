@@ -18,6 +18,9 @@ Start with [Project status](status.md), then use:
   provides repeatable opt-in commands and an offline evidence checker.
 - [Execution plan](execution-plan.md) for the first nine issues, milestones, and
   dependency sequence.
+- [Installed collector isolation proof](proofs/2026-10-27-collector-isolation.md)
+  for the post-review controlled Bun configuration, preserved settings, native
+  lifecycle/tool capture, and cleanup qualification.
 - [Global observational hooks](global-hook-capture.md) for DIS-106 scope, failure
   bounds, local capture location, and rollback.
 - [First native provider probe](proofs/2026-10-26-native-provider-probe.md) for

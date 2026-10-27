@@ -116,6 +116,18 @@ See [installation and rollback](global-hook-capture.md) and the
 does not include messaging, global authentication changes, shared restarts, or
 original Dispatch migration.
 
+## Post-review collector qualification
+
+The collector now selects a controlled Bun configuration from its private
+installation directory, preserving provider-supplied event cwd metadata while
+preventing project-local preload execution or stdin interception. Installation
+refuses linked or non-regular provider configuration paths before mutation.
+The [fresh installed-copy and native proof](proofs/2026-10-27-collector-isolation.md)
+qualifies exact collector revision `03b6f178`: artifact hashes, backups,
+unrelated-settings preservation, malicious-project isolation, complete Claude
+and interactive Codex lifecycle/tool chains, and exact disposable cleanup.
+This collector proof is separate from the addressed-message evidence below.
+
 ## Qualified local proof
 
 The DIS-105 [local proof](proofs/2026-10-27-local-exchange.md) used disposable

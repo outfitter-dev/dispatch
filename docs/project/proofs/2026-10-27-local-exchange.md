@@ -60,3 +60,14 @@ only the pre-existing protected shell, no run socket remained, the database
 passed integrity checking, and global settings/install files were byte-identical
 to preflight. Production rollout, deployment, user-owned delivery, and
 live-service continuity were not attempted or claimed.
+
+## Post-review qualification
+
+Later reviews added same-station admission rejection, side-effect-free fork
+conflicts, nonblocking capture-file opens, truthful recipient-reference metadata,
+and installed collector configuration isolation. These guards have focused
+regressions and composed verification; this reference run retains its original
+source pin rather than claiming it was rerun. The provider delivery/channel
+paths are unchanged. The separate [collector qualification](2026-10-27-collector-isolation.md)
+records the fresh installed-copy and native lifecycle proof for collector source
+`03b6f178`, including configuration preservation and disposable cleanup.
