@@ -136,8 +136,10 @@ repository is the working location while product naming remains open.
 - Should this become the next implementation of Dispatch, with Rex as its
   runtime anchor, or remain a separate product? What existing workflows and
   compatibility commitments must a replacement preserve?
-- Which provider-native Claude route can wake or address the existing owner with
-  evidence comparable to Codex's queue operation?
+- The provider-native Claude route is answered for experimental development use:
+  an explicitly enabled, actor-bound Claude Channel can address the existing
+  owner. Whether to approve, package, and operate that channel as production
+  plugin infrastructure, including its lifecycle, remains open.
 - What exact Rex identity and input protections are available for a safe terminal
   fallback, especially around human drafts, approvals, overlays, and stale
   process generations?
