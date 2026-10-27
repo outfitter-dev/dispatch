@@ -26,6 +26,8 @@ interface Registration {
   created: boolean;
 }
 
+type ExistingNativeKey = 'reject' | 'resume';
+
 const conversationSelect =
   'SELECT id, station_id, provider, parent_id, created_at FROM conversations';
 const joinedConversationSelect =
@@ -70,26 +72,7 @@ export class ConversationRepository {
   registerConversation(
     input: RegisterConversationInput
   ): Trails.Result<Registration, IdentityStoreError> {
-    const nativeKeyValidation = validateNativeKey(input);
-    if (nativeKeyValidation.isErr()) {
-      return nativeKeyValidation;
-    }
-    const alias = prepareAlias(input.alias);
-    if (alias.isErr()) {
-      return alias;
-    }
-    try {
-      return transactionResult(this.database, () =>
-        this.registerInTransaction(input, alias.value)
-      );
-    } catch (error) {
-      if (isUniqueConstraintError(error)) {
-        return this.recoverRegistrationRace(input, alias.value);
-      }
-      return Trails.Result.err(
-        internalError('Could not register conversation', error)
-      );
-    }
+    return this.register(input, 'resume');
   }
 
   forkConversation(
@@ -106,7 +89,7 @@ export class ConversationRepository {
         internalError('Could not inspect native conversation', error)
       );
     }
-    const result = this.registerConversation(input);
+    const result = this.register(input, 'reject');
     if (result.isErr()) {
       return result;
     }
@@ -115,6 +98,36 @@ export class ConversationRepository {
       : Trails.Result.err(
           new Trails.ConflictError('Fork requires a new native conversation')
         );
+  }
+
+  private register(
+    input: RegisterConversationInput,
+    onExistingNativeKey: ExistingNativeKey
+  ): Trails.Result<Registration, IdentityStoreError> {
+    const nativeKeyValidation = validateNativeKey(input);
+    if (nativeKeyValidation.isErr()) {
+      return nativeKeyValidation;
+    }
+    const alias = prepareAlias(input.alias);
+    if (alias.isErr()) {
+      return alias;
+    }
+    try {
+      return transactionResult(this.database, () =>
+        this.registerInTransaction(input, alias.value, onExistingNativeKey)
+      );
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        return this.recoverRegistrationRace(
+          input,
+          alias.value,
+          onExistingNativeKey
+        );
+      }
+      return Trails.Result.err(
+        internalError('Could not register conversation', error)
+      );
+    }
   }
 
   assignAlias(input: {
@@ -210,22 +223,17 @@ export class ConversationRepository {
 
   private registerInTransaction(
     input: RegisterConversationInput,
-    alias: NormalizedAlias | null
+    alias: NormalizedAlias | null,
+    onExistingNativeKey: ExistingNativeKey
   ): Trails.Result<Registration, IdentityStoreError> {
     const existing = this.findByNativeKey(input);
     if (existing !== null) {
-      if (
-        input.parentId !== undefined &&
-        input.parentId !== existing.parentId
-      ) {
-        return Trails.Result.err(
-          new Trails.ConflictError('Native conversation has different lineage')
-        );
-      }
-      const aliasResult = this.aliases.assign(existing, alias);
-      return aliasResult.isErr()
-        ? aliasResult
-        : Trails.Result.ok({ conversation: existing, created: false });
+      return this.registrationForExisting(
+        input,
+        alias,
+        existing,
+        onExistingNativeKey
+      );
     }
     const validation = this.validateNewConversation(input);
     if (validation.isErr()) {
@@ -284,9 +292,32 @@ export class ConversationRepository {
     return Trails.Result.ok();
   }
 
+  private registrationForExisting(
+    input: RegisterConversationInput,
+    alias: NormalizedAlias | null,
+    existing: Conversation,
+    onExistingNativeKey: ExistingNativeKey
+  ): Trails.Result<Registration, IdentityStoreError> {
+    if (input.parentId !== undefined && input.parentId !== existing.parentId) {
+      return Trails.Result.err(
+        new Trails.ConflictError('Native conversation has different lineage')
+      );
+    }
+    if (onExistingNativeKey === 'reject') {
+      return Trails.Result.err(
+        new Trails.ConflictError('Fork requires a new native conversation')
+      );
+    }
+    const aliasResult = this.aliases.assign(existing, alias);
+    return aliasResult.isErr()
+      ? aliasResult
+      : Trails.Result.ok({ conversation: existing, created: false });
+  }
+
   private recoverRegistrationRace(
     input: RegisterConversationInput,
-    alias: NormalizedAlias | null
+    alias: NormalizedAlias | null,
+    onExistingNativeKey: ExistingNativeKey
   ): Trails.Result<Registration, IdentityStoreError> {
     try {
       const existing = this.findByNativeKey(input);
@@ -295,18 +326,12 @@ export class ConversationRepository {
           new Trails.AlreadyExistsError('Identity already exists')
         );
       }
-      if (
-        input.parentId !== undefined &&
-        input.parentId !== existing.parentId
-      ) {
-        return Trails.Result.err(
-          new Trails.ConflictError('Native conversation has different lineage')
-        );
-      }
-      const aliasResult = this.aliases.assign(existing, alias);
-      return aliasResult.isErr()
-        ? aliasResult
-        : Trails.Result.ok({ conversation: existing, created: false });
+      return this.registrationForExisting(
+        input,
+        alias,
+        existing,
+        onExistingNativeKey
+      );
     } catch (error) {
       return Trails.Result.err(
         internalError('Could not reconcile conversation registration', error)

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Database } from 'bun:sqlite';
 
 import {
   AlreadyExistsError,
@@ -57,6 +58,45 @@ const registration = (
   stationId,
   ...overrides,
 });
+
+const nativeKeyLookup = (sql: string): boolean =>
+  sql.includes('JOIN native_keys') &&
+  sql.includes('n.native_conversation_id = ?');
+
+/**
+ * Commits the winning native key in the gap between fork's pre-check and its
+ * registration transaction. Optionally hides that row from the transaction
+ * read so the losing insert hits the unique constraint.
+ */
+const competeForNativeKey = (
+  database: Database,
+  insertWinner: () => void,
+  hideTransactionMatch: boolean
+): (() => void) => {
+  const query = database.query.bind(database);
+  const wrapped = new WeakSet<object>();
+  let nativeLookups = 0;
+  database.query = ((sql: string) => {
+    const statement = query(sql);
+    if (!nativeKeyLookup(sql) || wrapped.has(statement)) {
+      return statement;
+    }
+    wrapped.add(statement);
+    const get = statement.get.bind(statement);
+    statement.get = ((...parameters: Parameters<typeof get>) => {
+      const row = get(...parameters);
+      nativeLookups += 1;
+      if (nativeLookups === 1) {
+        insertWinner();
+      }
+      return hideTransactionMatch && nativeLookups === 2 ? null : row;
+    }) as typeof statement.get;
+    return statement;
+  }) as typeof database.query;
+  return () => {
+    database.query = query as typeof database.query;
+  };
+};
 
 afterEach(() => {
   for (const directory of directories.splice(0)) {
@@ -501,5 +541,109 @@ describe('identity edge cases', () => {
         .isErr()
     ).toBe(true);
     store.close();
+  });
+
+  test('does not keep an alias when a raced fork loses the native key', () => {
+    const path = temporaryDatabase();
+    const dependencies = fixedDependencies();
+    const store = openIdentityStore(path, dependencies).unwrap();
+    const winner = openIdentityStore(path, dependencies).unwrap();
+    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    const parent = store
+      .registerConversation(registration(station.id, 'parent'))
+      .unwrap().conversation;
+    const restore = competeForNativeKey(
+      store.databaseConnection(),
+      () => {
+        winner
+          .registerConversation(
+            registration(station.id, 'fork-native', { parentId: parent.id })
+          )
+          .unwrap();
+      },
+      false
+    );
+
+    try {
+      const raced = store.forkConversation({
+        ...registration(station.id, 'fork-native', { alias: 'racer' }),
+        parentId: parent.id,
+      });
+      expect(raced.isErr()).toBe(true);
+      if (raced.isErr()) {
+        expect(raced.error).toBeInstanceOf(ConflictError);
+        expect(raced.error.message).toBe(
+          'Fork requires a new native conversation'
+        );
+      }
+      const aliasCount = store
+        .databaseConnection()
+        .query<{ count: number }, [string]>(
+          'SELECT count(*) AS count FROM aliases WHERE alias_norm = ?'
+        )
+        .get('racer');
+      expect(aliasCount?.count).toBe(0);
+      const reconciled = store
+        .registerConversation(
+          registration(station.id, 'fork-native', {
+            alias: 'racer',
+            parentId: parent.id,
+          })
+        )
+        .unwrap();
+      expect(reconciled.created).toBe(false);
+      expect(reconciled.conversation.parentId).toBe(parent.id);
+    } finally {
+      restore();
+      winner.close();
+      store.close();
+    }
+  });
+
+  test('does not keep an alias when a raced fork insert loses uniqueness', () => {
+    const path = temporaryDatabase();
+    const dependencies = fixedDependencies();
+    const store = openIdentityStore(path, dependencies).unwrap();
+    const winner = openIdentityStore(path, dependencies).unwrap();
+    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    const parent = store
+      .registerConversation(registration(station.id, 'parent'))
+      .unwrap().conversation;
+    const restore = competeForNativeKey(
+      store.databaseConnection(),
+      () => {
+        winner
+          .registerConversation(
+            registration(station.id, 'fork-native', { parentId: parent.id })
+          )
+          .unwrap();
+      },
+      true
+    );
+
+    try {
+      const raced = store.forkConversation({
+        ...registration(station.id, 'fork-native', { alias: 'racer' }),
+        parentId: parent.id,
+      });
+      expect(raced.isErr()).toBe(true);
+      if (raced.isErr()) {
+        expect(raced.error).toBeInstanceOf(ConflictError);
+        expect(raced.error.message).toBe(
+          'Fork requires a new native conversation'
+        );
+      }
+      const aliasCount = store
+        .databaseConnection()
+        .query<{ count: number }, [string]>(
+          'SELECT count(*) AS count FROM aliases WHERE alias_norm = ?'
+        )
+        .get('racer');
+      expect(aliasCount?.count).toBe(0);
+    } finally {
+      restore();
+      winner.close();
+      store.close();
+    }
   });
 });
