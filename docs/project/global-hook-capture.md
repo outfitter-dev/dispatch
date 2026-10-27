@@ -62,9 +62,13 @@ bun install --frozen-lockfile
 bun bin/install-hooks.ts
 ```
 
-The command bundles the collector, copies the wrapper, resolves and pins the
-current Bun/timeout paths, validates both settings files, and adds or updates
-only its owned handlers. An owned handler is replaced as a complete managed
+The command bundles the collector, copies the wrapper and an empty controlled
+`hook-capture.bunfig.toml`, resolves and pins the current Bun/timeout paths, validates both
+settings files, and adds or updates only its owned handlers. The wrapper runs
+Bun from that private installation directory with the installed config passed
+explicitly, so project-local Bun preloads cannot execute in the collector. The
+provider-reported `cwd` remains metadata in the captured event; it is not the
+collector process directory. An owned handler is replaced as a complete managed
 definition so the fail-open execution contract is enforced; custom fields
 inside that definition are not preserved. Run the same command to update an
 existing host; it
@@ -101,6 +105,8 @@ checkout:
 - Timeout: `/opt/homebrew/bin/gtimeout`, pinned as an explicit wrapper argument.
 - Wrapper: `~/.local/share/dispatch-next/hooks/hook-capture-wrapper.sh`.
 - Bundled collector: `~/.local/share/dispatch-next/hooks/hook-capture.js`.
+- Bun config: `~/.local/share/dispatch-next/hooks/hook-capture.bunfig.toml`, explicitly
+  selected while the collector runs from that directory.
 - Capture: `~/.local/state/dispatch-next/hooks/YYYY-MM-DD.jsonl` (UTC day).
 - Registrations: `~/.claude/settings.json` and `~/.codex/hooks.json`.
 

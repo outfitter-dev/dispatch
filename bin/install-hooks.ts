@@ -73,6 +73,9 @@ try {
   const result = installHookCapture({
     artifacts: {
       bundle: readFileSync(bundlePath),
+      runtimeConfig: readFileSync(
+        join(repositoryRoot, 'bin/hook-capture.bunfig.toml')
+      ),
       wrapper: readFileSync(
         join(repositoryRoot, 'bin/hook-capture-wrapper.sh')
       ),

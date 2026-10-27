@@ -55,6 +55,7 @@ const installResult = (
   installHookCapture({
     artifacts: {
       bundle: new TextEncoder().encode('compiled collector'),
+      runtimeConfig: new TextEncoder().encode('# empty runtime config\n'),
       wrapper: new TextEncoder().encode('#!/bin/sh\nexit 0\n'),
     },
     beforeConfigWrite,
@@ -376,6 +377,7 @@ describe('global hook installation', () => {
     const result = installHookCapture({
       artifacts: {
         bundle: new TextEncoder().encode('new compiled collector'),
+        runtimeConfig: new TextEncoder().encode('# replacement config\n'),
         wrapper: new TextEncoder().encode('#!/bin/sh\nexit 0\n'),
       },
       beforeManifestWrite: () => writeFileSync(codexPath, concurrentContents),
@@ -413,6 +415,9 @@ describe('global hook installation', () => {
       0o600
     );
     expect(
+      fileMode(join(report.installDirectory, 'hook-capture.bunfig.toml'))
+    ).toBe(0o600);
+    expect(
       fileMode(join(report.installDirectory, 'hook-capture-wrapper.sh'))
     ).toBe(0o700);
     expect(fileMode(report.backupDirectory)).toBe(0o700);
@@ -429,6 +434,8 @@ describe('global hook installation', () => {
     expect(manifest.artifacts).toEqual({
       bundleSha256:
         'fa3bc4124b8e2495ebb0546f8a494e4397d63ef620cbcb6e373e47b4497a7605',
+      runtimeConfigSha256:
+        'ba862c9e90dd46f38a55642a0f07f91a44bf8a3b9d66415911e819bd261a471e',
       wrapperSha256:
         '306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb',
     });

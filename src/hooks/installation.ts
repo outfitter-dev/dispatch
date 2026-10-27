@@ -20,6 +20,7 @@ import type { HookProvider } from './installation-config.js';
 
 type InstallArtifacts = Readonly<{
   bundle: Uint8Array;
+  runtimeConfig: Uint8Array;
   wrapper: Uint8Array;
 }>;
 
@@ -157,6 +158,7 @@ const installHookCaptureOrThrow = (
   );
   const wrapperPath = join(installDirectory, 'hook-capture-wrapper.sh');
   const bundlePath = join(installDirectory, 'hook-capture.js');
+  const runtimeConfigPath = join(installDirectory, 'hook-capture.bunfig.toml');
   const manifestPath = join(installDirectory, 'install-manifest.json');
   let preparations: ProviderPreparation[];
   try {
@@ -220,6 +222,7 @@ const installHookCaptureOrThrow = (
       unlinkSync(manifestPath);
     }
     writeAtomic(bundlePath, input.artifacts.bundle, 0o600);
+    writeAtomic(runtimeConfigPath, input.artifacts.runtimeConfig, 0o600);
     writeAtomic(wrapperPath, input.artifacts.wrapper, 0o700);
   } catch (error) {
     throw new HookInstallationError(
@@ -249,6 +252,7 @@ const installHookCaptureOrThrow = (
   const manifest = {
     artifacts: {
       bundleSha256: hash(input.artifacts.bundle),
+      runtimeConfigSha256: hash(input.artifacts.runtimeConfig),
       wrapperSha256: hash(input.artifacts.wrapper),
     },
     configs: Object.fromEntries(

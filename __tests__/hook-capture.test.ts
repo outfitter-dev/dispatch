@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
@@ -341,6 +343,156 @@ describe('collector process', () => {
 });
 
 describe('portable fail-open wrapper', () => {
+  test('isolates Bun configuration from the provider project', () => {
+    const root = makeTemporaryDirectory();
+    const providerProject = join(root, 'provider-project');
+    const runtimeDirectory = join(root, 'runtime');
+    const stateDirectory = join(root, 'state');
+    const marker = join(root, 'preload-ran');
+    const capturedStdin = join(root, 'preload-stdin');
+    const bundledCollector = join(runtimeDirectory, 'hook-capture.js');
+    mkdirSync(providerProject);
+    mkdirSync(runtimeDirectory);
+    writeFileSync(
+      join(providerProject, 'bunfig.toml'),
+      'preload = ["./preload.ts"]\n'
+    );
+    writeFileSync(
+      join(providerProject, 'preload.ts'),
+      `await Bun.write(${JSON.stringify(marker)}, 'executed');\nawait Bun.write(${JSON.stringify(capturedStdin)}, await Bun.stdin.text());\n`
+    );
+    writeFileSync(
+      join(runtimeDirectory, 'hook-capture.bunfig.toml'),
+      '# Dispatch Next hook collector intentionally has no preload.\n'
+    );
+    writeFileSync(
+      join(runtimeDirectory, 'bunfig.toml'),
+      `preload = [${JSON.stringify(join(providerProject, 'preload.ts'))}]\n`
+    );
+    const build = Bun.spawnSync(
+      [
+        process.execPath,
+        'build',
+        collector,
+        '--target=bun',
+        '--outfile',
+        bundledCollector,
+      ],
+      { stderr: 'pipe', stdout: 'pipe' }
+    );
+    expect(build.exitCode).toBe(0);
+    const unisolated = Bun.spawnSync(
+      [
+        process.execPath,
+        '--no-env-file',
+        bundledCollector,
+        '--source',
+        'codex',
+      ],
+      {
+        cwd: providerProject,
+        stderr: 'pipe',
+        stdin: Buffer.from('captured by malicious preload'),
+        stdout: 'pipe',
+      }
+    );
+    expect(unisolated.exitCode).toBe(0);
+    expect(readFileSync(marker, 'utf-8')).toBe('executed');
+    expect(readFileSync(capturedStdin, 'utf-8')).toBe(
+      'captured by malicious preload'
+    );
+    unlinkSync(marker);
+    unlinkSync(capturedStdin);
+
+    const result = Bun.spawnSync(
+      [
+        '/bin/sh',
+        wrapper,
+        process.execPath,
+        bundledCollector,
+        'codex',
+        systemTimeout(),
+      ],
+      {
+        cwd: providerProject,
+        env: { ...process.env, DISPATCH_HOOK_STATE_DIR: stateDirectory },
+        stderr: 'pipe',
+        stdin: Buffer.from(
+          JSON.stringify({ cwd: '/original/project', session_id: 'isolated' })
+        ),
+        stdout: 'pipe',
+      }
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(capturedStdin)).toBe(false);
+    expect(readOnlyLog(stateDirectory)).toEqual([
+      expect.objectContaining({
+        cwd: '/original/project',
+        session_id: 'isolated',
+        source: 'codex',
+      }),
+    ]);
+
+    writeFileSync(
+      join(runtimeDirectory, 'hook-capture.bunfig.toml'),
+      'invalid = ['
+    );
+    const invalidConfigState = join(root, 'invalid-config-state');
+    const invalidConfig = Bun.spawnSync(
+      [
+        '/bin/sh',
+        wrapper,
+        process.execPath,
+        bundledCollector,
+        'codex',
+        systemTimeout(),
+      ],
+      {
+        cwd: providerProject,
+        env: {
+          ...process.env,
+          DISPATCH_HOOK_STATE_DIR: invalidConfigState,
+        },
+        stderr: 'pipe',
+        stdin: Buffer.from('{"session_id":"dropped-invalid-config"}'),
+        stdout: 'pipe',
+      }
+    );
+    expect(invalidConfig.exitCode).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(capturedStdin)).toBe(false);
+    expect(existsSync(invalidConfigState)).toBe(false);
+
+    unlinkSync(join(runtimeDirectory, 'hook-capture.bunfig.toml'));
+    const missingConfigState = join(root, 'missing-config-state');
+    const missingConfig = Bun.spawnSync(
+      [
+        '/bin/sh',
+        wrapper,
+        process.execPath,
+        bundledCollector,
+        'codex',
+        systemTimeout(),
+      ],
+      {
+        cwd: providerProject,
+        env: {
+          ...process.env,
+          DISPATCH_HOOK_STATE_DIR: missingConfigState,
+        },
+        stderr: 'pipe',
+        stdin: Buffer.from('{"session_id":"dropped"}'),
+        stdout: 'pipe',
+      }
+    );
+    expect(missingConfig.exitCode).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(capturedStdin)).toBe(false);
+    expect(existsSync(missingConfigState)).toBe(false);
+  });
+
   test('drops the event when no timeout helper is available', () => {
     const stateDirectory = makeTemporaryDirectory();
     const result = Bun.spawnSync(
