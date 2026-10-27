@@ -2,11 +2,14 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,6 +21,7 @@ import {
 } from '../src/hooks/installation.js';
 
 const temporaryDirectories: string[] = [];
+const providers: readonly ('claude' | 'codex')[] = ['claude', 'codex'];
 
 const makeTemporaryDirectory = (): string => {
   const directory = mkdtempSync(join(tmpdir(), 'dispatch-hook-install-'));
@@ -79,6 +83,27 @@ const install = (
     beforeConfigWrite,
     beforeManifestWrite
   ).unwrap();
+
+const providerConfigPath = (
+  homeDirectory: string,
+  provider: 'claude' | 'codex'
+): string =>
+  provider === 'claude'
+    ? join(homeDirectory, '.claude/settings.json')
+    : join(homeDirectory, '.codex/hooks.json');
+
+const seedPriorInstallation = (homeDirectory: string) => {
+  const installDirectory = join(
+    homeDirectory,
+    '.local/share/dispatch-next/hooks'
+  );
+  const bundlePath = join(installDirectory, 'hook-capture.js');
+  const receiptPath = join(installDirectory, 'install-manifest.json');
+  mkdirSync(installDirectory, { recursive: true });
+  writeFileSync(bundlePath, 'prior bundle');
+  writeFileSync(receiptPath, 'prior receipt\n');
+  return { bundlePath, installDirectory, receiptPath };
+};
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -270,6 +295,74 @@ describe('global hook installation', () => {
     expect(
       existsSync(join(paths.homeDirectory, '.local/share/dispatch-next/hooks'))
     ).toBe(false);
+  });
+
+  test('rejects existing config symlinks before any installation mutation', () => {
+    for (const provider of providers) {
+      const paths = setup();
+      const linkedConfig = providerConfigPath(paths.homeDirectory, provider);
+      const otherProvider = provider === 'claude' ? 'codex' : 'claude';
+      const otherConfig = providerConfigPath(
+        paths.homeDirectory,
+        otherProvider
+      );
+      const target = join(paths.root, `${provider}-target.json`);
+      const targetContents = `{"provider":"${provider}"}\n`;
+      const otherContents = `{"provider":"${otherProvider}"}\n`;
+      const prior = seedPriorInstallation(paths.homeDirectory);
+      writeFileSync(target, targetContents);
+      writeFileSync(otherConfig, otherContents);
+      symlinkSync(target, linkedConfig);
+
+      const result = installResult(paths);
+
+      expect(result.isErr()).toBe(true);
+      if (!result.isErr()) {
+        throw new Error('expected failed installation');
+      }
+      expect(result.error.completedProviders).toEqual([]);
+      expect(result.error.message).toContain('symbolic link');
+      expect(lstatSync(linkedConfig).isSymbolicLink()).toBe(true);
+      expect(readlinkSync(linkedConfig)).toBe(target);
+      expect(readFileSync(target, 'utf-8')).toBe(targetContents);
+      expect(readFileSync(otherConfig, 'utf-8')).toBe(otherContents);
+      expect(readFileSync(prior.bundlePath, 'utf-8')).toBe('prior bundle');
+      expect(readFileSync(prior.receiptPath, 'utf-8')).toBe('prior receipt\n');
+      expect(existsSync(join(prior.installDirectory, 'backups'))).toBe(false);
+    }
+  });
+
+  test('rejects dangling config symlinks before any installation mutation', () => {
+    for (const provider of providers) {
+      const paths = setup();
+      const linkedConfig = providerConfigPath(paths.homeDirectory, provider);
+      const otherProvider = provider === 'claude' ? 'codex' : 'claude';
+      const otherConfig = providerConfigPath(
+        paths.homeDirectory,
+        otherProvider
+      );
+      const missingTarget = join(paths.root, `${provider}-missing.json`);
+      const otherContents = `{"provider":"${otherProvider}"}\n`;
+      const prior = seedPriorInstallation(paths.homeDirectory);
+      writeFileSync(otherConfig, otherContents);
+      symlinkSync(missingTarget, linkedConfig);
+
+      const result = installResult(paths);
+
+      expect(result.isErr()).toBe(true);
+      if (!result.isErr()) {
+        throw new Error('expected failed installation');
+      }
+      expect(result.error.completedProviders).toEqual([]);
+      expect(result.error.message).toContain('symbolic link');
+      expect(lstatSync(linkedConfig).isSymbolicLink()).toBe(true);
+      expect(readlinkSync(linkedConfig)).toBe(missingTarget);
+      expect(existsSync(missingTarget)).toBe(false);
+      expect(readFileSync(otherConfig, 'utf-8')).toBe(otherContents);
+      expect(readFileSync(prior.bundlePath, 'utf-8')).toBe('prior bundle');
+      expect(readFileSync(prior.receiptPath, 'utf-8')).toBe('prior receipt\n');
+      expect(existsSync(join(prior.installDirectory, 'backups'))).toBe(false);
+    }
   });
 
   test('detects concurrent configuration edits without overwriting them', () => {

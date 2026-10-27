@@ -4,6 +4,7 @@ import {
   chmodSync,
   constants,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -67,6 +68,20 @@ type InstallInput = Readonly<{
 const readOptional = (path: string): Uint8Array | null =>
   existsSync(path) ? readFileSync(path) : null;
 
+const readOptionalConfig = (path: string): Uint8Array | null => {
+  const stats = lstatSync(path, { throwIfNoEntry: false });
+  if (stats === undefined) {
+    return null;
+  }
+  if (stats.isSymbolicLink()) {
+    throw new Error(`configuration path is a symbolic link: ${path}`);
+  }
+  if (!stats.isFile()) {
+    throw new Error(`configuration path is not a regular file: ${path}`);
+  }
+  return readFileSync(path);
+};
+
 const bytesEqual = (
   left: Uint8Array | null,
   right: Uint8Array | null
@@ -126,7 +141,7 @@ const prepareProvider = (input: {
   timeoutPath: string;
   wrapperPath: string;
 }): ProviderPreparation => {
-  const original = readOptional(input.configPath);
+  const original = readOptionalConfig(input.configPath);
   const settings = parseSettings(original, input.configPath);
   const merged = mergeHookSettings({
     bundlePath: input.bundlePath,
@@ -234,7 +249,7 @@ const installHookCaptureOrThrow = (
   for (const preparation of preparations) {
     try {
       input.beforeConfigWrite?.(preparation.provider);
-      const current = readOptional(preparation.path);
+      const current = readOptionalConfig(preparation.path);
       if (!bytesEqual(current, preparation.original)) {
         throw new Error('configuration changed during installation');
       }
@@ -276,7 +291,9 @@ const installHookCaptureOrThrow = (
   try {
     input.beforeManifestWrite?.();
     for (const preparation of preparations) {
-      if (!bytesEqual(readOptional(preparation.path), preparation.updated)) {
+      if (
+        !bytesEqual(readOptionalConfig(preparation.path), preparation.updated)
+      ) {
         throw new HookInstallationError(
           `${preparation.provider} hook configuration changed after installation`,
           completedProviders

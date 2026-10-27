@@ -93,6 +93,12 @@ if a later step fails, the error identifies completed providers. Inspect that
 receipt and fix the reported condition, then rerun; do not restore entire old
 settings files over later user edits.
 
+Provider configuration paths must be absent or regular files. The installer
+rejects existing and dangling symbolic links during preflight, before creating
+backups or deploying artifacts, and repeats that validation before each owned
+write and before recording the manifest. It never follows or replaces a linked
+settings path; resolve that path explicitly before rerunning installation.
+
 Codex trust is tied to the individual handler definition. Updating only the
 bundle behind unchanged paths leaves the definition stable. Changing a pinned
 wrapper/runtime/timeout path or handler options requires reviewing that exact
