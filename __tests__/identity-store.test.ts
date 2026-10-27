@@ -7,6 +7,7 @@ import {
   AlreadyExistsError,
   AmbiguousError,
   ConflictError,
+  NotFoundError,
   ValidationError,
 } from '@ontrails/core';
 
@@ -216,6 +217,143 @@ describe('identity store', () => {
         .unwrap()
     ).toEqual(codexOne);
     opened.close();
+  });
+
+  test('resolves a unique native conversation id within its station', () => {
+    const ids = defaultIds();
+    ids.rs.push(
+      'rs_00000000000000000000000004',
+      'rs_00000000000000000000000005',
+      'rs_00000000000000000000000006',
+      'rs_00000000000000000000000007',
+      'rs_00000000000000000000000008'
+    );
+    ids.st.push('st_00000000000000000000000002');
+    const store = openIdentityStore(
+      temporaryDatabase(),
+      dependencies(ids)
+    ).unwrap();
+    const studio = store.ensureStation({ name: 'Studio' }).unwrap();
+    const mini = store.ensureStation({ name: 'Mini' }).unwrap();
+    const nativeId = '1456f31e-6d8b-4d41-a956-968dfb2ae000';
+    const recipient = store
+      .registerConversation(
+        registerInput(studio.id, {
+          alias: 'recipient',
+          nativeConversationId: nativeId,
+          provider: 'claude',
+        })
+      )
+      .unwrap().conversation;
+    const spaced = store
+      .registerConversation(
+        registerInput(studio.id, {
+          nativeConversationId: 'native session',
+          profileKey: 'work',
+        })
+      )
+      .unwrap().conversation;
+    const codex = store
+      .registerConversation(
+        registerInput(studio.id, {
+          nativeConversationId: 'shared-native',
+          profileKey: 'default',
+        })
+      )
+      .unwrap().conversation;
+    const claude = store
+      .registerConversation(
+        registerInput(studio.id, {
+          nativeConversationId: 'shared-native',
+          profileKey: 'other',
+          provider: 'claude',
+        })
+      )
+      .unwrap().conversation;
+    store
+      .registerConversation(
+        registerInput(studio.id, { nativeConversationId: 'profile-native' })
+      )
+      .unwrap();
+    store
+      .registerConversation(
+        registerInput(studio.id, {
+          nativeConversationId: 'profile-native',
+          profileKey: 'work',
+        })
+      )
+      .unwrap();
+
+    expect(
+      store
+        .resolveConversation({ reference: nativeId, stationId: studio.id })
+        .unwrap()
+    ).toEqual(recipient);
+    expect(
+      store
+        .resolveConversation({
+          reference: ' native session ',
+          stationId: studio.id,
+        })
+        .unwrap()
+    ).toEqual(spaced);
+    const ambiguousNative = store.resolveConversation({
+      reference: 'shared-native',
+      stationId: studio.id,
+    });
+    expect(ambiguousNative.isErr()).toBe(true);
+    if (ambiguousNative.isErr()) {
+      expect(ambiguousNative.error).toBeInstanceOf(AmbiguousError);
+    }
+    expect(
+      store
+        .resolveConversation({
+          provider: 'codex',
+          reference: 'shared-native',
+          stationId: studio.id,
+        })
+        .unwrap()
+    ).toEqual(codex);
+    expect(
+      store
+        .resolveConversation({
+          provider: 'claude',
+          reference: 'shared-native',
+          stationId: studio.id,
+        })
+        .unwrap()
+    ).toEqual(claude);
+    const ambiguousProfile = store.resolveConversation({
+      provider: 'codex',
+      reference: 'profile-native',
+      stationId: studio.id,
+    });
+    expect(ambiguousProfile.isErr()).toBe(true);
+    if (ambiguousProfile.isErr()) {
+      expect(ambiguousProfile.error).toBeInstanceOf(AmbiguousError);
+    }
+    const otherStation = store.resolveConversation({
+      reference: nativeId,
+      stationId: mini.id,
+    });
+    expect(otherStation.isErr()).toBe(true);
+    if (otherStation.isErr()) {
+      expect(otherStation.error).toBeInstanceOf(NotFoundError);
+    }
+    const invalid = store.resolveConversation({
+      reference: 'not valid!',
+      stationId: studio.id,
+    });
+    expect(invalid.isErr()).toBe(true);
+    if (invalid.isErr()) {
+      expect(invalid.error).toBeInstanceOf(ValidationError);
+    }
+    expect(
+      store
+        .resolveConversation({ reference: 'recipient', stationId: studio.id })
+        .unwrap()
+    ).toEqual(recipient);
+    store.close();
   });
 
   test('keeps alias collisions atomic and never retargets an alias', () => {

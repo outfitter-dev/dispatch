@@ -30,6 +30,9 @@ const conversationSelect =
   'SELECT id, station_id, provider, parent_id, created_at FROM conversations';
 const joinedConversationSelect =
   'SELECT c.id, c.station_id, c.provider, c.parent_id, c.created_at FROM conversations c';
+const nativeConversationSelect = `SELECT DISTINCT c.id, c.station_id, c.provider,
+  c.parent_id, c.created_at FROM conversations c
+  JOIN native_keys n ON c.id = n.conversation_id`;
 
 const validateNativeKey = (
   input: NativeKey
@@ -132,7 +135,18 @@ export class ConversationRepository {
   ): Trails.Result<Conversation, IdentityStoreError> {
     const reference = input.reference.trim();
     if (!reference.startsWith('rs_')) {
-      return this.aliases.resolve(input);
+      const alias = this.aliases.resolve(input);
+      if (
+        alias.isErr() &&
+        (alias.error instanceof Trails.NotFoundError ||
+          alias.error instanceof Trails.ValidationError)
+      ) {
+        const native = this.resolveNativeReference(input, reference);
+        if (native !== null) {
+          return native;
+        }
+      }
+      return alias;
     }
     const payloadLength = reference.length - 3;
     if (
@@ -164,6 +178,50 @@ export class ConversationRepository {
     } catch (error) {
       return Trails.Result.err(
         internalError('Could not resolve conversation', error)
+      );
+    }
+  }
+
+  private resolveNativeReference(
+    input: ResolveConversationInput,
+    reference: string
+  ): Trails.Result<Conversation, IdentityStoreError> | null {
+    if (reference.length === 0 || reference.length > 256) {
+      return null;
+    }
+    try {
+      const rows =
+        input.provider === undefined
+          ? this.database
+              .query<ConversationRow, [string, string]>(
+                `${nativeConversationSelect}
+                 WHERE n.station_id = ? AND n.native_conversation_id = ?
+                 ORDER BY c.id`
+              )
+              .all(input.stationId, reference)
+          : this.database
+              .query<ConversationRow, [string, Provider, string]>(
+                `${nativeConversationSelect}
+                 WHERE n.station_id = ? AND n.provider = ?
+                   AND n.native_conversation_id = ?
+                 ORDER BY c.id`
+              )
+              .all(input.stationId, input.provider, reference);
+      if (rows.length === 0) {
+        return null;
+      }
+      if (rows.length > 1) {
+        return Trails.Result.err(
+          new Trails.AmbiguousError('Conversation reference is ambiguous')
+        );
+      }
+      const [row] = rows;
+      return row === undefined
+        ? null
+        : Trails.Result.ok(conversationFromRow(row));
+    } catch (error) {
+      return Trails.Result.err(
+        internalError('Could not resolve native conversation', error)
       );
     }
   }

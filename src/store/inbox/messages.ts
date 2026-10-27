@@ -88,6 +88,12 @@ export class MessageRepository {
             new Trails.ConflictError('Only the recipient can reply')
           );
         }
+        const replier = this.identityStore.getConversation(
+          input.recipientActorId
+        );
+        if (replier.isErr()) {
+          return replier;
+        }
         const reply = this.sendInTransaction({
           activation: input.activation,
           body: input.body,
@@ -95,7 +101,7 @@ export class MessageRepository {
           recipientReference: original.value.senderActorId,
           replyTo: original.value.id,
           senderActorId: input.recipientActorId,
-          stationId: original.value.stationId,
+          stationId: replier.value.stationId,
         });
         if (reply.isErr()) {
           return reply;

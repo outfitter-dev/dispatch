@@ -269,6 +269,104 @@ describe('inbox store', () => {
     context.identity.close();
   });
 
+  test('admits a recipient addressed by native conversation id', () => {
+    const context = setup();
+    const message = context.inbox
+      .send({
+        body: 'Hello by native id',
+        idempotencyKey: 'native-send',
+        recipientReference: 'native-recipient',
+        senderActorId: context.sender.id,
+        stationId: context.station.id,
+      })
+      .unwrap();
+    expect(message).toMatchObject({
+      recipientActorId: context.recipient.id,
+      recipientNativeConversationId: 'native-recipient',
+      recipientProvider: 'claude',
+    });
+    context.identity.close();
+  });
+
+  test('completes a reply when the recipient is on another station', () => {
+    const path = temporaryDatabase();
+    const ids: Record<IdentityIdKind, string[]> = {
+      rs: ['rs_00000000000000000000000001', 'rs_00000000000000000000000002'],
+      st: ['st_00000000000000000000000001', 'st_00000000000000000000000002'],
+    };
+    const identity = openIdentityStore(path, {
+      clock: () => '2026-10-26T21:00:00.000Z',
+      idGenerator: (kind) => {
+        const id = ids[kind].shift();
+        if (id === undefined) {
+          throw new Error(`No ${kind} test ID remains`);
+        }
+        return id;
+      },
+    }).unwrap();
+    const studio = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const mini = identity.ensureStation({ name: 'Mini' }).unwrap();
+    const sender = identity
+      .registerConversation({
+        alias: 'sender',
+        nativeConversationId: 'native-sender',
+        profileKey: 'default',
+        provider: 'codex',
+        stationId: studio.id,
+      })
+      .unwrap().conversation;
+    const recipient = identity
+      .registerConversation({
+        alias: 'recipient',
+        nativeConversationId: 'native-recipient',
+        profileKey: 'default',
+        provider: 'claude',
+        stationId: mini.id,
+      })
+      .unwrap().conversation;
+    const inbox = createInboxStore(identity, inboxDependencies()).unwrap();
+    const message = inbox
+      .send({
+        body: 'Please review the diff.',
+        idempotencyKey: 'cross-send',
+        recipientReference: recipient.id,
+        senderActorId: sender.id,
+        stationId: studio.id,
+      })
+      .unwrap();
+    const reply = inbox
+      .reply({
+        body: 'Done.',
+        idempotencyKey: 'cross-reply',
+        messageId: message.id,
+        provenance: { kind: 'operator', reference: 'recipient replied' },
+        recipientActorId: recipient.id,
+      })
+      .unwrap();
+    expect(reply).toMatchObject({
+      recipientActorId: sender.id,
+      replyTo: message.id,
+      senderActorId: recipient.id,
+      stationId: mini.id,
+    });
+    const followUp = inbox
+      .reply({
+        body: 'Thanks.',
+        idempotencyKey: 'cross-reply-2',
+        messageId: reply.id,
+        provenance: { kind: 'operator', reference: 'sender replied' },
+        recipientActorId: sender.id,
+      })
+      .unwrap();
+    expect(followUp).toMatchObject({
+      recipientActorId: recipient.id,
+      replyTo: reply.id,
+      senderActorId: sender.id,
+      stationId: studio.id,
+    });
+    identity.close();
+  });
+
   test('rejects reply linkage through public send without reply provenance', () => {
     const context = setup();
     const original = deliveryMessage(context);
