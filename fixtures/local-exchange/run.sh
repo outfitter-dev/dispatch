@@ -81,6 +81,17 @@ run_cli() {
   (cd "$product_root" && "$bun_path" bin/cli.ts "$@")
 }
 
+directory_identity() {
+  # Bun evaluates this program; shell expansion must remain disabled.
+  # shellcheck disable=SC2016
+  "$bun_path" -e '
+    import { lstatSync } from "node:fs";
+    const stats = lstatSync(process.argv[1], { bigint: true });
+    if (!stats.isDirectory() || stats.isSymbolicLink()) process.exit(65);
+    process.stdout.write(`${stats.dev}:${stats.ino}`);
+  ' -- "$1"
+}
+
 render_claude_mcp() {
   local actor_id="$1" generation="$2" socket="$3" output="$4"
   jq -n --arg bun "$bun_path" --arg channel "$product_root/bin/claude-channel.ts" --arg db "$run_root/dispatch.db" --arg actor "$actor_id" --arg native "$claude_uuid" --arg generation "$generation" --arg socket "$socket" \
@@ -92,7 +103,7 @@ bootstrap() {
   [[ ! -e "$run_root" ]] || die 'derived runRoot already exists'
   umask 077
   mkdir -m 700 "$run_root"
-  run_root_identity="$(stat -f '%d:%i' "$run_root")"
+  run_root_identity="$(directory_identity "$run_root")"
   export DISPATCH_NEXT_DB="$run_root/dispatch.db"
 
   station_json="$(run_cli station ensure --name "$station_name")"
@@ -105,8 +116,7 @@ bootstrap() {
 
   cp "$script_dir/claude-settings.template.json" "$run_root/claude-settings.json"
   cp "$script_dir/claude-launch.sh" "$script_dir/codex-launch.sh" "$run_root/"
-  chmod 600 "$run_root/bootstrap.json" "$run_root/dispatch.db" "$run_root/claude-settings.json"
-  chmod 700 "$run_root/claude-launch.sh" "$run_root/codex-launch.sh"
+  chmod 600 "$run_root/bootstrap.json" "$run_root/dispatch.db" "$run_root/claude-settings.json" "$run_root/claude-launch.sh" "$run_root/codex-launch.sh"
   printf 'Prepared isolated registration receipt: %s\n' "$run_root/bootstrap.json"
   printf 'Next: launch one owner in the exact radio-test session, record its full tuple, then run authorize.\n'
 }
@@ -116,7 +126,7 @@ authorize() {
   [[ -d "$run_root" && ! -L "$run_root" && "$(realpath "$run_root")" == "$run_root" ]] || die 'run root is missing, replaced, or a symlink'
   [[ -f "$run_root/bootstrap.json" && ! -L "$run_root/bootstrap.json" ]] || die 'bootstrap receipt is missing or replaced by a symlink'
   [[ "$(jq -er '.runRoot' "$run_root/bootstrap.json")" == "$run_root" ]] || die 'bootstrap receipt run-root mismatch' 65
-  [[ "$(jq -er '.runRootIdentity' "$run_root/bootstrap.json")" == "$(stat -f '%d:%i' "$run_root")" ]] || die 'run root directory identity changed after bootstrap' 65
+  [[ "$(jq -er '.runRootIdentity' "$run_root/bootstrap.json")" == "$(directory_identity "$run_root")" ]] || die 'run root directory identity changed after bootstrap' 65
   jq -e \
     --arg productRoot "$product_root" \
     --arg expectedCommit "$expected_commit" \

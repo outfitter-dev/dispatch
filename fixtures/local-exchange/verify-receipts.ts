@@ -244,6 +244,7 @@ assert(
 let directories = 0;
 let regularFiles = 0;
 let sockets = 0;
+const expectedChecksumPaths = new Set<string>();
 const walk = (directory: string): void => {
   const directoryStats = lstatSync(directory);
   assert(!directoryStats.isSymbolicLink(), `symlink directory: ${directory}`);
@@ -266,6 +267,10 @@ const walk = (directory: string): void => {
         `regular file mode is not 0600: ${path}`
       );
       regularFiles += 1;
+      const relativePath = relative(root, path);
+      if (relativePath !== 'SHA256SUMS') {
+        expectedChecksumPaths.add(relativePath);
+      }
     } else if (stats.isSocket()) {
       sockets += 1;
     }
@@ -278,6 +283,7 @@ const checksumLines = readFileSync(join(root, 'SHA256SUMS'), 'utf-8')
   .trim()
   .split('\n');
 let transientDatabaseChecksums = 0;
+const checkedPaths = new Set<string>();
 for (const line of checksumLines) {
   const match = /^([0-9a-f]{64}) {2}(.+)$/.exec(line);
   assert(match !== null, `invalid checksum line: ${line}`);
@@ -286,14 +292,6 @@ for (const line of checksumLines) {
     expected !== undefined && relativePath !== undefined,
     'malformed checksum entry'
   );
-  if (relativePath.endsWith('.db-shm') || relativePath.endsWith('.db-wal')) {
-    // SQLite may rewrite shared-memory and WAL bookkeeping when an independent
-    // read-only audit opens the retained database. The completed run's
-    // checksum-verify receipt covers their closeout bytes; current offline
-    // verification treats them as transient rather than stable artifacts.
-    transientDatabaseChecksums += 1;
-    continue;
-  }
   const path = resolve(root, relativePath);
   assert(
     path.startsWith(`${root}${sep}`),
@@ -303,11 +301,37 @@ for (const line of checksumLines) {
     dirname(path).startsWith(root),
     `checksum parent escaped run root: ${relativePath}`
   );
+  const normalizedPath = relative(root, path);
+  assert(
+    expectedChecksumPaths.has(normalizedPath),
+    `checksum path is not a retained regular file: ${relativePath}`
+  );
+  assert(
+    !checkedPaths.has(normalizedPath),
+    `duplicate checksum path: ${relativePath}`
+  );
+  checkedPaths.add(normalizedPath);
+  if (
+    relativePath === 'dispatch.db-shm' ||
+    relativePath === 'dispatch.db-wal'
+  ) {
+    // SQLite may rewrite shared-memory and WAL bookkeeping when an independent
+    // read-only audit opens the retained database. The completed run's
+    // checksum-verify receipt covers their closeout bytes; current offline
+    // verification treats them as transient rather than stable artifacts.
+    transientDatabaseChecksums += 1;
+    continue;
+  }
   const actual = new Bun.CryptoHasher('sha256')
     .update(readFileSync(path))
     .digest('hex');
   assert(actual === expected, `checksum mismatch: ${relativePath}`);
 }
+assert(
+  checkedPaths.size === expectedChecksumPaths.size &&
+    [...expectedChecksumPaths].every((path) => checkedPaths.has(path)),
+  'checksum entries do not cover every retained regular file exactly once'
+);
 
 console.log(
   JSON.stringify(
