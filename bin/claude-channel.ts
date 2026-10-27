@@ -4,9 +4,11 @@ import {
   createClaudeChannelSurface,
   readClaudeChannelSocketEnvironment,
 } from '../src/channel/claude.js';
+import { authorizeClaudeChannelDelivery } from '../src/delivery/claude-channel-authorization.js';
 import { actorMessagingApp, createActorMcpBoundary } from '../src/mcp-actor.js';
 import { ActorService } from '../src/services/actor.js';
 import { identityStoreResource } from '../src/services/identity.js';
+import { createInboxServices } from '../src/services/inbox.js';
 import type { ClaudeChannelSurface } from '../src/channel/claude.js';
 
 const shutdownRequested = (): Promise<null> => {
@@ -50,6 +52,12 @@ const main = async (): Promise<void> => {
   const actorService = new ActorService(identityStore);
   let surface: ClaudeChannelSurface | undefined;
   try {
+    const services = createInboxServices(identityStore);
+    if (services.isErr()) {
+      process.stderr.write('Claude channel inbox store is unavailable.\n');
+      process.exitCode = 1;
+      return;
+    }
     const authorized = actorService.authorizeBoundActor(boundary.value.actor);
     if (authorized.isErr()) {
       process.stderr.write('Claude channel actor is stale or unauthorized.\n');
@@ -60,13 +68,19 @@ const main = async (): Promise<void> => {
       actor: boundary.value.actor,
       authorizeActor: () =>
         actorService.authorizeBoundActor(boundary.value.actor).isOk(),
+      authorizeDelivery: (delivery) =>
+        authorizeClaudeChannelDelivery(services.value.inboxStore, delivery),
       createContext: boundary.value.createContext,
       include: boundary.value.include,
       resources: { [identityStoreResource.id]: identityStore },
       socketPath: socket.value.socketPath,
     });
     if (created.isErr()) {
-      process.stderr.write('Claude channel could not start.\n');
+      process.stderr.write(
+        created.error.kind === 'socket_conflict'
+          ? 'Claude channel socket path already exists. After an unclean exit, configure a fresh private socket path for this owner generation; do not delete an unverified path.\n'
+          : 'Claude channel could not start.\n'
+      );
       process.exitCode = 1;
       return;
     }

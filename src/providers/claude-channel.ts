@@ -18,7 +18,10 @@ import {
   parseJson,
   readBoundedText,
 } from './claude-channel-protocol.js';
-import type { ClaudeChannelMetadata } from './claude-channel-protocol.js';
+import type {
+  ClaudeChannelDeliveryRequest,
+  ClaudeChannelMetadata,
+} from './claude-channel-protocol.js';
 
 export type ClaudeChannelBridgeErrorCode =
   | 'invalid_configuration'
@@ -37,6 +40,7 @@ export class ClaudeChannelBridgeError extends Error {
 }
 
 export type ClaudeChannelBridgeOptions = Readonly<{
+  authorizeDelivery: (delivery: ClaudeChannelDeliveryRequest) => boolean;
   isReady: () => boolean;
   nativeSessionId: string;
   notify: (content: string, metadata: ClaudeChannelMetadata) => Promise<void>;
@@ -119,6 +123,17 @@ const ready = (isReady: () => boolean): boolean => {
   }
 };
 
+const authorized = (
+  authorizeDelivery: (delivery: ClaudeChannelDeliveryRequest) => boolean,
+  delivery: ClaudeChannelDeliveryRequest
+): boolean => {
+  try {
+    return authorizeDelivery(delivery);
+  } catch {
+    return false;
+  }
+};
+
 const handler =
   (options: ClaudeChannelBridgeOptions) =>
   async (request: Request): Promise<Response> => {
@@ -171,6 +186,16 @@ const handler =
           deliveryId: delivery.deliveryId,
           outcome: 'rejected',
           reason: 'stale_owner',
+        },
+        409
+      );
+    }
+    if (!authorized(options.authorizeDelivery, delivery)) {
+      return response(
+        {
+          deliveryId: delivery.deliveryId,
+          outcome: 'rejected',
+          reason: 'unauthorized_delivery',
         },
         409
       );
@@ -305,6 +330,7 @@ const cleanupFailedStart = async (
 };
 
 const validateConfiguration = (options: ClaudeChannelBridgeOptions): boolean =>
+  typeof options.authorizeDelivery === 'function' &&
   typeof options.isReady === 'function' &&
   typeof options.notify === 'function' &&
   claudeChannelDeliverySchema.safeParse({

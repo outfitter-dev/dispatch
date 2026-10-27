@@ -94,6 +94,7 @@ describe('Claude message.deliver surface', () => {
     }[] = [];
     const socketPath = join(context.directory, 'channel.sock');
     const started = startClaudeChannelBridge({
+      authorizeDelivery: () => true,
       isReady: () => true,
       nativeSessionId: NATIVE_ID,
       notify: (content, metadata) => {

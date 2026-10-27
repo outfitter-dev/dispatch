@@ -13,7 +13,7 @@ const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const tokenId = z.string().regex(tokenIdPattern);
-const nativeSessionId = z.string().regex(uuidPattern);
+export const claudeNativeSessionIdSchema = z.string().regex(uuidPattern);
 
 export const claudeChannelDeliverySchema = z
   .object({
@@ -25,7 +25,7 @@ export const claudeChannelDeliverySchema = z
           utf8.encode(value).byteLength <= CLAUDE_CHANNEL_MAX_CONTENT_BYTES
       ),
     deliveryId: tokenId,
-    nativeSessionId,
+    nativeSessionId: claudeNativeSessionIdSchema,
     ownerGeneration: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     ownerId: tokenId,
   })
@@ -53,7 +53,12 @@ const rejectedSchema = z
   .object({
     deliveryId: tokenId.optional(),
     outcome: z.literal('rejected'),
-    reason: z.enum(['invalid_request', 'not_ready', 'stale_owner']),
+    reason: z.enum([
+      'invalid_request',
+      'not_ready',
+      'stale_owner',
+      'unauthorized_delivery',
+    ]),
   })
   .strict();
 

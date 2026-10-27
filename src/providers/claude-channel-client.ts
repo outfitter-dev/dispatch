@@ -28,6 +28,7 @@ export class ClaudeChannelSubmissionError extends Error {
     | 'invalid_request'
     | 'not_ready'
     | 'stale_owner'
+    | 'unauthorized_delivery'
     | 'transport';
 
   constructor(
@@ -36,6 +37,7 @@ export class ClaudeChannelSubmissionError extends Error {
       | 'invalid_request'
       | 'not_ready'
       | 'stale_owner'
+      | 'unauthorized_delivery'
       | 'transport' = 'transport'
   ) {
     super(`Claude channel submission ${kind}`);
@@ -110,13 +112,17 @@ const defaultRunner: ClaudeChannelClientRunner = (url, init) =>
   fetch(url, init);
 
 const isExpectedRejectionStatus = (
-  reason: 'invalid_request' | 'not_ready' | 'stale_owner',
+  reason:
+    | 'invalid_request'
+    | 'not_ready'
+    | 'stale_owner'
+    | 'unauthorized_delivery',
   status: number
 ): boolean => {
   if (reason === 'not_ready') {
     return status === 503;
   }
-  if (reason === 'stale_owner') {
+  if (reason === 'stale_owner' || reason === 'unauthorized_delivery') {
     return status === 409;
   }
   return status === 400 || status === 413;

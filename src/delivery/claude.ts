@@ -7,6 +7,7 @@ import type {
   ClaudeChannelSubmissionError,
 } from '../providers/claude-channel-client.js';
 import type { ClaudeChannelAccepted } from '../providers/claude-channel-protocol.js';
+import { claudeNativeSessionIdSchema } from '../providers/claude-channel-protocol.js';
 import type { InboxStore, InboxStoreError } from '../store/inbox/store.js';
 import type {
   AddressedMessage,
@@ -61,6 +62,13 @@ const preflight = (
   }
   if (message.recipientProfileKey !== CLAUDE_DELIVERY_PROFILE) {
     return unsupported('Claude delivery requires the default profile');
+  }
+  if (
+    !claudeNativeSessionIdSchema.safeParse(
+      message.recipientNativeConversationId
+    ).success
+  ) {
+    return unsupported('Claude delivery requires a native UUID target');
   }
   if (
     message.recipientAuthority !== 'manage' ||

@@ -29,10 +29,11 @@ bun bin/cli.ts message deliver \
 The acting actor must be the message sender or recipient. The message must have
 requested delivery, belong to the selected local station, target Codex's
 or Claude's `default` profile, and retain a current `manage` binding for the
-exact native identity and generation captured at admission. These checks happen
-before provider I/O. Missing, empty, or relative Claude socket configuration is
-also rejected before reserving a new attempt. Provider and transport selection
-are intentionally absent from CLI/model input.
+exact native identity and generation captured at admission. A Claude native
+identity must also be a UUID accepted by the channel protocol. These checks
+happen before attempt reservation or provider I/O. Missing, empty, or relative
+Claude socket configuration is also rejected before reserving a new attempt.
+Provider and transport selection are intentionally absent from CLI/model input.
 
 The operation reserves an idempotent provider-scoped attempt, marks it
 `submitting`, and then invokes either `codex queue --thread ... --message ...`
@@ -51,7 +52,22 @@ server for the exact managed owner. Its trusted environment must contain
 `DISPATCH_NEXT_ACTOR_ID`, `DISPATCH_NEXT_ACTOR_NATIVE_ID`,
 `DISPATCH_NEXT_ACTOR_GENERATION`, `DISPATCH_NEXT_ACTOR_PROVIDER=claude`, and
 `DISPATCH_NEXT_ACTOR_PROFILE=default` values. The channel revalidates that bound
-owner before startup and delivery.
+owner before startup and delivery. Before publishing any notification, it also
+requires an existing `submitting` attempt in the same durable inbox store. The
+attempt scope, Claude provider, default profile, owner, native UUID, generation,
+and canonical content rendered from the stored message must all match the
+request. Unknown, reserved, completed, or tampered requests are rejected before
+native notification.
+
+Use a private `0700` directory and a fresh socket filename scoped to the owner
+generation and launch, for example
+`/private/dispatch-next/OWNER/generation-N-LAUNCH.sock`. Normal stdin EOF,
+SIGINT, and SIGTERM remove the process-owned socket automatically. SIGKILL or a
+host crash cannot run cleanup, so startup reports a socket conflict and leaves
+the existing path untouched. Do not unlink an unverified path: configure a new
+private socket filename, update the trusted local channel configuration, and
+start the same exact owner binding there. This also preserves a live unrelated
+owner if the apparent conflict is not stale.
 
 Claude Code must also be launched with Channels explicitly enabled for that
 configured server, using its development-only native channel option:

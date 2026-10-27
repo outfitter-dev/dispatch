@@ -58,6 +58,7 @@ const openBridge = (
   overrides: Partial<Parameters<typeof startClaudeChannelBridge>[0]> = {}
 ): ClaudeChannelBridge => {
   const started = startClaudeChannelBridge({
+    authorizeDelivery: () => true,
     isReady: () => true,
     nativeSessionId: delivery.nativeSessionId,
     notify: () => Promise.resolve(),
@@ -155,6 +156,27 @@ describe('Claude channel bridge', () => {
       deliveryId: delivery.deliveryId,
       outcome: 'rejected',
       reason: 'not_ready',
+    });
+    expect(notifications).toBe(0);
+  });
+
+  test('rejects a delivery that is not authorized by the durable ledger', async () => {
+    let notifications = 0;
+    const socketPath = temporarySocket();
+    openBridge(socketPath, {
+      authorizeDelivery: () => false,
+      notify: () => {
+        notifications += 1;
+        return Promise.resolve();
+      },
+    });
+
+    const rejected = await post(socketPath);
+    expect(rejected.status).toBe(409);
+    expect(await rejected.json()).toEqual({
+      deliveryId: delivery.deliveryId,
+      outcome: 'rejected',
+      reason: 'unauthorized_delivery',
     });
     expect(notifications).toBe(0);
   });
@@ -272,6 +294,7 @@ describe('Claude channel bridge', () => {
     const filePath = temporarySocket();
     writeFileSync(filePath, 'owned elsewhere', { mode: 0o600 });
     const fileResult = startClaudeChannelBridge({
+      authorizeDelivery: () => true,
       isReady: () => true,
       nativeSessionId: delivery.nativeSessionId,
       notify: () => Promise.resolve(),
@@ -287,6 +310,7 @@ describe('Claude channel bridge', () => {
     writeFileSync(linkTarget, 'target', { mode: 0o600 });
     symlinkSync(linkTarget, linkPath);
     const linkResult = startClaudeChannelBridge({
+      authorizeDelivery: () => true,
       isReady: () => true,
       nativeSessionId: delivery.nativeSessionId,
       notify: () => Promise.resolve(),
@@ -303,6 +327,7 @@ describe('Claude channel bridge', () => {
     chmodSync(join(socketPath, '..'), 0o755);
 
     const result = startClaudeChannelBridge({
+      authorizeDelivery: () => true,
       isReady: () => true,
       nativeSessionId: delivery.nativeSessionId,
       notify: () => Promise.resolve(),

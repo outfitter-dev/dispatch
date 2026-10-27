@@ -264,6 +264,7 @@ describe('Claude delivery through real processes', () => {
       metadata: ClaudeChannelMetadata;
     }[] = [];
     const started = startClaudeChannelBridge({
+      authorizeDelivery: () => true,
       isReady: () => true,
       nativeSessionId: RECIPIENT_NATIVE_ID,
       notify: (content, metadata) => {

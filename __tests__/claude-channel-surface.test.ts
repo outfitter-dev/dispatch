@@ -10,6 +10,10 @@ import {
   createClaudeChannelSurface,
   readClaudeChannelSocketEnvironment,
 } from '../src/channel/claude.js';
+import {
+  CLAUDE_DELIVERY_ATTEMPT_SCOPE,
+  formatClaudeDeliveryContent,
+} from '../src/delivery/claude.js';
 import { actorMessagingApp, createActorMcpBoundary } from '../src/mcp-actor.js';
 import { submitClaudeChannel } from '../src/providers/claude-channel-client.js';
 import { ActorService } from '../src/services/actor.js';
@@ -153,6 +157,7 @@ describe('Claude MCP channel surface', () => {
       {
         actor: ownerActor,
         authorizeActor: () => true,
+        authorizeDelivery: () => true,
         include: [],
         socketPath,
       },
@@ -211,6 +216,7 @@ describe('Claude MCP channel surface', () => {
       {
         actor: ownerActor,
         authorizeActor: () => true,
+        authorizeDelivery: () => true,
         include: [],
         socketPath,
       },
@@ -237,6 +243,7 @@ describe('Claude MCP channel surface', () => {
       const created = createClaudeChannelSurface(actorMessagingApp, {
         actor,
         authorizeActor: () => true,
+        authorizeDelivery: () => true,
         include: [],
         socketPath,
       });
@@ -248,6 +255,7 @@ describe('Claude MCP channel surface', () => {
     const stale = createClaudeChannelSurface(actorMessagingApp, {
       actor: ownerActor,
       authorizeActor: () => false,
+      authorizeDelivery: () => true,
       include: [],
       socketPath,
     });
@@ -273,6 +281,7 @@ describe('Claude MCP channel surface', () => {
         actor: boundary.actor,
         authorizeActor: () =>
           actorService.authorizeBoundActor(boundary.actor).isOk(),
+        authorizeDelivery: () => true,
         createContext: boundary.createContext,
         include: boundary.include,
         resources: {
@@ -454,6 +463,185 @@ describe('Claude MCP channel surface', () => {
       'Claude channel actor is stale or unauthorized.\n'
     );
     expect(existsSync(socketPath)).toBe(false);
+  });
+
+  test('publishes only exact submitting deliveries from the shared ledger', async () => {
+    const socketPath = temporarySocket();
+    const database = join(dirname(socketPath), 'dispatch.sqlite');
+    const context = prepareActorDatabase(database);
+    const message = context.inboxStore
+      .send({
+        activation: 'request_delivery',
+        body: 'Publish only this durable request.',
+        idempotencyKey: 'authorized-channel-message',
+        recipientProvider: 'claude',
+        recipientReference: context.recipientId,
+        senderActorId: context.senderId,
+        stationId: context.stationId,
+      })
+      .unwrap();
+    const attempt = context.inboxStore
+      .reserveAttempt({
+        idempotencyKey: 'authorized-channel-delivery',
+        messageId: message.id,
+        scope: CLAUDE_DELIVERY_ATTEMPT_SCOPE,
+      })
+      .unwrap();
+    context.inboxStore.beginSubmission(attempt.id).unwrap();
+    context.identityStore.close();
+
+    const child = Bun.spawn(['bun', 'bin/claude-channel.ts'], {
+      cwd: appRoot,
+      env: {
+        ...process.env,
+        DISPATCH_CLAUDE_CHANNEL_SOCKET: socketPath,
+        DISPATCH_NEXT_ACTOR_GENERATION: '1',
+        DISPATCH_NEXT_ACTOR_ID: context.recipientId,
+        DISPATCH_NEXT_ACTOR_NATIVE_ID: recipientNativeId,
+        DISPATCH_NEXT_ACTOR_PROFILE: 'default',
+        DISPATCH_NEXT_ACTOR_PROVIDER: 'claude',
+        DISPATCH_NEXT_DB: database,
+      },
+      stderr: 'pipe',
+      stdin: 'pipe',
+      stdout: 'pipe',
+    });
+    await waitForHealth(socketPath, 503);
+    child.stdin.write(
+      `${JSON.stringify({
+        id: 1,
+        jsonrpc: '2.0',
+        method: 'initialize',
+        params: {
+          capabilities: {},
+          clientInfo: { name: 'claude-ledger-test', version: '0.1.0' },
+          protocolVersion: '2025-06-18',
+        },
+      })}\n${JSON.stringify({
+        jsonrpc: '2.0',
+        method: 'notifications/initialized',
+        params: {},
+      })}\n`
+    );
+    await waitForHealth(socketPath, 200);
+    const request = {
+      content: formatClaudeDeliveryContent(message),
+      deliveryId: attempt.id,
+      nativeSessionId: recipientNativeId,
+      ownerGeneration: 1,
+      ownerId: context.recipientId,
+      socketPath,
+    };
+
+    const accepted = await submitClaudeChannel(request);
+    expect(accepted.isOk()).toBe(true);
+    for (const rejectedRequest of [
+      { ...request, content: `${request.content}\ntampered` },
+      { ...request, deliveryId: 'unknown-attempt' },
+    ]) {
+      const rejected = await submitClaudeChannel(rejectedRequest);
+      expect(rejected.isErr() && rejected.error.kind).toBe('rejected');
+      if (rejected.isErr()) {
+        expect(rejected.error.reason).toBe('unauthorized_delivery');
+      }
+    }
+
+    child.kill('SIGTERM');
+    expect(await child.exited).toBe(0);
+    expect(await new Response(child.stderr).text()).toBe('');
+    const stdout = await new Response(child.stdout).text();
+    expect(stdout).toContain('notifications/claude/channel');
+    expect(stdout).toContain(attempt.id);
+  });
+
+  test('preserves a live socket when a second owner reports a conflict', async () => {
+    const socketPath = temporarySocket();
+    const environment = seedProcessOwner(socketPath);
+    const owner = Bun.spawn(['bun', 'bin/claude-channel.ts'], {
+      cwd: appRoot,
+      env: { ...process.env, ...environment },
+      stderr: 'pipe',
+      stdin: 'pipe',
+      stdout: 'pipe',
+    });
+    await waitForHealth(socketPath, 503);
+
+    const conflicting = Bun.spawn(['bun', 'bin/claude-channel.ts'], {
+      cwd: appRoot,
+      env: { ...process.env, ...environment },
+      stderr: 'pipe',
+      stdin: 'pipe',
+      stdout: 'pipe',
+    });
+    expect(await conflicting.exited).toBe(1);
+    expect(await new Response(conflicting.stderr).text()).toContain(
+      'socket path already exists'
+    );
+    await new Response(conflicting.stdout).text();
+    const ownerHealth = await unixFetch(socketPath, '/v1/health');
+    expect(ownerHealth.status).toBe(503);
+
+    owner.kill('SIGTERM');
+    expect(await owner.exited).toBe(0);
+    expect(await new Response(owner.stderr).text()).toBe('');
+    await new Response(owner.stdout).text();
+    expect(existsSync(socketPath)).toBe(false);
+  });
+
+  test('preserves a killed owner socket and recovers on a fresh private path', async () => {
+    const staleSocketPath = temporarySocket();
+    const environment = seedProcessOwner(staleSocketPath);
+    const killed = Bun.spawn(['bun', 'bin/claude-channel.ts'], {
+      cwd: appRoot,
+      env: { ...process.env, ...environment },
+      stderr: 'pipe',
+      stdin: 'pipe',
+      stdout: 'pipe',
+    });
+    await waitForHealth(staleSocketPath, 503);
+    killed.kill('SIGKILL');
+    await killed.exited;
+    await new Response(killed.stderr).text();
+    await new Response(killed.stdout).text();
+    expect(lstatSync(staleSocketPath).isSocket()).toBe(true);
+
+    const staleRestart = Bun.spawn(['bun', 'bin/claude-channel.ts'], {
+      cwd: appRoot,
+      env: { ...process.env, ...environment },
+      stderr: 'pipe',
+      stdin: 'pipe',
+      stdout: 'pipe',
+    });
+    expect(await staleRestart.exited).toBe(1);
+    expect(await new Response(staleRestart.stderr).text()).toContain(
+      'fresh private socket path for this owner generation'
+    );
+    await new Response(staleRestart.stdout).text();
+    expect(lstatSync(staleSocketPath).isSocket()).toBe(true);
+
+    const recoverySocketPath = join(
+      dirname(staleSocketPath),
+      'owner-generation-recovery.sock'
+    );
+    const recovered = Bun.spawn(['bun', 'bin/claude-channel.ts'], {
+      cwd: appRoot,
+      env: {
+        ...process.env,
+        ...environment,
+        DISPATCH_CLAUDE_CHANNEL_SOCKET: recoverySocketPath,
+      },
+      stderr: 'pipe',
+      stdin: 'pipe',
+      stdout: 'pipe',
+    });
+    await waitForHealth(recoverySocketPath, 503);
+    expect(lstatSync(staleSocketPath).isSocket()).toBe(true);
+    recovered.kill('SIGTERM');
+    expect(await recovered.exited).toBe(0);
+    expect(await new Response(recovered.stderr).text()).toBe('');
+    await new Response(recovered.stdout).text();
+    expect(existsSync(recoverySocketPath)).toBe(false);
+    expect(lstatSync(staleSocketPath).isSocket()).toBe(true);
   });
 
   test('serves only the six actor inbox tools from the channel process', async () => {

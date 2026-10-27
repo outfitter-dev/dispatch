@@ -25,6 +25,7 @@ type Fixture = Readonly<{
 const fixture = (
   options: {
     body?: string;
+    nativeSessionId?: string;
     profileKey?: string;
     provider?: Provider;
   } = {}
@@ -54,10 +55,13 @@ const fixture = (
     .unwrap().conversation;
   const provider = options.provider ?? 'claude';
   const profileKey = options.profileKey ?? 'default';
+  const nativeSessionId =
+    options.nativeSessionId ??
+    `00000000-0000-4000-8000-${String(sequence).padStart(12, '0')}`;
   const recipient = identity
     .registerConversation({
       alias: `recipient-${sequence}`,
-      nativeConversationId: `00000000-0000-4000-8000-${String(sequence).padStart(12, '0')}`,
+      nativeConversationId: nativeSessionId,
       profileKey,
       provider,
       stationId: station.id,
@@ -68,7 +72,7 @@ const fixture = (
       authority: 'manage',
       conversationId: recipient.id,
       expectedGeneration: 0,
-      nativeConversationId: `00000000-0000-4000-8000-${String(sequence).padStart(12, '0')}`,
+      nativeConversationId: nativeSessionId,
       profileKey,
       provider,
       stationId: station.id,
@@ -177,6 +181,29 @@ describe('Claude delivery ledger bridge', () => {
         item.state.inbox.listAttempts(item.state.messageId).unwrap()
       ).toEqual([]);
     }
+    expect(submissions).toBe(0);
+  });
+
+  test('rejects a non-UUID native target before reserving or calling the provider', async () => {
+    const state = fixture({ nativeSessionId: 'claude-session-not-a-uuid' });
+    let submissions = 0;
+
+    const result = await deliverClaudeMessage({
+      idempotencyKey: 'invalid-native-target',
+      inbox: state.inbox,
+      localStationId: state.stationId,
+      messageId: state.messageId,
+      socketPath: '/private/channel.sock',
+      submit: () => {
+        submissions += 1;
+        return Promise.resolve(
+          Result.err(new ClaudeChannelSubmissionError('unknown'))
+        );
+      },
+    });
+
+    expect(result.isErr()).toBe(true);
+    expect(state.inbox.listAttempts(state.messageId).unwrap()).toEqual([]);
     expect(submissions).toBe(0);
   });
 

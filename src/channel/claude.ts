@@ -7,7 +7,10 @@ import type { CreateServerOptions } from '@ontrails/mcp';
 
 import { startClaudeChannelBridge } from '../providers/claude-channel.js';
 import type { ClaudeChannelBridge } from '../providers/claude-channel.js';
-import type { ClaudeChannelMetadata } from '../providers/claude-channel-protocol.js';
+import type {
+  ClaudeChannelDeliveryRequest,
+  ClaudeChannelMetadata,
+} from '../providers/claude-channel-protocol.js';
 import type { BoundActor } from '../services/actor.js';
 
 export const CLAUDE_CHANNEL_DEVELOPMENT_NOTICE =
@@ -35,6 +38,7 @@ export type ClaudeChannelSocketEnvironment = Readonly<{
 export type ClaudeChannelSurfaceOptions = Readonly<{
   actor: BoundActor;
   authorizeActor: () => boolean;
+  authorizeDelivery: (delivery: ClaudeChannelDeliveryRequest) => boolean;
   socketPath: string;
 }> &
   Pick<CreateServerOptions, 'createContext' | 'include' | 'resources'>;
@@ -51,6 +55,7 @@ export type ClaudeChannelSurfaceErrorKind =
   | 'bridge_unavailable'
   | 'invalid_environment'
   | 'stdio_unavailable'
+  | 'socket_conflict'
   | 'surface_unavailable'
   | 'unauthorized_owner';
 
@@ -210,6 +215,7 @@ export const createClaudeChannelSurface = (
   const readyState = { value: false };
   const notify = dependencies.notify ?? defaultNotify;
   const bridge = startClaudeChannelBridge({
+    authorizeDelivery: options.authorizeDelivery,
     isReady: () => {
       if (!readyState.value) {
         return false;
@@ -229,7 +235,11 @@ export const createClaudeChannelSurface = (
   });
   if (bridge.isErr()) {
     return Trails.Result.err(
-      new ClaudeChannelSurfaceError('bridge_unavailable')
+      new ClaudeChannelSurfaceError(
+        bridge.error.code === 'socket_conflict'
+          ? 'socket_conflict'
+          : 'bridge_unavailable'
+      )
     );
   }
   return Trails.Result.ok(
