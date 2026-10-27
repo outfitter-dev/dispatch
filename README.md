@@ -17,6 +17,11 @@ queue delivery and the experimental Claude session channel are implemented;
 native runtime ownership remains external and every target still requires fresh
 preflight before delivery.
 
+The [bounded local exchange proof](docs/project/proofs/2026-10-27-local-exchange.md)
+records native Claude/Codex recipient read, ACK, and reply evidence, duplicate
+fencing, synthetic unknown-outcome handling, and isolated cleanup. A repeatable
+[opt-in operator fixture](fixtures/local-exchange/README.md) accompanies it.
+
 ## Direction
 
 - Bun and TypeScript, with SQLite as the local source of truth.
@@ -31,7 +36,7 @@ coordination without treating pane discovery as permission to control a session.
 ## Project notes
 
 Start with [the project documentation](docs/project/README.md) for the current
-direction, decisions, research, open questions, and next proof. Keep those notes
+direction, decisions, research, open questions, and qualified proofs. Keep those notes
 current as implementation changes the evidence.
 
 Read [AGENTS.md](AGENTS.md) before working here. All Rex test execution must use

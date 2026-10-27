@@ -56,3 +56,17 @@ DIS-98 into permission for unrelated global changes.
 DIS-106 can proceed before the identity database. Its files are provisional
 observation evidence for DIS-100; they do not establish logical identity,
 Rex ownership, state projection, delivery, or acknowledgment.
+
+## Qualified local implementation
+
+DIS-107 adds the explicit station/enrollment and generation-fenced manage
+authority prerequisite between inspection and native delivery. DIS-108 qualifies
+the scoped Trails Warden force-audit backport used by DIS-100; the upstream
+framework work remains separately tracked.
+
+The [DIS-105 final local proof](proofs/2026-10-27-local-exchange.md) records the
+completed exchange/recovery gate, including exact phase pins, native recipient
+facts, duplicates, busy/stale behavior, synthetic unknown outcomes, store reopen,
+observation gaps, and cleanup. The [operator fixture](../../fixtures/local-exchange/README.md)
+keeps repeatable commands alongside the proof. Merge, deployment, a daemon/UI,
+cross-station delivery, and original Dispatch migration remain later decisions.

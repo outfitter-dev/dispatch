@@ -1,0 +1,8 @@
+{
+  "provider": "claude",
+  "expectedGeneration": 0,
+  "bindingGeneration": 1,
+  "blockId": "block:replace-me",
+  "windowId": "window:replace-me",
+  "processPid": 12345
+}

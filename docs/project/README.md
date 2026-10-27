@@ -12,6 +12,10 @@ visibly distinct.
 
 Start with [Project status](status.md), then use:
 
+- [Complete local exchange and recovery proof](proofs/2026-10-27-local-exchange.md)
+  for final source pins, native recipient facts, replay/unknown/reopen evidence,
+  and cleanup; the [operator fixture](../../fixtures/local-exchange/README.md)
+  provides repeatable opt-in commands and an offline evidence checker.
 - [Execution plan](execution-plan.md) for the first nine issues, milestones, and
   dependency sequence.
 - [Global observational hooks](global-hook-capture.md) for DIS-106 scope, failure

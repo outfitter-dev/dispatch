@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "dispatch_next": {
+      "type": "stdio",
+      "command": "${BUN_PATH}",
+      "args": ["${PRODUCT_ROOT}/bin/claude-channel.ts"],
+      "env": {
+        "DISPATCH_NEXT_DB": "${RUN_ROOT}/dispatch.db",
+        "DISPATCH_NEXT_ACTOR_ID": "${CLAUDE_ACTOR_ID}",
+        "DISPATCH_NEXT_ACTOR_NATIVE_ID": "${CLAUDE_NATIVE_ID}",
+        "DISPATCH_NEXT_ACTOR_GENERATION": "${ACTOR_GENERATION}",
+        "DISPATCH_NEXT_ACTOR_PROVIDER": "claude",
+        "DISPATCH_NEXT_ACTOR_PROFILE": "default",
+        "DISPATCH_CLAUDE_CHANNEL_SOCKET": "${RUN_ROOT}/claude-generation-${ACTOR_GENERATION}.sock"
+      }
+    }
+  }
+}

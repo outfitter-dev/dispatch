@@ -1,0 +1,28 @@
+{
+  "productRoot": "/absolute/path/to/dispatch-next-checkout",
+  "expectedCommit": "359202eee2fa7fcaf27360864c876d084a2b697c",
+  "artifactRoot": "/absolute/path/to/new-private-artifact-parent",
+  "outputName": "run-YYYYMMDDTHHMMSSZ-random",
+  "stationName": "local",
+  "rex": {
+    "executable": "/absolute/path/to/rex",
+    "server": "unix:///absolute/path/to/rex/server.sock",
+    "serverLabel": "example-test-host",
+    "instanceId": "00000000-0000-4000-8000-000000000010",
+    "sessionId": "session:replace-me",
+    "sessionName": "radio-test"
+  },
+  "executables": {
+    "bun": "/absolute/path/to/bun",
+    "claude": "/absolute/path/to/claude",
+    "codex": "/absolute/path/to/codex"
+  },
+  "claude": {
+    "nativeSessionId": "00000000-0000-4000-8000-000000000001",
+    "alias": "dis105-claude"
+  },
+  "codex": {
+    "nativeSessionId": "00000000-0000-4000-8000-000000000002",
+    "alias": "dis105-codex"
+  }
+}
