@@ -385,4 +385,74 @@ describe('identity store', () => {
     secondStore.close();
     firstStore.close();
   });
+
+  test('keeps a raced fork conflict free of alias mutation', () => {
+    const path = temporaryDatabase();
+    const idsOne = defaultIds();
+    const idsTwo = defaultIds();
+    idsTwo.rs[0] = 'rs_70000000000000000000000001';
+    const firstStore = openIdentityStore(path, dependencies(idsOne)).unwrap();
+    const station = firstStore.ensureStation({ name: 'Studio' }).unwrap();
+    const parent = firstStore
+      .registerConversation(registerInput(station.id))
+      .unwrap().conversation;
+    const secondStore = openIdentityStore(path, dependencies(idsTwo)).unwrap();
+    const racedInput = forkInput(station.id, parent.id, 'native-raced-fork');
+    const database = firstStore.databaseConnection();
+    const originalQuery = database.query.bind(database);
+    let competitor:
+      | ReturnType<typeof secondStore.registerConversation>
+      | undefined;
+    let nativeIdReads = 0;
+    let releasedInitialRead = false;
+    Object.defineProperty(database, 'query', {
+      configurable: true,
+      value: (sql: string) => {
+        const statement = originalQuery(sql);
+        if (!releasedInitialRead && sql.includes('JOIN native_keys n')) {
+          const originalGet = statement.get;
+          Object.defineProperty(statement, 'get', {
+            configurable: true,
+            value: (...parameters: unknown[]) => {
+              const row = Reflect.apply(originalGet, statement, parameters);
+              statement.finalize();
+              releasedInitialRead = true;
+              return row;
+            },
+          });
+        }
+        return statement;
+      },
+    });
+    const forkRequest = { ...racedInput, alias: 'raced-alias' };
+    Object.defineProperty(forkRequest, 'nativeConversationId', {
+      configurable: true,
+      enumerable: true,
+      get: () => {
+        nativeIdReads += 1;
+        if (nativeIdReads === 2) {
+          competitor = secondStore.registerConversation(racedInput);
+        }
+        return racedInput.nativeConversationId;
+      },
+    });
+
+    const fork = firstStore.forkConversation(forkRequest);
+    expect(nativeIdReads).toBeGreaterThanOrEqual(2);
+    expect(competitor).toBeDefined();
+    expect(competitor?.isOk()).toBe(true);
+    const resolvedAlias = firstStore.resolveConversation({
+      provider: 'codex',
+      reference: 'raced-alias',
+      stationId: station.id,
+    });
+
+    expect(fork.isErr()).toBe(true);
+    if (fork.isErr()) {
+      expect(fork.error).toBeInstanceOf(ConflictError);
+    }
+    expect(resolvedAlias.isErr()).toBe(true);
+    secondStore.close();
+    firstStore.close();
+  });
 });

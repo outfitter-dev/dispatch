@@ -95,26 +95,55 @@ export class ConversationRepository {
   forkConversation(
     input: RegisterConversationInput & { parentId: string }
   ): Trails.Result<Conversation, IdentityStoreError> {
+    const nativeKeyValidation = validateNativeKey(input);
+    if (nativeKeyValidation.isErr()) {
+      return nativeKeyValidation;
+    }
+    const alias = prepareAlias(input.alias);
+    if (alias.isErr()) {
+      return alias;
+    }
+    const preparedInput = {
+      ...input,
+      nativeConversationId: input.nativeConversationId.trim(),
+      profileKey: input.profileKey.trim(),
+    };
     try {
-      if (this.findByNativeKey(input) !== null) {
+      return transactionResult(this.database, () => {
+        if (this.findByNativeKey(preparedInput) !== null) {
+          return Trails.Result.err(
+            new Trails.ConflictError('Fork requires a new native conversation')
+          );
+        }
+        const registered = this.registerInTransaction(
+          preparedInput,
+          alias.value
+        );
+        if (registered.isErr()) {
+          return registered;
+        }
+        return registered.value.created
+          ? Trails.Result.ok(registered.value.conversation)
+          : Trails.Result.err(
+              new Trails.ConflictError(
+                'Fork requires a new native conversation'
+              )
+            );
+      });
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
         return Trails.Result.err(
-          new Trails.ConflictError('Fork requires a new native conversation')
+          this.findByNativeKey(preparedInput) === null
+            ? new Trails.AlreadyExistsError('Identity already exists')
+            : new Trails.ConflictError(
+                'Fork requires a new native conversation'
+              )
         );
       }
-    } catch (error) {
       return Trails.Result.err(
-        internalError('Could not inspect native conversation', error)
+        internalError('Could not fork conversation', error)
       );
     }
-    const result = this.registerConversation(input);
-    if (result.isErr()) {
-      return result;
-    }
-    return result.value.created
-      ? Trails.Result.ok(result.value.conversation)
-      : Trails.Result.err(
-          new Trails.ConflictError('Fork requires a new native conversation')
-        );
   }
 
   assignAlias(input: {
