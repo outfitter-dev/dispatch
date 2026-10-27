@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { NotFoundError, PermissionError } from '@ontrails/core';
 
@@ -77,6 +78,87 @@ const rowCount = (
     .get()?.count ?? 0;
 
 describe('hook file ingress recovery and file safety', () => {
+  test('rejects a private FIFO without waiting for a writer or creating observation state', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dispatch-hook-fifo-'));
+    directories.push(directory);
+    const path = join(directory, 'capture.pipe');
+    const created = Bun.spawnSync(['mkfifo', path], {
+      stderr: 'pipe',
+      stdout: 'pipe',
+    });
+    expect(created.exitCode).toBe(0);
+    chmodSync(path, 0o600);
+
+    const probe = Bun.spawnSync(
+      [
+        process.execPath,
+        '-e',
+        `
+            import { ValidationError } from '@ontrails/core';
+            import { importHookFile } from './src/ingress/hook-file.ts';
+            import { openIdentityStore } from './src/store/identity/store.ts';
+            import { ObservationStore } from './src/store/observations/store.ts';
+
+            const fifoPath = process.env.DISPATCH_FIFO_PATH;
+            const databasePath = process.env.DISPATCH_FIFO_DATABASE;
+            if (fifoPath === undefined || databasePath === undefined) {
+              throw new Error('missing FIFO probe path');
+            }
+            const identity = openIdentityStore(databasePath).unwrap();
+            const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+            const observations = new ObservationStore(identity);
+            const result = importHookFile(observations, {
+              key: 'fifo-probe',
+              path: fifoPath,
+              profileKey: 'default',
+              provider: 'codex',
+              stationId: station.id,
+            });
+            const database = identity.databaseConnection();
+            const count = (table) =>
+              database.query('SELECT count(*) AS count FROM ' + table).get().count;
+            console.log(JSON.stringify({
+              message: result.isErr() ? result.error.message : null,
+              rows: {
+                conversations: count('conversations'),
+                events: count('observation_events'),
+                projections: count('observation_projections'),
+                sources: count('observation_sources'),
+              },
+              validationError:
+                result.isErr() && result.error instanceof ValidationError,
+            }));
+            identity.close();
+          `,
+      ],
+      {
+        cwd: fileURLToPath(new URL('..', import.meta.url)),
+        env: {
+          ...process.env,
+          DISPATCH_FIFO_DATABASE: join(directory, 'dispatch.sqlite'),
+          DISPATCH_FIFO_PATH: path,
+        },
+        killSignal: 'SIGKILL',
+        stderr: 'pipe',
+        stdout: 'pipe',
+        timeout: 1500,
+      }
+    );
+
+    expect(probe.exitCode).toBe(0);
+    expect(probe.stderr.toString()).toBe('');
+    expect(JSON.parse(probe.stdout.toString())).toEqual({
+      message: 'Hook capture path must be a regular file',
+      rows: {
+        conversations: 0,
+        events: 0,
+        projections: 0,
+        sources: 0,
+      },
+      validationError: true,
+    });
+  }, 5000);
+
   test('holds an unterminated fragment until its newline arrives', () => {
     const state = setup();
     const complete = record('partial');

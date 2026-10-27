@@ -68,7 +68,7 @@ export const openPrivateHookFile = (
     descriptor = openSync(
       path,
       // oxlint-disable-next-line no-bitwise -- Node combines open flags this way.
-      constants.O_RDONLY | constants.O_NOFOLLOW
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
     );
     const file = fstatSync(descriptor, { bigint: true });
     if (!file.isFile()) {
