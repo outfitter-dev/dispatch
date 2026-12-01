@@ -114,7 +114,12 @@ class ClaudeOwner:
                         self._controls.get(request_id) if isinstance(request_id, str) else None
                     )
                     if waiting and not waiting.done():
-                        waiting.set_result(ClaudeControlResponse.model_validate(value))
+                        try:
+                            response = ClaudeControlResponse.model_validate(value)
+                        except ValueError:
+                            waiting.set_result(None)
+                        else:
+                            waiting.set_result(response)
         except Exception:
             # Reader failures signal an unknown provider outcome through the queue.
             # They must not escape shutdown and mask the original submission error.

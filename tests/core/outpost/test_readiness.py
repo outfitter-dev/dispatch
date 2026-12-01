@@ -343,3 +343,39 @@ async def test_pause_during_preclaim_checks_never_reserves_and_preserves_old_att
     assert claims == 0
     assert owner.messages == []
     assert ledger.state(WAKE.id) == ("prepared" if existing else None)
+
+
+@pytest.mark.asyncio
+async def test_malformed_correlated_control_preserves_reader_and_later_turn_results() -> None:
+    script = """
+import json,sys
+first=True
+for line in sys.stdin:
+ value=json.loads(line)
+ if value['type']=='user':
+  result={'type':'result','session_id':'fixture','is_error':False}
+ else:
+  request=value['request']; reply={'request_id':value['request_id'],'subtype':'success'}
+  if first:
+   first=False; reply['subtype']='malformed'
+  elif request['subtype']=='mcp_status':
+   reply['response']={'mcpServers':[{'name':'Outpost','status':'connected',
+                                   'tools':[{'name':'outpost_thread_get'}]}]}
+  else:
+   reply['response']={'content':[{'type':'text','text':json.dumps({'message':{'id':'ask-1'}})}]}
+  result={'type':'control_response','response':reply}
+ print(json.dumps(result),flush=True)
+"""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", script, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE
+    )
+    owner = ClaudeOwner("fixture", process)
+    try:
+        assert await asyncio.wait_for(owner.outpost_readiness(WAKE), 3) is not None
+        assert owner.running
+        assert not owner.stream_failed
+        await asyncio.wait_for(owner.submit("synthetic turn"), 3)
+        assert not owner.pending
+        assert await asyncio.wait_for(owner.outpost_readiness(WAKE), 3) is None
+    finally:
+        await owner.stop()
