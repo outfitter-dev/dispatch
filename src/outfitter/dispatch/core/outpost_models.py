@@ -92,3 +92,11 @@ class ClaudeMcpServer(BaseModel):
 
 class ClaudeMcpStatus(BaseModel):
     mcpServers: list[ClaudeMcpServer]
+
+
+class ReadableThreadMessage(BaseModel):
+    id: Identifier
+
+
+class ReadableThread(BaseModel):
+    message: ReadableThreadMessage

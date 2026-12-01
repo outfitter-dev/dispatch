@@ -9,6 +9,7 @@ import pytest
 from tests.core.outpost.test_delivery import BINDING, WAKE, Owner
 
 from outfitter.dispatch.core.outpost_feed import OutpostFeed
+from outfitter.dispatch.core.outpost_models import Wake
 from outfitter.dispatch.core.outpost_owner import ClaudeOwner
 from outfitter.dispatch.core.outpost_runner import RunLedger, deliver_wakes
 
@@ -21,7 +22,7 @@ async def test_failed_provider_keeps_wake_unclaimed_until_same_owner_recovers(
         ready = False
         checks = 0
 
-        async def outpost_readiness(self) -> str | None:
+        async def outpost_readiness(self, wake: Wake) -> str | None:
             self.checks += 1
             return None if self.ready else "Outpost MCP connection failed"
 
@@ -92,7 +93,7 @@ for line in sys.stdin:
     )
     owner = ClaudeOwner("fixture", process)
     try:
-        assert await asyncio.wait_for(owner.outpost_readiness(), 3) is not None
+        assert await asyncio.wait_for(owner.outpost_readiness(WAKE), 3) is not None
         assert not owner.pending
     finally:
         await owner.stop()
@@ -106,10 +107,13 @@ checks=0
 for line in sys.stdin:
  value=json.loads(line)
  if value['type']!='control_request': continue
- checks+=1
- server={'name':'Outpost','status':'connected' if checks==1 else 'pending',
-         'tools':[{'name':'outpost_thread_get'}]}
- result={'mcpServers':[server]}
+ if value['request']['subtype']=='mcp_status':
+  checks+=1
+  server={'name':'Outpost','status':'connected' if checks==1 else 'pending',
+          'tools':[{'name':'outpost_thread_get'}]}
+  result={'mcpServers':[server]}
+ else:
+  result={'content':[{'type':'text','text':json.dumps({'message':{'id':'ask-1'}})}]}
  print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':'unrelated','response':{},'subtype':'invalid'}}),flush=True)
  print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':value['request_id'],'response':result}}),flush=True)
 """
@@ -118,20 +122,22 @@ for line in sys.stdin:
     )
     owner = ClaudeOwner("fixture", process)
     try:
-        assert await asyncio.wait_for(owner.outpost_readiness(), 3) is None
-        assert await asyncio.wait_for(owner.outpost_readiness(), 3) is not None
+        assert await asyncio.wait_for(owner.outpost_readiness(WAKE), 3) is None
+        assert await asyncio.wait_for(owner.outpost_readiness(WAKE), 3) is not None
     finally:
         await owner.stop()
 
 
 @pytest.mark.asyncio
-async def test_connection_lost_during_prepared_wait_does_not_claim(tmp_path: Path) -> None:
+async def test_failed_readiness_after_revalidation_creates_no_receipt_or_claim(
+    tmp_path: Path,
+) -> None:
     class DisconnectingOwner(Owner):
         checks = 0
 
-        async def outpost_readiness(self) -> str | None:
+        async def outpost_readiness(self, wake: Wake) -> str | None:
             self.checks += 1
-            return None if self.checks == 1 else "Outpost MCP connection failed"
+            return "Outpost MCP connection failed"
 
     owner = DisconnectingOwner()
     ledger = RunLedger(tmp_path)
@@ -157,10 +163,10 @@ async def test_connection_lost_during_prepared_wait_does_not_claim(tmp_path: Pat
             tmp_path,
             report,
         )
-    assert owner.checks == 2
+    assert owner.checks == 1
     assert claims == 0
     assert owner.messages == []
-    assert ledger.state(WAKE.id) == "prepared"
+    assert ledger.state(WAKE.id) is None
 
 
 @pytest.mark.asyncio
@@ -179,7 +185,7 @@ async def test_control_timeout_holds_readiness_without_marking_provider_input(
     )
     owner = ClaudeOwner("fixture", process)
     try:
-        assert await owner.outpost_readiness() is not None
+        assert await owner.outpost_readiness(WAKE) is not None
         assert not owner.pending
         assert owner.running
     finally:
@@ -191,7 +197,7 @@ async def test_completed_delivery_reports_even_when_current_mcp_is_unavailable(
     tmp_path: Path,
 ) -> None:
     class DisconnectedOwner(Owner):
-        async def outpost_readiness(self) -> str | None:
+        async def outpost_readiness(self, wake: Wake) -> str | None:
             raise AssertionError("completed provider input must not wait for MCP readiness")
 
     owner = DisconnectedOwner()
@@ -221,3 +227,119 @@ async def test_completed_delivery_reports_even_when_current_mcp_is_unavailable(
     assert reports == 1
     assert owner.messages == []
     assert ledger.receipt(WAKE.id).reported
+
+
+@pytest.mark.asyncio
+async def test_reconnect_requests_exact_server_and_reads_through_same_process() -> None:
+    script = """
+import json,sys
+connected=False
+for line in sys.stdin:
+ value=json.loads(line); request=value['request']
+ if request['subtype']=='mcp_status':
+  result={'mcpServers':[{'name':'Outpost','status':'connected' if connected else 'failed',
+                        'tools':[{'name':'outpost_thread_get'}]}]}
+ elif request['subtype']=='mcp_reconnect':
+  assert request=={'subtype':'mcp_reconnect','serverName':'Outpost'}
+  connected=True; result={}
+ else:
+  assert connected
+  assert request=={'subtype':'mcp_call','tool':'mcp__Outpost__outpost_thread_get',
+                   'arguments':{'id':'ask-1'},'check_permissions':True,
+                   'result_not_for_model':True}
+  result={'content':[{'type':'text','text':json.dumps({'message':{'id':'ask-1'}})}]}
+ print(json.dumps({'type':'control_response','response':{'subtype':'success',
+        'request_id':value['request_id'],'response':result}}),flush=True)
+"""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", script, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE
+    )
+    owner = ClaudeOwner("fixture", process)
+    try:
+        assert await asyncio.wait_for(owner.outpost_readiness(WAKE), 3) is None
+        assert not owner.pending
+    finally:
+        await owner.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["expired-session", "tool-error", "wrong-thread"])
+async def test_connected_catalog_does_not_allow_an_unreadable_wake(failure: str) -> None:
+    script = """
+import json,sys
+for line in sys.stdin:
+ value=json.loads(line); request=value['request']
+ reply={'subtype':'success','request_id':value['request_id']}
+ if request['subtype']=='mcp_status':
+  reply['response']={'mcpServers':[{'name':'Outpost','status':'connected',
+                                  'tools':[{'name':'outpost_thread_get'}]}]}
+ elif FAILURE=='expired-session':
+  reply.update(subtype='error',error='HTTP404 session expired')
+ elif FAILURE=='tool-error':
+  reply['response']={'isError':True,'content':[{'type':'text','text':'Access denied'}]}
+ else:
+  reply['response']={'content':[{'type':'text','text':json.dumps({'message':{'id':'other'}})}]}
+ print(json.dumps({'type':'control_response','response':reply}),flush=True)
+""".replace("FAILURE", repr(failure))
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", script, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE
+    )
+    owner = ClaudeOwner("fixture", process)
+    try:
+        assert await asyncio.wait_for(owner.outpost_readiness(WAKE), 3) is not None
+        assert not owner.pending
+        assert owner.running
+    finally:
+        await owner.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("existing,stage", [(False, "read"), (True, "read"), (False, "prepare")])
+async def test_pause_during_preclaim_checks_never_reserves_and_preserves_old_attempts(
+    tmp_path: Path,
+    existing: bool,
+    stage: str,
+) -> None:
+    paused = tmp_path / "paused"
+    owner = Owner()
+
+    class PausingLedger(RunLedger):
+        def reserve(self, wake: Wake) -> None:
+            super().reserve(wake)
+            if stage == "prepare":
+                paused.touch()
+                owner.running = False
+
+    class PausingOwner(Owner):
+        async def outpost_readiness(self, wake: Wake) -> str | None:
+            if stage == "read":
+                paused.touch()
+                self.running = False
+            return None
+
+    owner = PausingOwner()
+    ledger = PausingLedger(tmp_path)
+    if existing:
+        ledger.reserve(WAKE)
+    claims = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal claims
+        if request.method == "POST":
+            claims += 1
+        return httpx.Response(
+            200, json={"status": "active", "wakes": [WAKE.model_dump(by_alias=True)]}
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await deliver_wakes(
+            OutpostFeed(client, "https://test", "https://test/mcp", "token"),
+            BINDING,
+            owner,
+            ledger,
+            tmp_path,
+            lambda message: None,
+        )
+    assert claims == 0
+    assert owner.messages == []
+    assert ledger.state(WAKE.id) == ("prepared" if existing else None)

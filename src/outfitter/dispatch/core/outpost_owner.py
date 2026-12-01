@@ -14,6 +14,9 @@ from outfitter.dispatch.core.outpost_models import (
     ClaudeMcpStatus,
     ClaudeResult,
     OutpostRunnerError,
+    ReadableThread,
+    ToolResult,
+    Wake,
 )
 
 STOP_TIMEOUT_SECONDS = 5.0
@@ -122,7 +125,7 @@ class ClaudeOwner:
                 if not waiting.done():
                     waiting.set_result(None)
 
-    async def _control(self, request: dict[str, str]) -> dict[str, object]:
+    async def _control(self, request: dict[str, object]) -> dict[str, object]:
         if not self.running:
             raise OutpostRunnerError("Claude owner has ended")
         request_id = str(uuid4())
@@ -154,7 +157,7 @@ class ClaudeOwner:
         finally:
             self._controls.pop(request_id, None)
 
-    async def outpost_readiness(self) -> str | None:
+    async def outpost_readiness(self, wake: Wake) -> str | None:
         """Check the owned process's current MCP capability before claiming a wake."""
         try:
             status = ClaudeMcpStatus.model_validate(await self._control({"subtype": "mcp_status"}))
@@ -178,6 +181,23 @@ class ClaudeOwner:
                     "Claude's Outpost MCP connection lacks outpost_thread_get; "
                     "check its tool permissions"
                 )
+            result = ToolResult.model_validate(
+                await self._control(
+                    {
+                        "subtype": "mcp_call",
+                        "tool": "mcp__Outpost__outpost_thread_get",
+                        "arguments": {"id": wake.thread},
+                        "check_permissions": True,
+                        "result_not_for_model": True,
+                    }
+                )
+            )
+            if (
+                result.isError
+                or ReadableThread.model_validate_json(result.content[0].text).message.id
+                != wake.thread
+            ):
+                return "Claude could not read the wake's Outpost thread; check its MCP access"
             return None
         except (OutpostRunnerError, ValueError):
             return (
