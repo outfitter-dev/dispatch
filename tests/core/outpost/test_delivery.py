@@ -28,6 +28,9 @@ class Owner:
         self.messages: list[str] = []
         self.fail = fail
 
+    async def outpost_readiness(self) -> str | None:
+        return None
+
     async def submit(self, text: str) -> None:
         self.messages.append(text)
         if self.fail:

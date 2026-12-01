@@ -30,6 +30,8 @@ class StreamOwner(Protocol):
 
     async def submit(self, text: str) -> None: ...
 
+    async def outpost_readiness(self) -> str | None: ...
+
 
 def wake_prompt(wake: Wake) -> str:
     return (
@@ -180,6 +182,7 @@ async def deliver_wakes(
     reported: set[str] = {
         receipt.id for receipt in await asyncio.to_thread(ledger.receipts) if receipt.reported
     }
+    readiness_error: str | None = None
     while owner.running:
         try:
             for receipt in await asyncio.to_thread(ledger.receipts):
@@ -199,6 +202,13 @@ async def deliver_wakes(
                         "prior wake delivery is indeterminate; automatic replay held"
                     )
                 if state in {None, "prepared"}:
+                    error = await owner.outpost_readiness()
+                    if error:
+                        if error != readiness_error:
+                            report(f"Wake held: {error}")
+                        readiness_error = error
+                        break
+                    readiness_error = None
                     if state is None:
                         await durable_io(ledger.reserve, wake)
                     # Authority can change during reservation or a held pause. Safe
@@ -227,6 +237,13 @@ async def deliver_wakes(
                         await asyncio.sleep(1)
                     else:
                         raise OutpostRunnerError("Claude owner ended while wake delivery was held")
+                    error = await owner.outpost_readiness()
+                    if error:
+                        if error != readiness_error:
+                            report(f"Wake held: {error}")
+                        readiness_error = error
+                        break
+                    readiness_error = None
                     receipt = await asyncio.to_thread(ledger.receipt, wake.id)
                     await feed.reserve(binding, wake, receipt.attempt)
                     if await asyncio.to_thread((run_dir / "paused").exists):

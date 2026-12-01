@@ -66,3 +66,29 @@ class ClaudeResult(BaseModel):
     type: Literal["result"]
     session_id: str
     is_error: bool
+
+
+class ClaudeControlReply(BaseModel):
+    subtype: Literal["success", "error"]
+    request_id: str
+    response: dict[str, object] = Field(default_factory=dict)
+    error: str | None = None
+
+
+class ClaudeControlResponse(BaseModel):
+    type: Literal["control_response"]
+    response: ClaudeControlReply
+
+
+class ClaudeMcpTool(BaseModel):
+    name: str
+
+
+class ClaudeMcpServer(BaseModel):
+    name: str
+    status: Literal["connected", "failed", "needs-auth", "pending", "disabled"]
+    tools: list[ClaudeMcpTool] = Field(default_factory=list)
+
+
+class ClaudeMcpStatus(BaseModel):
+    mcpServers: list[ClaudeMcpServer]
