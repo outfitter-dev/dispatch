@@ -7,10 +7,20 @@ import json
 import os
 from collections.abc import Sequence
 from pathlib import Path
+from uuid import uuid4
 
-from outfitter.dispatch.core.outpost_models import ClaudeResult, OutpostRunnerError
+from outfitter.dispatch.core.outpost_models import (
+    ClaudeControlResponse,
+    ClaudeMcpStatus,
+    ClaudeResult,
+    OutpostRunnerError,
+    ReadableThread,
+    ToolResult,
+    Wake,
+)
 
 STOP_TIMEOUT_SECONDS = 5.0
+CONTROL_TIMEOUT_SECONDS = 30.0
 
 
 class ClaudeOwner:
@@ -20,6 +30,7 @@ class ClaudeOwner:
         self.pending = False
         self.stream_failed = False
         self._results: asyncio.Queue[ClaudeResult | None] = asyncio.Queue()
+        self._controls: dict[str, asyncio.Future[ClaudeControlResponse | None]] = {}
         self._reader = asyncio.create_task(self._read())
 
     @classmethod
@@ -94,12 +105,110 @@ class ClaudeOwner:
                     continue
                 if isinstance(value, dict) and value.get("type") == "result":
                     await self._results.put(ClaudeResult.model_validate(value))
+                elif isinstance(value, dict) and value.get("type") == "control_response":
+                    envelope = value.get("response")
+                    if not isinstance(envelope, dict):
+                        continue
+                    request_id = envelope.get("request_id")
+                    waiting = (
+                        self._controls.get(request_id) if isinstance(request_id, str) else None
+                    )
+                    if waiting and not waiting.done():
+                        try:
+                            response = ClaudeControlResponse.model_validate(value)
+                        except ValueError:
+                            waiting.set_result(None)
+                        else:
+                            waiting.set_result(response)
         except Exception:
             # Reader failures signal an unknown provider outcome through the queue.
             # They must not escape shutdown and mask the original submission error.
             self.stream_failed = True
         finally:
             await self._results.put(None)
+            for waiting in self._controls.values():
+                if not waiting.done():
+                    waiting.set_result(None)
+
+    async def _control(self, request: dict[str, object]) -> dict[str, object]:
+        if not self.running:
+            raise OutpostRunnerError("Claude owner has ended")
+        request_id = str(uuid4())
+        waiting: asyncio.Future[ClaudeControlResponse | None] = (
+            asyncio.get_running_loop().create_future()
+        )
+        self._controls[request_id] = waiting
+        assert self.process.stdin
+        try:
+            self.process.stdin.write(
+                (
+                    json.dumps(
+                        {
+                            "type": "control_request",
+                            "request_id": request_id,
+                            "request": request,
+                        }
+                    )
+                    + "\n"
+                ).encode()
+            )
+            await self.process.stdin.drain()
+            reply = await asyncio.wait_for(waiting, CONTROL_TIMEOUT_SECONDS)
+            if reply is None or reply.response.subtype != "success":
+                raise OutpostRunnerError("Claude MCP control request failed")
+            return reply.response.response
+        except (TimeoutError, BrokenPipeError, ConnectionResetError) as exc:
+            raise OutpostRunnerError("Claude MCP control request did not answer") from exc
+        finally:
+            self._controls.pop(request_id, None)
+
+    async def outpost_readiness(self, wake: Wake) -> str | None:
+        """Check the owned process's current MCP capability before claiming a wake."""
+        try:
+            status = ClaudeMcpStatus.model_validate(await self._control({"subtype": "mcp_status"}))
+            server = next((item for item in status.mcpServers if item.name == "Outpost"), None)
+            if server and server.status == "failed":
+                await self._control({"subtype": "mcp_reconnect", "serverName": "Outpost"})
+                status = ClaudeMcpStatus.model_validate(
+                    await self._control({"subtype": "mcp_status"})
+                )
+                server = next((item for item in status.mcpServers if item.name == "Outpost"), None)
+            if not server or server.status != "connected":
+                return (
+                    "Claude's Outpost MCP connection is unavailable; "
+                    "check its endpoint and credentials"
+                )
+            if not any(
+                tool.name in {"outpost_thread_get", "mcp__Outpost__outpost_thread_get"}
+                for tool in server.tools
+            ):
+                return (
+                    "Claude's Outpost MCP connection lacks outpost_thread_get; "
+                    "check its tool permissions"
+                )
+            result = ToolResult.model_validate(
+                await self._control(
+                    {
+                        "subtype": "mcp_call",
+                        "tool": "mcp__Outpost__outpost_thread_get",
+                        "arguments": {"id": wake.thread},
+                        "check_permissions": True,
+                        "result_not_for_model": True,
+                    }
+                )
+            )
+            if (
+                result.isError
+                or ReadableThread.model_validate_json(result.content[0].text).message.id
+                != wake.thread
+            ):
+                return "Claude could not read the wake's Outpost thread; check its MCP access"
+            return None
+        except (OutpostRunnerError, ValueError):
+            return (
+                "Claude's Outpost MCP readiness could not be verified; "
+                "check its connection and CLI version"
+            )
 
     async def submit(self, text: str) -> None:
         if self.process.returncode is not None:

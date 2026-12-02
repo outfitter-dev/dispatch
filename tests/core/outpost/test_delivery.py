@@ -28,6 +28,9 @@ class Owner:
         self.messages: list[str] = []
         self.fail = fail
 
+    async def outpost_readiness(self, wake: Wake) -> str | None:
+        return None
+
     async def submit(self, text: str) -> None:
         self.messages.append(text)
         if self.fail:
@@ -159,9 +162,13 @@ async def test_pause_during_reservation_waits_for_resume_without_ending_owner(
     paused = tmp_path / "paused"
 
     class PausingLedger(RunLedger):
+        paused_once = False
+
         def reserve(self, wake: Wake) -> None:
             super().reserve(wake)
-            paused.touch()
+            if not self.paused_once:
+                self.paused_once = True
+                paused.touch()
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/reserve"):
@@ -209,9 +216,13 @@ async def test_ended_binding_after_held_pause_never_submits_cached_wake(tmp_path
     ended = False
 
     class PausingLedger(RunLedger):
+        paused_once = False
+
         def reserve(self, wake: Wake) -> None:
             super().reserve(wake)
-            paused.touch()
+            if not self.paused_once:
+                self.paused_once = True
+                paused.touch()
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/reserve"):

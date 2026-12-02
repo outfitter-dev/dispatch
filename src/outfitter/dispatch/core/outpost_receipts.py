@@ -145,6 +145,13 @@ class RunLedger:
         finally:
             temporary.unlink(missing_ok=True)
 
+    def discard_unclaimed(self, receipt: DeliveryReceipt) -> None:
+        current = self.receipt(receipt.id)
+        if current.attempt != receipt.attempt or current.state != "prepared":
+            raise OutpostRunnerError("cannot discard a changed Outpost wake attempt")
+        self._path(receipt.id).unlink()
+        sync_directory(self.directory)
+
     def submitted(self, identifier: str) -> None:
         self._transition(identifier, "prepared", "indeterminate")
 

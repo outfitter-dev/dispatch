@@ -30,6 +30,8 @@ class StreamOwner(Protocol):
 
     async def submit(self, text: str) -> None: ...
 
+    async def outpost_readiness(self, wake: Wake) -> str | None: ...
+
 
 def wake_prompt(wake: Wake) -> str:
     return (
@@ -180,6 +182,7 @@ async def deliver_wakes(
     reported: set[str] = {
         receipt.id for receipt in await asyncio.to_thread(ledger.receipts) if receipt.reported
     }
+    readiness_error: str | None = None
     while owner.running:
         try:
             for receipt in await asyncio.to_thread(ledger.receipts):
@@ -199,10 +202,8 @@ async def deliver_wakes(
                         "prior wake delivery is indeterminate; automatic replay held"
                     )
                 if state in {None, "prepared"}:
-                    if state is None:
-                        await durable_io(ledger.reserve, wake)
-                    # Authority can change during reservation or a held pause. Safe
-                    # refresh failures retain this reserved, still-unsubmitted input.
+                    # Revalidate authority after held pauses and network failures before
+                    # preparing new evidence or checking the provider's live thread read.
                     while owner.running:
                         if await asyncio.to_thread((run_dir / "paused").exists):
                             await asyncio.sleep(0.1)
@@ -227,7 +228,23 @@ async def deliver_wakes(
                         await asyncio.sleep(1)
                     else:
                         raise OutpostRunnerError("Claude owner ended while wake delivery was held")
+                    error = await owner.outpost_readiness(wake)
+                    if error:
+                        if error != readiness_error:
+                            report(f"Wake held: {error}")
+                        readiness_error = error
+                        break
+                    readiness_error = None
+                    if await asyncio.to_thread((run_dir / "paused").exists):
+                        break
+                    if state is None:
+                        await durable_io(ledger.reserve, wake)
                     receipt = await asyncio.to_thread(ledger.receipt, wake.id)
+                    if await asyncio.to_thread((run_dir / "paused").exists):
+                        if state is None:
+                            # This attempt has never crossed the remote reservation boundary.
+                            await durable_io(ledger.discard_unclaimed, receipt)
+                        break
                     await feed.reserve(binding, wake, receipt.attempt)
                     if await asyncio.to_thread((run_dir / "paused").exists):
                         continue
