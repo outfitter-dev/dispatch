@@ -92,6 +92,25 @@ const sessionIsExact = (
 
 const hold = (message: string) => Result.err(new ConflictError(message));
 
+export const getOwnedRexWorkspace = (
+  store: IdentityStore,
+  stationId: string
+): Result<OwnedWorkspace, TrailsError> => {
+  try {
+    const database = store.databaseConnection();
+    database.run(migration);
+    const workspace = readWorkspace(database, stationId);
+    if (workspace === null || workspace.sessionId === null) {
+      return hold('The station has no verified Rex workspace');
+    }
+    return Result.ok({ ...workspace, created: false });
+  } catch (error) {
+    return Result.err(
+      internalError('Could not read the owned Rex workspace', error)
+    );
+  }
+};
+
 export const ensureRexWorkspace = (
   store: IdentityStore,
   request: WorkspaceRequest,

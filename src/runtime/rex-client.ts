@@ -41,14 +41,12 @@ const createWorkspaceScript = `
   })
 `;
 
-export const createRexWorkspaceClient = (
-  server: string
-): RexWorkspaceClient => {
+export const createRexInvoker = (server: string) => {
   const executable = Bun.which('rex');
   if (executable === null) {
     throw new Trails.NotFoundError('Rex executable is unavailable on PATH');
   }
-  const invoke = (args: string[]): unknown => {
+  return (args: string[]): unknown => {
     const process = Bun.spawnSync(
       [
         executable,
@@ -66,6 +64,12 @@ export const createRexWorkspaceClient = (
     }
     return JSON.parse(process.stdout.toString());
   };
+};
+
+export const createRexWorkspaceClient = (
+  server: string
+): RexWorkspaceClient => {
+  const invoke = createRexInvoker(server);
   return {
     create: (label, expectedInstance) => {
       const receipt = invoke([
