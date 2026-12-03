@@ -7,6 +7,7 @@ import {
   validateNativeSession,
 } from '../admin/validation.js';
 import { internalError } from '../store/identity/errors.js';
+import { managedLaunchReservation } from '../store/identity/launch-reservation.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import type { RuntimeBinding } from '../store/identity/types.js';
 import { transactionResult } from '../store/identity/transaction.js';
@@ -158,6 +159,38 @@ const replayLaunch = (
   return Trails.Result.ok({ ...target, created: false, runtime });
 };
 
+const reserveLaunch = (
+  identity: IdentityStore,
+  request: ManagedLaunchRequest,
+  target: ManagedLaunchTarget,
+  intent: string
+): Trails.Result<void, Trails.TrailsError> => {
+  const database = identity.databaseConnection();
+  return transactionResult(database, () => {
+    const binding = identity.currentBinding(request.canonicalConversationId);
+    if (binding.isErr()) {
+      return binding;
+    }
+    if ((binding.value?.generation ?? 0) !== request.expectedGeneration) {
+      return hold('Stale launch binding generation');
+    }
+    const claim = database.run(
+      `INSERT INTO managed_rex_launches (station_id, idempotency_key, conversation_id, generation, intent)
+       VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+      [
+        request.stationId,
+        request.idempotencyKey,
+        request.canonicalConversationId,
+        target.generation,
+        intent,
+      ]
+    );
+    return claim.changes === 1
+      ? Trails.Result.ok()
+      : hold('Another launch already reserved this conversation generation');
+  });
+};
+
 export const launchManagedAgent = (
   identity: IdentityStore,
   request: ManagedLaunchRequest,
@@ -220,24 +253,9 @@ export const launchManagedAgent = (
     if (existing !== null) {
       return replayLaunch(existing, intent, binding.value, target, client);
     }
-    if ((binding.value?.generation ?? 0) !== request.expectedGeneration) {
-      return hold('Stale launch binding generation');
-    }
-    const claim = database.run(
-      `INSERT INTO managed_rex_launches (station_id, idempotency_key, conversation_id, generation, intent)
-       VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-      [
-        request.stationId,
-        request.idempotencyKey,
-        request.canonicalConversationId,
-        target.generation,
-        intent,
-      ]
-    );
-    if (claim.changes !== 1) {
-      return hold(
-        'Another launch already reserved this conversation generation'
-      );
+    const claim = reserveLaunch(identity, request, target, intent);
+    if (claim.isErr()) {
+      return claim;
     }
     const saveReceipt = (receipt: RexLaunchWindow) => {
       database.run(
@@ -263,6 +281,11 @@ export const launchManagedAgent = (
     return transactionResult(database, () => {
       const authorization = authorizeAgent(identity, {
         ...request,
+        [managedLaunchReservation]: {
+          generation: target.generation,
+          idempotencyKey: request.idempotencyKey,
+          stationId: request.stationId,
+        },
         processPid: runtime.processPid,
         rexBlockId: runtime.blockId,
         rexInstanceId: target.workspace.instanceId,

@@ -1,4 +1,8 @@
 import type { RuntimeBinding } from '../store/identity/types.js';
+import type {
+  managedLaunchReservation,
+  ManagedLaunchReservation,
+} from '../store/identity/launch-reservation.js';
 
 export type AgentProvider = 'claude' | 'codex';
 
@@ -31,6 +35,7 @@ export type RexAssociationInput = Readonly<{
 export type AuthorizeAgentInput = RexAssociationInput &
   Readonly<{
     canonicalConversationId: string;
+    [managedLaunchReservation]?: ManagedLaunchReservation;
     confirm: boolean;
     expectedGeneration: number;
     nativeSessionId: string;

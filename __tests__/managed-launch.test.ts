@@ -3,7 +3,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { registerAgent } from '../src/admin/store.js';
+import { ConflictError } from '@ontrails/core';
+
+import {
+  authorizeAgent,
+  createAdminStore,
+  registerAgent,
+} from '../src/admin/store.js';
 import { launchManagedAgent } from '../src/runtime/managed-launch.js';
 import type { ManagedLaunchClient } from '../src/runtime/managed-launch.js';
 import { ensureRexWorkspace } from '../src/runtime/rex-workspace.js';
@@ -221,5 +227,72 @@ test('a new idempotency key or generation cannot duplicate an existing managed l
     expect(f.launches()).toBe(1);
   } finally {
     f.identity.close();
+  }
+});
+
+test('fences competing authorization and direct bindings until the launch is audited and ready', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dispatch-launch-fence-'));
+  const path = join(directory, 'identity.db');
+  const f = fixture(path);
+  const competing = openIdentityStore(path).unwrap();
+  try {
+    const client: ManagedLaunchClient = {
+      ...f.client,
+      launch: (target, recordWindow) => {
+        const authorization = authorizeAgent(competing, {
+          ...f.request,
+          operatorReference: 'test:competing-authorization',
+          processPid: 999,
+          rexBlockId: 'block:competing',
+        });
+        expect(authorization.isErr()).toBe(true);
+        if (authorization.isErr()) {
+          expect(authorization.error).toBeInstanceOf(ConflictError);
+        }
+        const binding = competing.bindRuntime({
+          authority: 'observe',
+          conversationId: f.request.canonicalConversationId,
+          expectedGeneration: 0,
+          nativeConversationId: f.request.nativeSessionId,
+          processPid: 999,
+          profileKey: f.request.profileKey,
+          provider: f.request.provider,
+          stationId: f.request.stationId,
+        });
+        expect(binding.isErr()).toBe(true);
+        if (binding.isErr()) {
+          expect(binding.error).toBeInstanceOf(ConflictError);
+        }
+        expect(
+          competing.currentBinding(f.request.canonicalConversationId).unwrap()
+        ).toBeNull();
+        return f.client.launch(target, recordWindow);
+      },
+    };
+    expect(
+      launchManagedAgent(f.identity, f.request, client).unwrap().generation
+    ).toBe(1);
+    const audits = createAdminStore(competing)
+      .unwrap()
+      .listAuthorizationEvidence(f.request.canonicalConversationId)
+      .unwrap();
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      binding: { generation: 1, rexBlockId: f.runtime.blockId },
+      operatorReference: f.request.operatorReference,
+    });
+    expect(
+      authorizeAgent(competing, {
+        ...f.request,
+        expectedGeneration: 1,
+        operatorReference: 'test:post-ready-authorization',
+        processPid: 456,
+        rexBlockId: 'block:renewed',
+      }).unwrap().binding.generation
+    ).toBe(2);
+  } finally {
+    competing.close();
+    f.identity.close();
+    rmSync(directory, { force: true, recursive: true });
   }
 });

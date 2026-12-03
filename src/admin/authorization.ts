@@ -6,6 +6,7 @@ import { internalError } from '../store/identity/errors.js';
 import type { IdentityStoreError } from '../store/identity/errors.js';
 import { validateIdentityId } from '../store/identity/ids.js';
 import type { IdentityStore } from '../store/identity/store.js';
+import { managedLaunchReservation } from '../store/identity/launch-reservation.js';
 import { transactionResult } from '../store/identity/transaction.js';
 import type {
   Provider,
@@ -84,6 +85,7 @@ const bindingInput = (
   current: RuntimeBinding | null,
   renewGeneration: boolean
 ): RuntimeBindingInput => ({
+  [managedLaunchReservation]: input[managedLaunchReservation],
   authority: 'manage',
   conversationId: input.canonicalConversationId,
   expectedGeneration: input.expectedGeneration,

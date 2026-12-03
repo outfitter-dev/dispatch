@@ -5,6 +5,10 @@ import * as Trails from '@ontrails/core';
 import { internalError } from './errors.js';
 import type { IdentityStoreError } from './errors.js';
 import {
+  managedLaunchReservation,
+  pendingLaunchAllowsBinding,
+} from './launch-reservation.js';
+import {
   bindingFromRow,
   bindingsEqual,
   desiredBinding,
@@ -127,6 +131,21 @@ export class RuntimeBindingRepository {
       return Trails.Result.err(
         new Trails.ConflictError(
           'Native conversation does not match logical identity'
+        )
+      );
+    }
+    if (
+      !pendingLaunchAllowsBinding(
+        this.database,
+        input.conversationId,
+        nativeKey.stationId,
+        input.expectedGeneration,
+        input[managedLaunchReservation]
+      )
+    ) {
+      return Trails.Result.err(
+        new Trails.ConflictError(
+          'A managed launch reserved this conversation generation'
         )
       );
     }
