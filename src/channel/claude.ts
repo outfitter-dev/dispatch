@@ -153,9 +153,32 @@ const surfaceResult = (
   const factory = (): ClaudeMcpServer => {
     const server = pendingServer ?? createInstance();
     pendingServer = undefined;
-    server.oninitialized = () => {
+    const markReady = () => {
+      if (stopping !== null) {
+        return;
+      }
       state.server = server;
       state.ready = true;
+    };
+    server.oninitialized = markReady;
+    const connectTransport = server.connect.bind(server);
+    server.connect = async (transport) => {
+      await connectTransport(transport);
+      const receive = transport.onmessage;
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener -- The SDK transport exposes a callback, not an EventTarget.
+      transport.onmessage = (message, extra) => {
+        // Modern stdio pins the discovery instance before dispatching
+        // tools/list. Discovery alone does not establish readiness.
+        if (
+          'id' in message &&
+          'method' in message &&
+          message.method === 'tools/list' &&
+          server.getNegotiatedProtocolVersion() === '2026-07-28'
+        ) {
+          markReady();
+        }
+        receive?.(message, extra);
+      };
     };
     // oxlint-disable-next-line unicorn/prefer-add-event-listener -- MCP SDK lifecycle callback property.
     server.onclose = () => {
