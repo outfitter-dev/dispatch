@@ -1,0 +1,124 @@
+# Project status
+
+Updated: 2026-10-26.
+
+Dispatch Next has a private project repository and a curated design record. No
+application runtime, daemon, hook package, database, CLI, MCP surface, or UI has
+been implemented in this repository. Earlier SessionStart and Codex-fork probes
+are evidence for those narrow behaviors only.
+
+## Current decisions
+
+- Working project/repository name: **Dispatch Next** (`dispatch-next`), renamed
+  from Rex Radio on 2026-10-26. Final product and CLI names remain open; `rexr`
+  examples in earlier research are provisional, not an installed command.
+- Rex supplies terminal hosting, panes, remote terminal access, and navigation.
+  Dispatch Next supplies stable agent identity, native-event history, attention, durable
+  addressed messages, and later bounded task coordination.
+- Begin as one focused Bun/TypeScript application with SQLite as the local source
+  of truth and Trails/Zod contracts shared across intentional CLI and MCP
+  surfaces.
+- Use this as a Trails dogfood application, exercising shared authored contracts
+  and surfacing framework gaps upstream instead of building a parallel framework.
+- Keep logical agent identity, Radio conversation identity, native provider
+  session, station, Rex server/session/block, and process generation distinct.
+- Prefer native provider delivery; use hook context presentation where supported;
+  keep Rex terminal input as a guarded final fallback.
+- Keep message persistence, delivery attempt, provider acceptance, context
+  presentation, explicit acknowledgement, task acceptance, and completion as
+  separate facts.
+- Treat cross-server stations as a requirement in the architecture, after the
+  local identity, event, and messaging proof.
+- Use `radio-test` for every Rex-driven experiment. Explicitly target and verify
+  it; do not act in active/default user sessions.
+
+## Linear organization
+
+Created and verified on 2026-10-26, all initially Planned:
+
+- [Dispatch Next initiative (I-4)](https://linear.app/outfitter/initiative/dispatch-next-548a16aa0267), led by **DIS**.
+- [Dispatch Next: local agent coordination (P-DIS-192)](https://linear.app/outfitter/project/dispatch-next-local-agent-coordination-f6d7144f4c67), owned by **DIS**.
+- [Trails: Dispatch Next dogfood (P-TRL-193)](https://linear.app/outfitter/project/trails-dispatch-next-dogfood-b844c316c613), owned by **TRL**.
+
+The initiative groups both projects. Dispatch behavior stays in DIS; framework
+fixes, capability gaps, docs, and developer-experience findings stay in TRL.
+Cross-link the affected issues and express genuine blockers as dependencies.
+Reuse existing canonical issues rather than duplicating them or moving unrelated
+roadmap work. Create focused implementation issues as scope is established and
+framework findings as they are observed. Original Dispatch projects remain
+unchanged pending individual reconciliation. Live statuses are owned by Linear.
+
+## Execution plan
+
+On 2026-10-26, Matt authorized setting up issues and launching work. The first
+local proof is decomposed into **DIS-97 through DIS-105**, under three milestones:
+runnable Trails foundation, trustworthy local observation, and acknowledged local
+messaging. See the [execution plan](execution-plan.md) for issue links and
+dependencies. DIS-97 is the first implementation slice; DIS-98 qualifies the
+native integration assumptions alongside it. Linear owns live execution status.
+
+## Next proof
+
+Use disposable Claude and Codex agents inside the explicitly targeted
+`radio-test` Rex session:
+
+1. Bind exact native identities to exact Rex blocks and show a queryable event
+   timeline with source evidence.
+2. Persist and direct one message through a supported native route.
+3. Record delivery evidence without prematurely acknowledging it; require an
+   explicit recipient acknowledgement or reply.
+4. Repeat the admission key and prove one durable message; exercise one unknown
+   delivery outcome without automatically resending it.
+5. Restart the collector and confirm history, identity, and any observation gap
+   remain truthful.
+
+This proves the local slice. Human coexistence, resume/fork/import, automatic
+handoff, cross-station delivery, and broader policy remain later gates.
+
+## Direction under discussion: a Rex-backed Dispatch successor
+
+On 2026-10-26, Matt raised whether this project should supersede Dispatch
+entirely: preserve its product intent while rebuilding around Rex and
+Bun/TypeScript, rather than maintaining a separate Radio product alongside the
+Python implementation. He also expressed a preference against carrying forward
+the existing Python implementation. Matt subsequently approved renaming the
+working repository and local folder to `dispatch-next` and reaffirmed Trails
+dogfooding. Migration, final naming, and retirement of original Dispatch remain
+separate decisions.
+
+The proposed scope overlaps Dispatch's intended control plane: native-session
+identity, observation, attention, addressed messaging, receipts, work coordination,
+and eventual station networking. A successor could preserve those contracts while
+replacing the runtime and implementation. That would be a product continuation
+and architectural rewrite, not an incremental code refactor.
+
+Rex is the selected terminal anchor. The hypothesis is that a consistent host
+reduces the old terminal/cockpit integration burden; end-to-end reliability still
+requires native provider identity, delivery evidence, ownership, and restart
+proofs. Terminal access alone does not establish message processing or completion.
+
+Evaluate replacement by proving a complete local Claude/Codex workflow in
+`radio-test`, then mapping the remaining Dispatch capabilities and actual users
+to explicit carry-forward, defer, or retire decisions. Preserve the old system
+and its evidence until a replacement and migration decision is made. The current
+repository is the working location while product naming remains open.
+
+## Open questions
+
+- Should this become the next implementation of Dispatch, with Rex as its
+  runtime anchor, or remain a separate product? What existing workflows and
+  compatibility commitments must a replacement preserve?
+- Which provider-native Claude route can wake or address the existing owner with
+  evidence comparable to Codex's queue operation?
+- What exact Rex identity and input protections are available for a safe terminal
+  fallback, especially around human drafts, approvals, overlays, and stale
+  process generations?
+- Which hook events belong in the first observational collector, and which
+  context/control hooks should wait until the message model exists?
+- Should the first UI be a small browser console, Rex-native surface, or a thin
+  combination after the CLI and data model are proven?
+- Where should the durable boundary sit between future Radio correspondence and
+  separate work-tracking or Outpost-style shared communication?
+
+Record an answer here only when it becomes a decision. Put supporting detail in
+the relevant project document and link to a bounded proof when one exists.

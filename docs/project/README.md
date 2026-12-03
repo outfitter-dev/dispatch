@@ -1,0 +1,42 @@
+# Dispatch Next project notes
+
+Working repository: `outfitter-dev/dispatch-next`, renamed from `rex-radio` on
+2026-10-26. This is the Rex-backed Dispatch successor exploration and a Trails
+dogfood application. Historical notes retain Radio terminology where it records
+the earlier proposal; final product and CLI naming remain open.
+
+These documents hold the current product direction and the evidence behind it.
+Update them when a decision changes or a runtime proof narrows a claim. Keep
+proposals, source-derived capability evidence, and verified live behavior
+visibly distinct.
+
+Start with [Project status](status.md), then use:
+
+- [Execution plan](execution-plan.md) for the first nine issues, milestones, and
+  dependency sequence.
+- [Architecture](architecture.md) for the proposed product, identity, storage,
+  messaging, station, import, and delivery model.
+- [Hook capability map](hook-capability-map.md) for current Claude/Codex event
+  coverage, evidence limits, and the first verification packet.
+- [Community research](community-research.md) for reusable ideas and boundaries
+  from rexume, hcom, AEP, and adjacent systems.
+- [Dispatch inheritance](dispatch-inheritance.md) for implemented Dispatch
+  behavior, unfinished Linear work, and contracts worth carrying forward.
+
+## Evidence language
+
+- **Verified** means observed in a bounded live test whose target and versions
+  are recorded.
+- **Source-backed** means established by current documentation or inspected
+  source, without claiming local runtime behavior.
+- **Proposed** means a design choice or intended behavior that still needs an
+  implementation and acceptance proof.
+
+## Rex test isolation
+
+All work that invokes Rex, launches agents, sends input, or exercises runtime
+behavior must explicitly target the dedicated Rex session `radio-test`.
+Confirm the intended server, session, block, native conversation, and process
+generation before sending. Use disposable test resources inside that boundary.
+Never rely on the active/default session and never interrupt existing user
+sessions or work.
