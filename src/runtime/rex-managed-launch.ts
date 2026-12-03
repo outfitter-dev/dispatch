@@ -33,7 +33,7 @@ const launchScript = `${verifyWorkspace}
         cwd = expected.cwd,
         login = false,
         shell = "none",
-        exit = { on_completion = false },
+        exit = { on_completion = true, quick_exit_threshold_ms = 0 },
       },
     }},
   })
@@ -78,9 +78,9 @@ const isCanonicalDirectory = (cwd: string): boolean => {
 
 // Combine the host process start time with the exact Rex block tuple. A PID by
 // itself can point at a different process after the original child exits.
-const processGeneration = (
+export const readManagedProcessGeneration = (
   pid: number,
-  args: readonly string[]
+  target: ManagedLaunchTarget
 ): string | null => {
   const process = Bun.spawnSync(
     ['/bin/ps', '-ww', '-p', String(pid), '-o', 'lstart=', '-o', 'args='],
@@ -90,7 +90,7 @@ const processGeneration = (
     return null;
   }
   const line = process.stdout.toString().trim();
-  if (!line.endsWith(` ${args.join(' ')}`)) {
+  if (!line.endsWith(` ${resumeArguments(target).join(' ')}`)) {
     return null;
   }
   return line.slice(0, 24).trim() || null;
@@ -129,7 +129,7 @@ export const createRexManagedLaunchClient = (
       return null;
     }
     const { pid } = process.data.child;
-    const generation = processGeneration(pid, resumeArguments(target));
+    const generation = readManagedProcessGeneration(pid, target);
     return generation === null
       ? null
       : { processGeneration: generation, processPid: pid };
