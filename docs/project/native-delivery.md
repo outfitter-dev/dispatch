@@ -119,5 +119,11 @@ provider version, native consumption, busy-owner behavior, or recipient ACK.
 The earlier
 [bounded native provider probe](proofs/2026-10-26-native-provider-probe.md)
 and [Claude native-channel proof](proofs/2026-10-26-claude-native-channel.md)
-record separate live experiments; an end-to-end proof through this public
-contract remains a later gate.
+record separate live experiments. The later
+[complete local exchange proof](proofs/2026-10-27-local-exchange.md) qualifies
+public CLI delivery with actual native actor-MCP read/ACK/reply, durable one-shot
+Claude notification claims, busy Codex consumption, and isolated recovery and
+cleanup. It records exact source/version pins and distinguishes synthetic lost
+results from actual native consumption. The accompanying
+[opt-in fixture](../../fixtures/local-exchange/README.md) is an operator runbook;
+every new run still requires exact target ownership and fresh preflight.

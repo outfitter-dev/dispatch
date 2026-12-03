@@ -44,7 +44,9 @@ export type ClaudeChannelSurfaceOptions = Readonly<{
   Pick<CreateServerOptions, 'createContext' | 'include' | 'resources'>;
 
 export type ClaudeChannelSurfaceDependencies = Readonly<{
-  connect?: (server: ClaudeMcpServer) => Promise<void>;
+  connect?: (
+    factory: () => ClaudeMcpServer
+  ) => Promise<{ close: () => Promise<void> }>;
   notify?: (
     server: ClaudeMcpServer,
     event: ClaudeChannelNotification
@@ -113,25 +115,27 @@ const createMcpServer = (
   });
 
 const surfaceResult = (
-  server: ClaudeMcpServer,
+  createInstance: () => ClaudeMcpServer,
   bridge: ClaudeChannelBridge,
-  connect: (server: ClaudeMcpServer) => Promise<void>,
-  readyState: { value: boolean }
+  connect: NonNullable<ClaudeChannelSurfaceDependencies['connect']>,
+  state: { server: ClaudeMcpServer; ready: boolean }
 ): ClaudeChannelSurface => {
   let connected = false;
+  let pendingServer: ClaudeMcpServer | undefined = state.server;
+  let connection: { close: () => Promise<void> } | undefined;
   let stopping: Promise<Trails.Result<void, ClaudeChannelSurfaceError>> | null =
     null;
   const stop = (): Promise<Trails.Result<void, ClaudeChannelSurfaceError>> => {
     if (stopping !== null) {
       return stopping;
     }
-    readyState.value = false;
+    state.ready = false;
     const completion =
       Promise.withResolvers<Trails.Result<void, ClaudeChannelSurfaceError>>();
     stopping = completion.promise;
     void (async () => {
       try {
-        await server.close();
+        await (connection ?? state.server).close();
       } catch {
         // Continue with the owned UDS cleanup even if stdio close fails.
       }
@@ -146,13 +150,32 @@ const surfaceResult = (
     })();
     return stopping;
   };
-  server.oninitialized = () => {
-    readyState.value = true;
-  };
-  // oxlint-disable-next-line unicorn/prefer-add-event-listener -- MCP SDK lifecycle callback property.
-  server.onclose = () => {
-    readyState.value = false;
-    void stop();
+  const factory = (): ClaudeMcpServer => {
+    const server = pendingServer ?? createInstance();
+    pendingServer = undefined;
+    const markReady = () => {
+      if (stopping !== null) {
+        return;
+      }
+      state.server = server;
+      state.ready = true;
+    };
+    server.oninitialized = markReady;
+    const connectTransport = server.connect.bind(server);
+    server.connect = async (transport) => {
+      await connectTransport(transport);
+      // Claude's channel extension requires legacy MCP. Decline the SDK's
+      // discovery probe so Claude falls back to initialize for this server.
+      server.removeRequestHandler('server/discover');
+    };
+    // oxlint-disable-next-line unicorn/prefer-add-event-listener -- MCP SDK lifecycle callback property.
+    server.onclose = () => {
+      if (state.ready && state.server === server) {
+        state.ready = false;
+        void stop();
+      }
+    };
+    return server;
   };
   return {
     connect: async () => {
@@ -160,17 +183,19 @@ const surfaceResult = (
         return Trails.Result.ok();
       }
       try {
-        await connect(server);
+        connection = await connect(factory);
         connected = true;
         return Trails.Result.ok();
       } catch {
-        readyState.value = false;
+        state.ready = false;
         return Trails.Result.err(
           new ClaudeChannelSurfaceError('stdio_unavailable')
         );
       }
     },
-    server,
+    get server() {
+      return state.server;
+    },
     socketPath: bridge.socketPath,
     stop,
   };
@@ -212,12 +237,17 @@ export const createClaudeChannelSurface = (
     );
   }
 
-  const readyState = { value: false };
+  const state = { ready: false, server };
+  const factory = (): ClaudeMcpServer => {
+    const instance = createMcpServer(graph, options);
+    instance.registerCapabilities({ experimental: { 'claude/channel': {} } });
+    return instance;
+  };
   const notify = dependencies.notify ?? defaultNotify;
   const bridge = startClaudeChannelBridge({
     authorizeDelivery: options.authorizeDelivery,
     isReady: () => {
-      if (!readyState.value) {
+      if (!state.ready) {
         return false;
       }
       try {
@@ -228,7 +258,7 @@ export const createClaudeChannelSurface = (
     },
     nativeSessionId: options.actor.nativeConversationId,
     notify: (content, metadata) =>
-      notify(server, notification(content, metadata)),
+      notify(state.server, notification(content, metadata)),
     ownerGeneration: options.actor.generation,
     ownerId: options.actor.actorId,
     socketPath: options.socketPath,
@@ -244,10 +274,10 @@ export const createClaudeChannelSurface = (
   }
   return Trails.Result.ok(
     surfaceResult(
-      server,
+      factory,
       bridge.value,
       dependencies.connect ?? connectStdio,
-      readyState
+      state
     )
   );
 };

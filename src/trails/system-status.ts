@@ -2,30 +2,44 @@ import { Result, trail } from '@ontrails/core';
 import { z } from 'zod';
 
 const systemStatusOutput = z.object({
-  agentRuntimeAvailable: z.literal(false),
-  implementationStatus: z.literal('local-observation'),
+  implementationStatus: z.literal('local-messaging'),
+  nativeRoutes: z.object({
+    claude: z.literal('experimental-session-channel'),
+    codex: z.literal('native-queue'),
+  }),
+  runtimeOwnership: z.literal('external'),
   service: z.literal('dispatch-next'),
 });
 
+type SystemStatus = z.infer<typeof systemStatusOutput>;
+
 export const systemStatus = trail('system.status', {
   description:
-    'Report available local observation capabilities without claiming an active agent runtime',
+    'Report implemented local messaging routes without claiming native owner readiness',
   examples: [
     {
       expected: {
-        agentRuntimeAvailable: false,
-        implementationStatus: 'local-observation',
+        implementationStatus: 'local-messaging',
+        nativeRoutes: {
+          claude: 'experimental-session-channel',
+          codex: 'native-queue',
+        },
+        runtimeOwnership: 'external',
         service: 'dispatch-next',
       },
       input: {},
-      name: 'Local observation status',
+      name: 'Implemented local messaging routes',
     },
   ],
-  implementation: () =>
+  implementation: (): Result<SystemStatus, never> =>
     Result.ok({
-      agentRuntimeAvailable: false as const,
-      implementationStatus: 'local-observation' as const,
-      service: 'dispatch-next' as const,
+      implementationStatus: 'local-messaging',
+      nativeRoutes: {
+        claude: 'experimental-session-channel',
+        codex: 'native-queue',
+      },
+      runtimeOwnership: 'external',
+      service: 'dispatch-next',
     }),
   input: z.object({}).default({}),
   intent: 'read',

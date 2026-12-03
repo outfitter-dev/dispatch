@@ -88,8 +88,12 @@ describe('real surface processes', () => {
     expect(result.success).toBe(true);
     expect(result.stderr.toString()).toBe('');
     expect(JSON.parse(result.stdout.toString())).toEqual({
-      agentRuntimeAvailable: false,
-      implementationStatus: 'local-observation',
+      implementationStatus: 'local-messaging',
+      nativeRoutes: {
+        claude: 'experimental-session-channel',
+        codex: 'native-queue',
+      },
+      runtimeOwnership: 'external',
       service: 'dispatch-next',
     });
   });
@@ -100,8 +104,12 @@ describe('real surface processes', () => {
     expect(result.success).toBe(true);
     expect(result.stderr).toBe('');
     expect(JSON.parse(result.stdout)).toEqual({
-      agentRuntimeAvailable: false,
-      implementationStatus: 'local-observation',
+      implementationStatus: 'local-messaging',
+      nativeRoutes: {
+        claude: 'experimental-session-channel',
+        codex: 'native-queue',
+      },
+      runtimeOwnership: 'external',
       service: 'dispatch-next',
     });
   });
@@ -126,8 +134,12 @@ describe('real surface processes', () => {
       responses.find((response) => response.id === 3)?.result
     ).toMatchObject({
       structuredContent: {
-        agentRuntimeAvailable: false,
-        implementationStatus: 'local-observation',
+        implementationStatus: 'local-messaging',
+        nativeRoutes: {
+          claude: 'experimental-session-channel',
+          codex: 'native-queue',
+        },
+        runtimeOwnership: 'external',
         service: 'dispatch-next',
       },
     });

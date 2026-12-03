@@ -1,9 +1,9 @@
 # Dispatch Next
 
 Dispatch Next is the working successor project for Dispatch, anchored in Rex
-and built as a Trails dogfood application with Bun and TypeScript.
-It will connect native agent sessions through stable identity, inspectable
-events, attention, and durable addressed messages.
+and built as a Trails dogfood application with Bun and TypeScript. It connects
+native agent sessions through stable identity, inspectable events, attention,
+durable addressed messages, and provider-specific local delivery routes.
 
 Previously bootstrapped as Rex Radio. The working repository name is
 `dispatch-next`; the final product and CLI names remain open.
@@ -12,8 +12,15 @@ Status: runnable Trails foundation, an internal SQLite identity store, durable
 local observation, and read-only agent/event inspection through CLI and MCP.
 The identity store persists scoped native conversation mappings, aliases, fork
 lineage, and runtime-binding generations. The CLI can import bounded native
-metadata into a durable event journal and conservative projections. Messaging
-is the next dependent slice.
+metadata into a durable event journal and conservative projections. Codex native
+queue delivery and the experimental Claude session channel are implemented;
+native runtime ownership remains external and every target still requires fresh
+preflight before delivery.
+
+The [bounded local exchange proof](docs/project/proofs/2026-10-27-local-exchange.md)
+records native Claude/Codex recipient read, ACK, and reply evidence, duplicate
+fencing, synthetic unknown-outcome handling, and isolated cleanup. A repeatable
+[opt-in operator fixture](fixtures/local-exchange/README.md) accompanies it.
 
 ## Direction
 
@@ -29,7 +36,7 @@ coordination without treating pane discovery as permission to control a session.
 ## Project notes
 
 Start with [the project documentation](docs/project/README.md) for the current
-direction, decisions, research, open questions, and next proof. Keep those notes
+direction, decisions, research, open questions, and qualified proofs. Keep those notes
 current as implementation changes the evidence.
 
 Read [AGENTS.md](AGENTS.md) before working here. All Rex test execution must use
@@ -37,7 +44,7 @@ the explicitly targeted **`radio-test`** session to protect existing user work.
 
 ## Development
 
-The foundation is qualified with Bun 1.4.2 and exact `@ontrails/*` 0.2.4
+The foundation is qualified with Bun 1.4.2 and exact `@ontrails/*` 0.4.1
 packages. Install from the committed lockfile:
 
 ```bash
@@ -53,9 +60,12 @@ bun bin/cli.ts agent show --id rs_...
 bun bin/cli.ts event list --agent-id rs_... --limit 100
 ```
 
-`system.status` reports `implementationStatus: "local-observation"` and
-`agentRuntimeAvailable: false`. The stdio MCP surface exposes the same four
-reads; observation import remains CLI-only. Start MCP with:
+`system.status` reports `implementationStatus: "local-messaging"`, the two
+implemented native routes, and `runtimeOwnership: "external"`. This reports
+route implementation, not current native-owner readiness. Agent inspection
+likewise reports `readiness: "requires-preflight"` even for a stored managed
+binding. The stdio MCP surface exposes the same four reads; observation import
+remains CLI-only. Start MCP with:
 
 ```bash
 bun bin/mcp.ts
@@ -71,7 +81,7 @@ When trail contracts or overlays change, regenerate and validate the committed
 topology artifact:
 
 ```bash
-bun run compile --permit '{"id":"local-dev","scopes":["topo:write"]}'
+bun run compile --permit '{"actors":[],"id":"local-dev","scopes":["topo:write"]}'
 bun run validate
 ```
 

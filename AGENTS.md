@@ -1,11 +1,15 @@
 # AGENTS.md
 
 Dispatch Next is the Rex-backed successor project for Dispatch and a Trails
-dogfood application, built with Bun and TypeScript. The runnable foundation has
-one read-only trail plus CLI/MCP surfaces, a private SQLite identity store, and
-a native-hook capture feed with bounded ingestion and durable observation
-projections. Agent runtime, provider delivery adapters, and messaging remain pending. Earlier notes use the working name Rex
-Radio; final product and CLI naming remain open.
+dogfood application, built with Bun and TypeScript. It implements private SQLite
+identity and observation stores, bounded CLI/MCP inspection, explicit local
+enrollment and authority, durable correspondence, and actor-bound MCP tools.
+Operator-only delivery uses the native Codex queue or an explicitly enabled
+experimental Claude session channel. Native harnesses retain runtime ownership;
+stored bindings and implemented routes do not establish current readiness.
+Live exchange and recovery require a separately recorded acceptance proof.
+Earlier notes use the working name Rex Radio; final product and CLI naming
+remain open.
 
 ## Start here
 
@@ -42,7 +46,7 @@ use a session named `radio-test`. Never use the active/default user session.**
 
 - Intended stack: Bun, strict TypeScript, `bun:sqlite`, and authored Trails/Zod
   contracts for CLI/MCP. Verify current APIs before introducing dependencies.
-- The qualified foundation uses Bun 1.4.2 and exact `@ontrails/*` 0.2.4 package
+- The qualified foundation uses Bun 1.4.2 and exact `@ontrails/*` 0.4.1 package
   pins. Keep the family in lockstep and use the committed Bun lockfile. Upgrade
   through a focused change with regenerated topology and consumer verification.
 - Dogfood Trails directly: author domain operations once and derive intentional

@@ -162,9 +162,10 @@ describe('Claude MCP channel surface', () => {
         socketPath,
       },
       {
-        connect: (server) => {
+        connect: (factory) => {
+          const server = factory();
           server.oninitialized?.();
-          return Promise.resolve();
+          return Promise.resolve({ close: () => server.close() });
         },
         notify: (_server, event) => {
           notification = event;
@@ -206,6 +207,47 @@ describe('Claude MCP channel surface', () => {
     created.server.onclose?.();
     const stopped = await created.stop();
     expect(stopped.isOk()).toBe(true);
+    expect(() => lstatSync(socketPath)).toThrow();
+  });
+
+  test('creates fresh protocol instances and closes the owning stdio handle', async () => {
+    const socketPath = temporarySocket();
+    let closed = false;
+    const created = createClaudeChannelSurface(
+      actorMessagingApp,
+      {
+        actor: ownerActor,
+        authorizeActor: () => true,
+        authorizeDelivery: () => true,
+        include: [],
+        socketPath,
+      },
+      {
+        connect: async (factory) => {
+          const probe = factory();
+          const selected = factory();
+          expect(selected).not.toBe(probe);
+          probe.onclose?.();
+          const unready = await unixFetch(socketPath, '/v1/health');
+          expect(unready.status).toBe(503);
+          selected.oninitialized?.();
+          probe.onclose?.();
+          const ready = await unixFetch(socketPath, '/v1/health');
+          expect(ready.status).toBe(200);
+          return {
+            close: () => {
+              closed = true;
+              return Promise.resolve();
+            },
+          };
+        },
+      }
+    ).unwrap();
+    const connected = await created.connect();
+    expect(connected.isOk()).toBe(true);
+    const stopped = await created.stop();
+    expect(stopped.isOk()).toBe(true);
+    expect(closed).toBe(true);
     expect(() => lstatSync(socketPath)).toThrow();
   });
 
@@ -290,9 +332,10 @@ describe('Claude MCP channel surface', () => {
         socketPath,
       },
       {
-        connect: (server) => {
+        connect: (factory) => {
+          const server = factory();
           server.oninitialized?.();
-          return Promise.resolve();
+          return Promise.resolve({ close: () => server.close() });
         },
         notify: () => {
           notifications += 1;
@@ -379,6 +422,58 @@ describe('Claude MCP channel surface', () => {
     expect(exitCode).toBe(0);
     expect(stderr).toBe('');
     expect(() => lstatSync(socketPath)).toThrow();
+  });
+
+  test('becomes ready after declining modern discovery and completing legacy initialization', async () => {
+    const socketPath = temporarySocket();
+    const child = Bun.spawn(['bun', 'bin/claude-channel.ts'], {
+      cwd: appRoot,
+      env: { ...process.env, ...seedProcessOwner(socketPath) },
+      stderr: 'pipe',
+      stdin: 'pipe',
+      stdout: 'pipe',
+      timeout: 3000,
+    });
+    const stdout = child.stdout.getReader();
+    const decoder = new TextDecoder();
+    const params = {
+      _meta: {
+        'io.modelcontextprotocol/clientCapabilities': {},
+        'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      },
+    };
+    try {
+      await waitForHealth(socketPath, 503);
+      child.stdin.write(
+        `${JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'server/discover', params })}\n`
+      );
+      const discovery = await stdout.read();
+      expect(decoder.decode(discovery.value)).toContain('-32601');
+      const discovering = await unixFetch(socketPath, '/v1/health');
+      expect(discovering.status).toBe(503);
+      child.stdin.write(
+        `${JSON.stringify({
+          id: 2,
+          jsonrpc: '2.0',
+          method: 'initialize',
+          params: {
+            capabilities: {},
+            clientInfo: { name: 'claude-channel-test', version: '0.1.0' },
+            protocolVersion: '2025-06-18',
+          },
+        })}\n`
+      );
+      const initialization = await stdout.read();
+      expect(decoder.decode(initialization.value)).toContain('claude/channel');
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`
+      );
+      await waitForHealth(socketPath, 200);
+    } finally {
+      child.stdin.end();
+      await child.exited;
+      stdout.releaseLock();
+    }
   });
 
   test('removes its socket on a controlled process termination', async () => {

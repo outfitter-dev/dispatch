@@ -20,10 +20,16 @@ freshness, gap health, and the deliberately unknown task state distinct.
 
 Runtime bindings are persisted routing evidence only. Their `authority` field is
 reported without upgrading observe to manage, and no liveness is inferred from a
-stored process or Rex tuple. Inspection is available; delivery remains explicitly
-unavailable in this slice. The returned native and Rex fields are sufficient to
-identify a deliberately registered `radio-test` agent without reading native
-processes, Rex state, transcripts, or global settings.
+stored process or Rex tuple. Inspection is available. Delivery capability now
+names the implemented provider route (`codex-queue` or
+`experimental-claude-channel`) while retaining
+`readiness: requires-preflight`, `requiresManage: true`, and the bounded
+`local-default-profile` scope. This is route availability, not a claim that the
+native owner is currently ready. Missing, observe-only, and current managed
+bindings all require the same fresh preflight; inspection never upgrades their
+authority. The returned native and Rex fields are sufficient to identify a
+deliberately registered `radio-test` agent without reading native processes,
+Rex state, transcripts, or global settings.
 `runtimeBindingAvailability: persisted-unverified` makes the liveness boundary
 explicit. Native-key reads are capped at 20 and report
 `nativeKeysTruncated: true` if further registered keys exist.
@@ -58,3 +64,8 @@ included in both CLI and MCP. `observation.import` remains CLI-only; exposing th
 new reads does not expose ingestion or any other write. Actual subprocess tests
 exercise CLI and MCP output parity, MCP tool selection, exact `radio-test`
 binding metadata, and public validation-error rendering.
+
+`system.status` reports the implemented local messaging routes separately from
+runtime ownership. `runtimeOwnership: external` means native provider owners
+remain authoritative, and the status response does not perform inventory I/O,
+probe a native process, or infer readiness.

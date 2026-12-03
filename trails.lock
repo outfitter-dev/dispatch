@@ -132,6 +132,9 @@
           "type": "object"
         },
         "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
         "output": {
           "properties": {
             "authorizedAt": {
@@ -338,7 +341,31 @@
                   "capabilities": {
                     "properties": {
                       "delivery": {
-                        "const": false
+                        "properties": {
+                          "readiness": {
+                            "const": "requires-preflight"
+                          },
+                          "requiresManage": {
+                            "const": true
+                          },
+                          "route": {
+                            "enum": [
+                              "codex-queue",
+                              "experimental-claude-channel"
+                            ],
+                            "type": "string"
+                          },
+                          "scope": {
+                            "const": "local-default-profile"
+                          }
+                        },
+                        "required": [
+                          "readiness",
+                          "requiresManage",
+                          "route",
+                          "scope"
+                        ],
+                        "type": "object"
                       },
                       "inspection": {
                         "const": true
@@ -873,6 +900,9 @@
           "type": "object"
         },
         "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
         "output": {
           "properties": {
             "authority": {
@@ -973,7 +1003,31 @@
                 "capabilities": {
                   "properties": {
                     "delivery": {
-                      "const": false
+                      "properties": {
+                        "readiness": {
+                          "const": "requires-preflight"
+                        },
+                        "requiresManage": {
+                          "const": true
+                        },
+                        "route": {
+                          "enum": [
+                            "codex-queue",
+                            "experimental-claude-channel"
+                          ],
+                          "type": "string"
+                        },
+                        "scope": {
+                          "const": "local-default-profile"
+                        }
+                      },
+                      "required": [
+                        "readiness",
+                        "requiresManage",
+                        "route",
+                        "scope"
+                      ],
+                      "type": "object"
                     },
                     "inspection": {
                       "const": true
@@ -2396,6 +2450,9 @@
           "type": "object"
         },
         "kind": "trail",
+        "meta": {
+          "correspondenceFact": "ack"
+        },
         "output": {
           "properties": {
             "fact": {
@@ -2782,6 +2839,9 @@
           "type": "object"
         },
         "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
         "output": {
           "properties": {
             "acceptedNativeMessageId": {
@@ -2987,6 +3047,9 @@
           "type": "object"
         },
         "kind": "trail",
+        "meta": {
+          "correspondenceFact": "read"
+        },
         "output": {
           "properties": {
             "fact": {
@@ -3884,6 +3947,9 @@
           "type": "object"
         },
         "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
         "output": {
           "properties": {
             "createdAt": {
@@ -3934,18 +4000,22 @@
             }
           ]
         },
-        "description": "Report available local observation capabilities without claiming an active agent runtime",
+        "description": "Report implemented local messaging routes without claiming native owner readiness",
         "exampleCount": 1,
         "examples": [
           {
             "expected": {
-              "agentRuntimeAvailable": false,
-              "implementationStatus": "local-observation",
+              "implementationStatus": "local-messaging",
+              "nativeRoutes": {
+                "claude": "experimental-session-channel",
+                "codex": "native-queue"
+              },
+              "runtimeOwnership": "external",
               "service": "dispatch-next"
             },
             "input": {},
             "kind": "success",
-            "name": "Local observation status",
+            "name": "Implemented local messaging routes",
             "provenance": {
               "source": "trail.examples"
             }
@@ -3969,6 +4039,69 @@
             "kind": "trail",
             "severity": "breaking",
             "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-10-26T23:55:11.740Z",
+            "change": "modified",
+            "detail": "Description updated",
+            "id": "system.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-10-26T23:55:11.740Z",
+            "change": "modified",
+            "detail": "Output field \"agentRuntimeAvailable\" removed",
+            "id": "system.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-10-26T23:55:11.740Z",
+            "change": "modified",
+            "detail": "Output field \"implementationStatus\" type changed: const(local-observation) -> const(local-messaging)",
+            "id": "system.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-10-26T23:55:11.740Z",
+            "change": "modified",
+            "detail": "Output field \"nativeRoutes\" added",
+            "id": "system.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-10-26T23:55:11.740Z",
+            "change": "modified",
+            "detail": "Output field \"runtimeOwnership\" added",
+            "id": "system.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-10-26T23:55:11.740Z",
+            "change": "modified",
+            "detail": "Force event removed: modified Description updated",
+            "id": "system.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-10-26T23:55:11.740Z",
+            "change": "modified",
+            "detail": "Force event removed: modified Output field \"implementationStatus\" type changed: const(foundation-only) -> const(local-observation)",
+            "id": "system.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
           }
         ],
         "id": "system.status",
@@ -3981,19 +4114,35 @@
         "kind": "trail",
         "output": {
           "properties": {
-            "agentRuntimeAvailable": {
-              "const": false
-            },
             "implementationStatus": {
-              "const": "local-observation"
+              "const": "local-messaging"
+            },
+            "nativeRoutes": {
+              "properties": {
+                "claude": {
+                  "const": "experimental-session-channel"
+                },
+                "codex": {
+                  "const": "native-queue"
+                }
+              },
+              "required": [
+                "claude",
+                "codex"
+              ],
+              "type": "object"
+            },
+            "runtimeOwnership": {
+              "const": "external"
             },
             "service": {
               "const": "dispatch-next"
             }
           },
           "required": [
-            "agentRuntimeAvailable",
             "implementationStatus",
+            "nativeRoutes",
+            "runtimeOwnership",
             "service"
           ],
           "type": "object"
@@ -4256,7 +4405,31 @@
                     "capabilities": {
                       "properties": {
                         "delivery": {
-                          "const": false
+                          "properties": {
+                            "readiness": {
+                              "const": "requires-preflight"
+                            },
+                            "requiresManage": {
+                              "const": true
+                            },
+                            "route": {
+                              "enum": [
+                                "codex-queue",
+                                "experimental-claude-channel"
+                              ],
+                              "type": "string"
+                            },
+                            "scope": {
+                              "const": "local-default-profile"
+                            }
+                          },
+                          "required": [
+                            "readiness",
+                            "requiresManage",
+                            "route",
+                            "scope"
+                          ],
+                          "type": "object"
                         },
                         "inspection": {
                           "const": true
@@ -4824,7 +4997,31 @@
                   "capabilities": {
                     "properties": {
                       "delivery": {
-                        "const": false
+                        "properties": {
+                          "readiness": {
+                            "const": "requires-preflight"
+                          },
+                          "requiresManage": {
+                            "const": true
+                          },
+                          "route": {
+                            "enum": [
+                              "codex-queue",
+                              "experimental-claude-channel"
+                            ],
+                            "type": "string"
+                          },
+                          "scope": {
+                            "const": "local-default-profile"
+                          }
+                        },
+                        "required": [
+                          "readiness",
+                          "requiresManage",
+                          "route",
+                          "scope"
+                        ],
+                        "type": "object"
                       },
                       "inspection": {
                         "const": true
@@ -7291,7 +7488,7 @@
           "trailId": "station.ensure"
         },
         {
-          "description": "Report available local observation capabilities without claiming an active agent runtime",
+          "description": "Report implemented local messaging routes without claiming native owner readiness",
           "exportName": "systemStatus",
           "input": {
             "default": {},
@@ -7302,19 +7499,35 @@
           "nameSource": "derived",
           "output": {
             "properties": {
-              "agentRuntimeAvailable": {
-                "const": false
-              },
               "implementationStatus": {
-                "const": "local-observation"
+                "const": "local-messaging"
+              },
+              "nativeRoutes": {
+                "properties": {
+                  "claude": {
+                    "const": "experimental-session-channel"
+                  },
+                  "codex": {
+                    "const": "native-queue"
+                  }
+                },
+                "required": [
+                  "claude",
+                  "codex"
+                ],
+                "type": "object"
+              },
+              "runtimeOwnership": {
+                "const": "external"
               },
               "service": {
                 "const": "dispatch-next"
               }
             },
             "required": [
-              "agentRuntimeAvailable",
               "implementationStatus",
+              "nativeRoutes",
+              "runtimeOwnership",
               "service"
             ],
             "type": "object"
@@ -7331,8 +7544,9 @@
         "template": "custom"
       }
     },
-    "topoGraphSchemaVersion": 4
+    "topoGraphSchemaVersion": 4,
+    "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "f9b2a26364930646056838bd7011aee2ac830d43956439e9ed26da69ffe97d3d",
+  "topoGraphHash": "24e3edca6ad3327b0756ce71c3f524e1582c022676bcd373ff6c10e38b448a69",
   "version": 5
 }

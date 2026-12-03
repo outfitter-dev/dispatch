@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-10-26.
+Updated: 2026-10-27 UTC (2026-10-26 local).
 
 Dispatch Next has a private project repository, curated design record, and a
 runnable Trails foundation under DIS-97. The foundation provides one public
@@ -12,7 +12,13 @@ station enrollment and generation-fenced operator authority. DIS-102 adds durabl
 inboxes and actor-bound MCP. DIS-103 adds CLI-only exact-target Codex queue
 submission with durable attempt receipts and retry holds. DIS-104 adds an
 experimental actor-bound Claude channel and routes the same CLI contract from
-the message's frozen provider. A daemon and UI are still pending. DIS-106 adds a separate provisional native-hook capture feed; it is not
+the message's frozen provider. DIS-105 now qualifies the complete local exchange
+and recovery workflow in disposable `radio-test` resources, including recipient
+MCP read/ACK/reply, replay fencing, stale targets, and durable synthetic
+unknown/interrupted outcomes.
+See the [final local proof](proofs/2026-10-27-local-exchange.md) and
+[opt-in operator fixture](../../fixtures/local-exchange/README.md).
+A daemon and UI are still pending. DIS-106 adds a separate provisional native-hook capture feed; it is not
 the planned identity/event database. Earlier SessionStart and Codex-fork probes remain evidence for those
 narrow behaviors only.
 
@@ -110,22 +116,42 @@ See [installation and rollback](global-hook-capture.md) and the
 does not include messaging, global authentication changes, shared restarts, or
 original Dispatch migration.
 
-## Next proof
+## Post-review collector qualification
 
-Use disposable Claude and Codex agents inside the explicitly targeted
-`radio-test` Rex session:
+The collector now selects a controlled Bun configuration from its private
+installation directory, preserving provider-supplied event cwd metadata while
+preventing project-local preload execution or stdin interception. Installation
+refuses linked or non-regular provider configuration paths before mutation.
+The [fresh installed-copy and native proof](proofs/2026-10-27-collector-isolation.md)
+qualifies exact collector revision `03b6f178`: artifact hashes, backups,
+unrelated-settings preservation, malicious-project isolation, complete Claude
+and interactive Codex lifecycle/tool chains, and exact disposable cleanup.
+This collector proof is separate from the addressed-message evidence below.
 
-1. Bind exact native identities to exact Rex blocks and show a queryable event
+## Qualified local proof
+
+The DIS-105 [local proof](proofs/2026-10-27-local-exchange.md) used disposable
+Claude and Codex agents inside the explicitly targeted `radio-test` Rex session:
+
+1. Bound exact native identities to exact Rex blocks and showed a queryable event
    timeline with source evidence.
-2. Persist and direct one message through a supported native route.
-3. Record delivery evidence without prematurely acknowledging it; require an
-   explicit recipient acknowledgement or reply.
-4. Repeat the admission key and prove one durable message; exercise one unknown
-   delivery outcome without automatically resending it.
-5. Restart the collector and confirm history, identity, and any observation gap
-   remain truthful.
+2. Persisted and directed messages through both supported native routes.
+3. Recorded provider acceptance separately from native recipient read, ACK,
+   and reply facts.
+4. Repeated admission and delivery keys, rejected raw Claude callback replay,
+   and exercised synthetic lost-result/interrupted-submit uncertainty without
+   another provider invocation.
+5. Reopened the store, retained identity/history/attempts, and proved source-owned
+   observation-gap recovery independently of freshness.
+6. Closed owned native processes and blocks, removed sockets, and verified
+   recorded global settings/install files against their preflight baseline.
 
-This proves the local slice. Human coexistence, resume/fork/import, automatic
+The final native Claude route was exercised at `359202e`; earlier bidirectional
+and busy-Codex phases retain their exact source pins. The relevant Codex path
+is byte-identical at the final source pin. The proof distinguishes actual native
+consumption from synthetic fault injection. This qualifies a bounded local
+slice, with runtime ownership external and fresh preflight still required.
+Human coexistence, resume/fork/import, automatic
 handoff, cross-station delivery, and broader policy remain later gates.
 
 ## Direction under discussion: a Rex-backed Dispatch successor
@@ -203,7 +229,7 @@ opaque cursors are strict, versioned, scope-bound, and preserve fixed snapshots.
 Invalid cursors return a public validation error with first-page recovery.
 Results distinguish a missing observation projection from evidence-qualified
 unknown state, preserve observe/manage authority exactly as stored, and keep
-delivery explicitly unavailable. MCP includes only these reads plus
+delivery readiness explicitly subject to fresh preflight. MCP includes only these reads plus
 `system.status`; observation import remains CLI-only.
 
 ## Explicit local enrollment and authority
@@ -240,8 +266,9 @@ input. Exact queue receipts become `accepted_pending`; unknown or interrupted
 submissions remain held for explicit operator reconciliation and are never
 automatically resent. Both MCP surfaces exclude the operation. Automated tests
 prove the real CLI with a synthetic executable, durable readback, duplicate
-suppression, and pre-I/O failure gates; live end-to-end use through this contract
-is not yet proven.
+suppression, and pre-I/O failure gates. The later
+[DIS-105 proof](proofs/2026-10-27-local-exchange.md) records actual native
+recipient read/ACK/reply and busy-owner consumption through this route.
 
 DIS-104 extends the same contract to frozen Claude recipients through a private
 actor-bound Unix socket. New attempts require an absolute trusted socket path
@@ -251,5 +278,6 @@ exact actor environment and explicit Claude development-channel enablement. It
 is experimental local infrastructure, not an approved production plugin. Real
 CLI tests prove synthetic HTTP 202 acceptance, durable readback, one notification
 across a repeated intent, no implied ACK, pre-I/O stale/profile/configuration
-failures, and continued exclusion from both MCP allowlists. Live end-to-end use
-through the public route remains unproven.
+failures, and continued exclusion from both MCP allowlists. The later
+[DIS-105 proof](proofs/2026-10-27-local-exchange.md) qualifies final-source native
+read/ACK/reply plus one immutable notification claim and replay rejection.
