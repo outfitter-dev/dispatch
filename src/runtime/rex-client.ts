@@ -19,6 +19,28 @@ const createdSessionSchema = z.object({
   session_id: sessionSchema.shape.session_id,
 });
 
+// Rex keeps the control connection open for the lifetime of a Lua script.
+// If the server exits after the check, the create cannot reach its replacement.
+const createWorkspaceScript = `
+  local server = rex.call("server.status")
+  if server.instance_id ~= rex.args.instance_id then
+    return { skipped = true }
+  end
+  return rex.call("session.create", {
+    label = rex.args.label,
+    initial_windows = {{
+      layout = { block = {
+        flavor = "com.superlogical.terminal.shell",
+        options = {
+          command = { "/usr/bin/true" },
+          shell = "none",
+          exit = { on_completion = false },
+        },
+      }},
+    }},
+  })
+`;
+
 export const createRexWorkspaceClient = (
   server: string
 ): RexWorkspaceClient => {
@@ -45,20 +67,19 @@ export const createRexWorkspaceClient = (
     return JSON.parse(process.stdout.toString());
   };
   return {
-    create: (label) => {
-      const session = createdSessionSchema.parse(
-        invoke([
-          'session',
-          'new',
-          '--json',
-          '--keep-open',
-          '--shell',
-          'none',
-          label,
-          '--',
-          '/usr/bin/true',
-        ])
-      );
+    create: (label, expectedInstance) => {
+      const receipt = invoke([
+        'do',
+        '-e',
+        createWorkspaceScript,
+        '--args',
+        JSON.stringify({ instance_id: expectedInstance, label }),
+        '--json',
+      ]);
+      if (z.object({ skipped: z.literal(true) }).safeParse(receipt).success) {
+        return null;
+      }
+      const session = createdSessionSchema.parse(receipt);
       const [starter] = session.initial_windows;
       return {
         id: session.session_id,

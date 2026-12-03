@@ -12,7 +12,10 @@ const fakeRex = () => {
   let instance = 'instance-one';
   let creations = 0;
   const client: RexWorkspaceClient = {
-    create: (label) => {
+    create: (label, expectedInstance) => {
+      if (instance !== expectedInstance) {
+        return null;
+      }
       creations += 1;
       const session = { id: 'session:owned', label };
       sessions.push(session);
@@ -67,8 +70,8 @@ test('does not adopt a matching session label or retry an ambiguous creation', (
     rex.sessions.pop();
     const interrupted: RexWorkspaceClient = {
       ...rex.client,
-      create: (label) => {
-        rex.client.create(label);
+      create: (label, expectedInstance) => {
+        rex.client.create(label, expectedInstance);
         throw new Error('lost creation response');
       },
     };
@@ -86,14 +89,35 @@ test('reserves the workspace before calling Rex', () => {
     const rex = fakeRex();
     const competing: RexWorkspaceClient = {
       ...rex.client,
-      create: (label) => {
+      create: (label, expectedInstance) => {
         expect(ensureRexWorkspace(store, station, rex.client).isErr()).toBe(
           true
         );
-        return rex.client.create(label);
+        return rex.client.create(label, expectedInstance);
       },
     };
     expect(ensureRexWorkspace(store, station, competing).isOk()).toBe(true);
+    expect(rex.creations()).toBe(1);
+  } finally {
+    store.close();
+  }
+});
+
+test('does not create a session if Rex is replaced before the mutation', () => {
+  const store = openIdentityStore(':memory:').unwrap();
+  try {
+    const rex = fakeRex();
+    const replaced: RexWorkspaceClient = {
+      ...rex.client,
+      create: (label, expectedInstance) => {
+        rex.restart();
+        return rex.client.create(label, expectedInstance);
+      },
+    };
+    expect(ensureRexWorkspace(store, station, replaced).isErr()).toBe(true);
+    expect(rex.creations()).toBe(0);
+    expect(rex.sessions).toEqual([]);
+    expect(ensureRexWorkspace(store, station, rex.client).isOk()).toBe(true);
     expect(rex.creations()).toBe(1);
   } finally {
     store.close();

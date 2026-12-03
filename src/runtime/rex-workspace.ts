@@ -14,7 +14,7 @@ type CreatedSession = Readonly<{
 }>;
 
 export type RexWorkspaceClient = Readonly<{
-  create: (label: string) => CreatedSession;
+  create: (label: string, expectedInstance: string) => CreatedSession | null;
   instance: () => string;
   sessions: () => readonly RexSession[];
 }>;
@@ -153,7 +153,18 @@ export const ensureRexWorkspace = (
       );
     }
     try {
-      const session = rex.create(sessionLabel);
+      const session = rex.create(sessionLabel, instanceId);
+      if (session === null) {
+        // Rex confirmed that it skipped the mutation. Only this outcome permits a retry.
+        database.run(
+          `DELETE FROM managed_rex_workspaces
+           WHERE station_id = ? AND instance_id = ? AND session_id IS NULL`,
+          [stationId, instanceId]
+        );
+        return hold(
+          'The Rex server instance changed before workspace creation.'
+        );
+      }
       if (
         !sessionIsExact(rex.sessions(), session.id, sessionLabel) ||
         rex.instance() !== instanceId
