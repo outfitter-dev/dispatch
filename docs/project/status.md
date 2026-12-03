@@ -62,6 +62,29 @@ messaging. See the [execution plan](execution-plan.md) for issue links and
 dependencies. DIS-97 is the first implementation slice; DIS-98 qualifies the
 native integration assumptions alongside it. Linear owns live execution status.
 
+## First execution evidence
+
+- **DIS-97:** runnable foundation is in [PR #2](https://github.com/outfitter-dev/dispatch-next/pull/2),
+  stacked on the documentation bootstrap. Local full verification passes ten
+  tests plus typecheck, lint/format, topology validation, build, and Warden.
+  This proves CLI/MCP foundation behavior, not provider integration.
+- **DIS-98:** the [initial bounded native probe](proofs/2026-10-26-native-provider-probe.md)
+  proved idle Codex queue submission, exact native consumption, and an explicit
+  recipient ACK. At that point, post-launch Claude delivery and busy/interrupted
+  Codex delivery remained open. Later isolated follow-ups proved an
+  [existing-owner Claude development channel](proofs/2026-10-26-claude-native-channel.md)
+  and characterized [busy and interrupted Codex queue behavior](proofs/2026-10-26-codex-busy-interrupted-queue.md):
+  normal busy completion consumed the queued turn, while an accepted item after
+  interruption remained unknown and unsafe to retry automatically. These are
+  native probe results, rather than application delivery or automatic binding
+  qualification. Automatic hook-based binding, experimental-channel operation,
+  and durable unknown-outcome reconciliation remain subsequent integration work.
+- **TRL-1416:** [CLI harness flag fidelity](https://linear.app/outfitter/issue/TRL-1416)
+  is the first concrete upstream finding. Published Trails 0.2.4's harness accepts
+  unregistered flags that the actual Commander CLI rejects. Dispatch's parity
+  assertion now uses supported syntax, and real subprocess tests cover the
+  actual surface. The framework fix remains upstream work.
+
 ## Next proof
 
 Use disposable Claude and Codex agents inside the explicitly targeted
@@ -113,8 +136,10 @@ repository is the working location while product naming remains open.
 - Should this become the next implementation of Dispatch, with Rex as its
   runtime anchor, or remain a separate product? What existing workflows and
   compatibility commitments must a replacement preserve?
-- Which provider-native Claude route can wake or address the existing owner with
-  evidence comparable to Codex's queue operation?
+- The provider-native Claude route is answered for experimental development use:
+  an explicitly enabled, actor-bound Claude Channel can address the existing
+  owner. Whether to approve, package, and operate that channel as production
+  plugin infrastructure, including its lifecycle, remains open.
 - What exact Rex identity and input protections are available for a safe terminal
   fallback, especially around human drafts, approvals, overlays, and stale
   process generations?
