@@ -151,7 +151,7 @@ export const deliverCodexMessage = async (
     return attempts;
   }
   const existing = priorAttempt(attempts.value, input.idempotencyKey);
-  if (existing !== null) {
+  if (existing !== null && existing.status !== 'reserved') {
     return Result.ok(existing);
   }
 

@@ -510,6 +510,102 @@ describe('deliverCodexMessage', () => {
     reopenedIdentity.close();
   });
 
+  test('rechecks executable and exact authority before resuming reserved work', async () => {
+    const context = setup();
+    const attempt = context.inbox
+      .reserveAttempt({
+        idempotencyKey: 'reserved-preflight',
+        messageId: context.message.id,
+        scope: 'codex-native-queue',
+      })
+      .unwrap();
+    let submitted = false;
+    const deliveryInput = {
+      idempotencyKey: 'reserved-preflight',
+      inbox: context.inbox,
+      localStationId: context.station.id,
+      messageId: context.message.id,
+      submit: () => {
+        submitted = true;
+        return Promise.resolve(accepted());
+      },
+    };
+
+    const unavailable = await deliverCodexMessage({
+      ...deliveryInput,
+      codexPath: `${context.path}.missing-codex`,
+    });
+    expect(unavailable.isErr()).toBe(true);
+    expect(context.inbox.getAttempt(attempt.id).unwrap().status).toBe(
+      'reserved'
+    );
+
+    context.identity
+      .bindRuntime({
+        authority: 'manage',
+        conversationId: context.recipient.id,
+        expectedGeneration: 1,
+        nativeConversationId: THREAD_ID,
+        profileKey: 'default',
+        provider: 'codex',
+        rexBlockId: 'replacement-block',
+        stationId: context.station.id,
+      })
+      .unwrap();
+    const stale = await deliverCodexMessage({
+      ...deliveryInput,
+      codexPath: executable(),
+    });
+    expect(stale.isErr()).toBe(true);
+    expect(submitted).toBe(false);
+    expect(context.inbox.getAttempt(attempt.id).unwrap().status).toBe(
+      'reserved'
+    );
+    context.identity.close();
+  });
+
+  test('resumes a reserved attempt after reopen exactly once', async () => {
+    const context = setup();
+    const attempt = context.inbox
+      .reserveAttempt({
+        idempotencyKey: 'reserved-before-crash',
+        messageId: context.message.id,
+        scope: 'codex-native-queue',
+      })
+      .unwrap();
+    context.identity.close();
+    const reopenedIdentity = openIdentityStore(
+      context.path,
+      identityDependencies()
+    ).unwrap();
+    const reopened = new InboxStore(reopenedIdentity, context.dependencies);
+    let submissionCount = 0;
+    const input = {
+      codexPath: executable(),
+      idempotencyKey: 'reserved-before-crash',
+      inbox: reopened,
+      localStationId: context.station.id,
+      messageId: context.message.id,
+      submit: () => {
+        submissionCount += 1;
+        return Promise.resolve(accepted());
+      },
+    };
+
+    const recovered = await deliverCodexMessage(input);
+    const duplicate = await deliverCodexMessage(input);
+
+    expect(recovered.unwrap()).toMatchObject({
+      acceptedReceiptId: QUEUE_ID,
+      id: attempt.id,
+      status: 'accepted_pending',
+    });
+    expect(duplicate.unwrap()).toEqual(recovered.unwrap());
+    expect(submissionCount).toBe(1);
+    expect(reopened.listAttempts(context.message.id).unwrap()).toHaveLength(1);
+    reopenedIdentity.close();
+  });
+
   test('does not let a concurrent duplicate steal the first submission receipt', async () => {
     const context = setup();
     const started = Promise.withResolvers<boolean>();
