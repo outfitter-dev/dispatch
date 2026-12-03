@@ -188,6 +188,7 @@ afterEach(async () => {
 });
 
 describe('Claude delivery through real processes', () => {
+  // The aggregate budget covers sequential CLI and MCP subprocess startups on CI.
   test('preflights before I/O, submits once, and stays hidden from MCP', async () => {
     const database = temporaryDatabase();
     const station = stationSchema.parse(
@@ -399,5 +400,5 @@ describe('Claude delivery through real processes', () => {
     const actorCall = toolCallResultSchema.parse(resultFor(actorResponses, 3));
     expect(actorCall.isError).toBe(true);
     expect(actorCall.content[0]?.text).toContain('Unknown tool');
-  });
+  }, 15_000);
 });
