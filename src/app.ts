@@ -8,6 +8,7 @@ import * as eventRead from './trails/event-read.js';
 import * as messageDeliver from './trails/message-deliver.js';
 import * as observationImport from './trails/observation-import.js';
 import { operatorMessagingTrails } from './trails/operator-messaging.js';
+import * as runtimeAdmin from './trails/runtime-admin.js';
 import * as stationAdmin from './trails/station-admin.js';
 import * as systemStatus from './trails/system-status.js';
 
@@ -20,6 +21,7 @@ export const app = topo(
   observationImport,
   agentAdmin,
   stationAdmin,
+  runtimeAdmin,
   messageDeliver,
   operatorMessagingTrails
 );
