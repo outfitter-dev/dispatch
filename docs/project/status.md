@@ -9,8 +9,9 @@ now includes an internal SQLite identity store under DIS-99 and durable local
 observation under DIS-100. DIS-101 adds bounded read-only agent and event
 inspection through the real CLI and MCP surfaces. DIS-107 adds explicit local
 station enrollment and generation-fenced operator authority. DIS-102 adds durable
-inboxes and actor-bound MCP. Provider delivery, a daemon, and UI
-are still pending. DIS-106 adds a separate provisional native-hook capture feed; it is not
+inboxes and actor-bound MCP. DIS-103 adds CLI-only exact-target Codex queue
+submission with durable attempt receipts and retry holds. Claude provider
+delivery, a daemon, and UI are still pending. DIS-106 adds a separate provisional native-hook capture feed; it is not
 the planned identity/event database. Earlier SessionStart and Codex-fork probes remain evidence for those
 narrow behaviors only.
 
@@ -225,5 +226,18 @@ idempotency; explicit read/ACK/reply facts preserve actor provenance. Attempt
 inspection and operator reconciliation keep unknown outcomes and retry holds
 visible after restart. The ordinary MCP process remains read-only. The separate
 actor process exposes six scoped correspondence operations and revalidates its
-exact managed binding on every operation. Native provider submission follows in
-DIS-103/104.
+exact managed binding on every operation. Codex provider submission follows in
+DIS-103; Claude provider submission follows in DIS-104.
+
+## Native Codex delivery implementation
+
+DIS-103 adds [native Codex delivery](native-delivery.md) through
+`message.deliver`. The CLI validates actor ownership, local station, the frozen
+Codex target, and its current managed binding before provider I/O. The trusted
+executable path comes from local process configuration rather than authored
+input. Exact queue receipts become `accepted_pending`; unknown or interrupted
+submissions remain held for explicit operator reconciliation and are never
+automatically resent. Both MCP surfaces exclude the operation. Automated tests
+prove the real CLI with a synthetic executable, durable readback, duplicate
+suppression, and pre-I/O failure gates; live end-to-end use through this contract
+is not yet proven.

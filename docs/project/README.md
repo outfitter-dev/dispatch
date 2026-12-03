@@ -26,6 +26,8 @@ Start with [Project status](status.md), then use:
   registration, operator-confirmed authority, audit evidence, and CLI/MCP boundaries.
 - [Durable correspondence](messaging.md) for addressed inboxes, actor-bound MCP,
   explicit read/reply/ACK facts, and operator reconciliation.
+- [Native Codex delivery](native-delivery.md) for the CLI-only exact-target
+  submission contract, receipt semantics, retry holds, and proof boundary.
 - [Stable identity store](identity-store.md) for DIS-99 schema, reference rules,
   resource path, and generation semantics.
 - [Architecture](architecture.md) for the proposed product, identity, storage,
