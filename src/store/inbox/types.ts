@@ -80,6 +80,11 @@ export type AttemptReconciliationEvidence = Readonly<{
 
 export type AttemptEvidencePage = Readonly<{
   attemptId: string;
+  deliveryNotification: Readonly<{
+    kind: 'actual_dispatch' | 'legacy_unresolved';
+    recordedAt: string;
+    scope: string;
+  }> | null;
   nextAfterReconciliationId: number | null;
   reconciliations: readonly AttemptReconciliationEvidence[];
   retryDisposition: Readonly<{

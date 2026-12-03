@@ -57,7 +57,16 @@ requires an existing `submitting` attempt in the same durable inbox store. The
 attempt scope, Claude provider, default profile, owner, native UUID, generation,
 and canonical content rendered from the stored message must all match the
 request. Unknown, reserved, completed, or tampered requests are rejected before
-native notification.
+native notification. The channel then commits one immutable notification claim
+for that attempt before calling the external MCP notification. Concurrent,
+sequential, reopened-store, and restarted-server replays cannot claim again and
+are rejected without another notification. The claim remains durable if the
+native notification throws because delivery may already have occurred.
+
+Databases upgraded with a pre-existing Claude `submitting` attempt record a
+`legacy_unresolved` hold instead of granting its first post-upgrade request a
+new claim. `attempt show` exposes the hold or actual-dispatch kind, timestamp,
+and scope without treating either as read or ACK evidence.
 
 Use a private `0700` directory and a fresh socket filename scoped to the owner
 generation and launch, for example

@@ -533,8 +533,14 @@ describe('Claude MCP channel surface', () => {
       socketPath,
     };
 
-    const accepted = await submitClaudeChannel(request);
-    expect(accepted.isOk()).toBe(true);
+    const concurrent = await Promise.all([
+      submitClaudeChannel(request),
+      submitClaudeChannel(request),
+    ]);
+    expect(concurrent.filter((result) => result.isOk())).toHaveLength(1);
+    expect(concurrent.filter((result) => result.isErr())).toHaveLength(1);
+    const replay = await submitClaudeChannel(request);
+    expect(replay.isErr() && replay.error.kind).toBe('rejected');
     for (const rejectedRequest of [
       { ...request, content: `${request.content}\ntampered` },
       { ...request, deliveryId: 'unknown-attempt' },
@@ -552,6 +558,51 @@ describe('Claude MCP channel surface', () => {
     const stdout = await new Response(child.stdout).text();
     expect(stdout).toContain('notifications/claude/channel');
     expect(stdout).toContain(attempt.id);
+    expect(stdout.match(/notifications\/claude\/channel/g)).toHaveLength(1);
+
+    const restarted = Bun.spawn(['bun', 'bin/claude-channel.ts'], {
+      cwd: appRoot,
+      env: {
+        ...process.env,
+        DISPATCH_CLAUDE_CHANNEL_SOCKET: socketPath,
+        DISPATCH_NEXT_ACTOR_GENERATION: '1',
+        DISPATCH_NEXT_ACTOR_ID: context.recipientId,
+        DISPATCH_NEXT_ACTOR_NATIVE_ID: recipientNativeId,
+        DISPATCH_NEXT_ACTOR_PROFILE: 'default',
+        DISPATCH_NEXT_ACTOR_PROVIDER: 'claude',
+        DISPATCH_NEXT_DB: database,
+      },
+      stderr: 'pipe',
+      stdin: 'pipe',
+      stdout: 'pipe',
+    });
+    await waitForHealth(socketPath, 503);
+    restarted.stdin.write(
+      `${JSON.stringify({
+        id: 1,
+        jsonrpc: '2.0',
+        method: 'initialize',
+        params: {
+          capabilities: {},
+          clientInfo: { name: 'claude-replay-test', version: '0.1.0' },
+          protocolVersion: '2025-06-18',
+        },
+      })}\n${JSON.stringify({
+        jsonrpc: '2.0',
+        method: 'notifications/initialized',
+        params: {},
+      })}\n`
+    );
+    await waitForHealth(socketPath, 200);
+    const reopenedReplay = await submitClaudeChannel(request);
+    expect(reopenedReplay.isErr() && reopenedReplay.error.kind).toBe(
+      'rejected'
+    );
+    restarted.kill('SIGTERM');
+    expect(await restarted.exited).toBe(0);
+    expect(await new Response(restarted.stderr).text()).toBe('');
+    const restartedStdout = await new Response(restarted.stdout).text();
+    expect(restartedStdout).not.toContain('notifications/claude/channel');
   });
 
   test('preserves a live socket when a second owner reports a conflict', async () => {

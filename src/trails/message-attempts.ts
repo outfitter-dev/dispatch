@@ -79,7 +79,7 @@ export const messageAttempts = trail('message.attempts', {
 
 export const attemptShow = trail('attempt.show', {
   description:
-    'Show a delivery attempt with bounded reconciliation and retry-disposition evidence',
+    'Show a delivery attempt with notification-claim, reconciliation, and retry-disposition evidence',
   examples: [
     {
       error: 'NotFoundError',

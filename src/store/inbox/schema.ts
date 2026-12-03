@@ -100,6 +100,33 @@ CREATE TABLE inbox_retry_dispositions (
 ) STRICT;
 `;
 
+const migrationSix = `
+CREATE TABLE inbox_delivery_claims (
+  attempt_id TEXT PRIMARY KEY REFERENCES inbox_delivery_attempts(id),
+  kind TEXT NOT NULL CHECK(kind IN ('actual_dispatch', 'legacy_unresolved')),
+  recorded_at TEXT NOT NULL
+) STRICT;
+
+INSERT INTO inbox_delivery_claims(attempt_id, kind, recorded_at)
+SELECT id, 'legacy_unresolved', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM inbox_delivery_attempts
+WHERE status = 'submitting'
+  AND provider = 'claude'
+  AND attempt_scope = 'claude-native-channel';
+
+CREATE TRIGGER inbox_delivery_claims_no_update
+BEFORE UPDATE ON inbox_delivery_claims
+BEGIN
+  SELECT RAISE(ABORT, 'delivery claims are immutable');
+END;
+
+CREATE TRIGGER inbox_delivery_claims_no_delete
+BEFORE DELETE ON inbox_delivery_claims
+BEGIN
+  SELECT RAISE(ABORT, 'delivery claims are immutable');
+END;
+`;
+
 export const migrateInboxDatabase = (database: Database): void => {
   database.run(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -114,13 +141,23 @@ export const migrateInboxDatabase = (database: Database): void => {
           'SELECT 1 AS present FROM schema_migrations WHERE version = 3'
         )
         .get();
-      if (present !== null) {
-        return;
+      if (present === null) {
+        database.run(migrationThree);
+        database.run(
+          "INSERT INTO schema_migrations(version, applied_at) VALUES (3, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+        );
       }
-      database.run(migrationThree);
-      database.run(
-        "INSERT INTO schema_migrations(version, applied_at) VALUES (3, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
-      );
+      const claimsPresent = database
+        .query<{ present: number }, []>(
+          'SELECT 1 AS present FROM schema_migrations WHERE version = 6'
+        )
+        .get();
+      if (claimsPresent === null) {
+        database.run(migrationSix);
+        database.run(
+          "INSERT INTO schema_migrations(version, applied_at) VALUES (6, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+        );
+      }
     })
     .immediate();
 };

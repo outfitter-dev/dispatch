@@ -66,7 +66,7 @@ describe('operator messaging trails', () => {
 });
 
 describe('operator attempt evidence', () => {
-  test('returns bounded reconciliation and retry-disposition evidence', async () => {
+  test('returns notification, reconciliation, and retry evidence', async () => {
     const context = setupMessaging();
     const message = context.services.inboxStore
       .send({
@@ -86,6 +86,18 @@ describe('operator attempt evidence', () => {
       })
       .unwrap();
     context.services.inboxStore.beginSubmission(attempt.id).unwrap();
+    context.services.inboxStore
+      .claimDeliveryNotification({
+        attemptId: attempt.id,
+        attemptScope: attempt.attemptScope,
+        bindingGeneration: attempt.bindingGeneration,
+        matchesMessage: (candidate) => candidate.id === message.id,
+        profileKey: attempt.profileKey,
+        provider: attempt.provider,
+        targetActorId: attempt.targetActorId,
+        targetNativeConversationId: attempt.targetNativeConversationId,
+      })
+      .unwrap();
     context.services.inboxStore
       .recordUnknown({ attemptId: attempt.id, reason: 'timeout' })
       .unwrap();
@@ -108,6 +120,10 @@ describe('operator attempt evidence', () => {
     expect(shown.json).toMatchObject({
       attempt: { id: attempt.id, status: 'unknown' },
       evidence: {
+        deliveryNotification: {
+          kind: 'actual_dispatch',
+          scope: 'test-worker',
+        },
         reconciliations: [
           { provenance: { kind: 'operator' }, result: 'unknown' },
         ],
