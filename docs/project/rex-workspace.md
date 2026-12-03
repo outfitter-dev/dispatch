@@ -18,4 +18,12 @@ Supply `--confirm`, `--operator-reference`, and a stable `--idempotency-key`. Di
 
 Dispatch verified this path with Rex preview.27 and native Codex 0.172.0 in an isolated `radio-test` session. Codex returned the disposable native ID during bootstrap. Two separate Dispatch CLI processes returned the same window, block, process, and binding generation, and the managed terminal displayed the earlier synthetic conversation reply. Provider readiness and delivery still require their own evidence.
 
-[DIS-126](https://linear.app/outfitter/issue/DIS-126) covers reconciliation and cleanup of exited panes. [DIS-127](https://linear.app/outfitter/issue/DIS-127) covers opt-in stopping of live idle agents.
+## Exited panes and reconciliation
+
+[DIS-126](https://linear.app/outfitter/issue/DIS-126) opts each managed launch into Rex’s terminal exit policy. Rex removes the pane as its program exits and closes the window if that pane was its last block. An unrelated pane in the same window stays open. The exit policy follows the managed terminal if an operator moves it. The starter pane keeps an empty workspace available for future launches.
+
+`runtime workspace reconcile --station-id <id>` refreshes the station’s launch records and returns recent closed records. Supply `--sweeps` and `--interval-ms` to check immediately and then periodically while the command runs. Reconciliation uses stable Rex inventory and the original session, window, block, and process evidence. A moved or detached pane, a replaced instance, or a partial inventory holds the launch for inspection. A block absent from stable inventory can close the launch record with an unknown exit outcome. Conversation records, delivery history, and inbox messages are retained.
+
+Rex preview.27 closed a disposable pane after a fast exit with code 7. In a separate mixed window, a managed Claude 2.1.335 process exited after its workspace trust prompt was declined. Rex removed the managed pane and retained the manual pane and its live process. A fresh Dispatch CLI process recorded the missing launch without asserting a verified exit code. Two later sweeps returned the same durable closure, and the stored message and its facts were byte-for-byte identical before and after. These trials used isolated `radio-test` sessions.
+
+[DIS-127](https://linear.app/outfitter/issue/DIS-127) covers opt-in stopping of live idle agents.

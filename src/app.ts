@@ -6,6 +6,7 @@ import * as agentAdmin from './trails/agent-admin.js';
 import * as agentRead from './trails/agent-read.js';
 import * as eventRead from './trails/event-read.js';
 import * as managedLaunch from './trails/managed-launch.js';
+import * as managedReconcile from './trails/managed-reconcile.js';
 import * as messageDeliver from './trails/message-deliver.js';
 import * as observationImport from './trails/observation-import.js';
 import { operatorMessagingTrails } from './trails/operator-messaging.js';
@@ -24,6 +25,7 @@ export const app = topo(
   stationAdmin,
   runtimeAdmin,
   managedLaunch,
+  managedReconcile,
   messageDeliver,
   operatorMessagingTrails
 );
