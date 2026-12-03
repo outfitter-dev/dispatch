@@ -6,7 +6,7 @@
     "entities": 0,
     "resources": 1,
     "signals": 0,
-    "trails": 8
+    "trails": 18
   },
   "topoGraph": {
     "activationGraph": {
@@ -1424,6 +1424,499 @@
       {
         "cli": {
           "path": [
+            "attempt",
+            "reconcile"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "attempt",
+                "reconcile"
+              ],
+              "source": "derived",
+              "target": "attempt.reconcile"
+            }
+          ]
+        },
+        "description": "Record bounded operator reconciliation evidence for an attempt",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "actorId": "rs_00000000000000000000000001",
+              "operatorReference": "operator/example",
+              "attemptId": "missing",
+              "result": "unknown"
+            },
+            "kind": "error",
+            "name": "Missing local actor",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "attempt.reconcile",
+        "input": {
+          "properties": {
+            "actorId": {
+              "description": "Logical actor ID for this operation",
+              "type": "string"
+            },
+            "attemptId": {
+              "description": "Delivery attempt ID",
+              "type": "string"
+            },
+            "operatorReference": {
+              "description": "Bounded local operator evidence reference",
+              "type": "string"
+            },
+            "result": {
+              "description": "Observed provider consumption state",
+              "enum": [
+                "consumed",
+                "not_consumed",
+                "unknown"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "operatorReference",
+            "attemptId",
+            "result"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "recorded": {
+              "const": true
+            }
+          },
+          "required": [
+            "recorded"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "attempt",
+            "retry-allow"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "attempt",
+                "retry-allow"
+              ],
+              "source": "derived",
+              "target": "attempt.retry-allow"
+            }
+          ]
+        },
+        "description": "Record an explicit operator disposition allowing retry when no consumed evidence exists",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "actorId": "rs_00000000000000000000000001",
+              "operatorReference": "operator/example",
+              "attemptId": "missing"
+            },
+            "kind": "error",
+            "name": "Missing local actor",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "attempt.retry-allow",
+        "input": {
+          "properties": {
+            "actorId": {
+              "description": "Logical actor ID for this operation",
+              "type": "string"
+            },
+            "attemptId": {
+              "description": "Delivery attempt ID",
+              "type": "string"
+            },
+            "operatorReference": {
+              "description": "Bounded local operator evidence reference",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "operatorReference",
+            "attemptId"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "recorded": {
+              "const": true
+            }
+          },
+          "required": [
+            "recorded"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "attempt",
+            "show"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "attempt",
+                "show"
+              ],
+              "source": "derived",
+              "target": "attempt.show"
+            }
+          ]
+        },
+        "description": "Show a delivery attempt with bounded reconciliation and retry-disposition evidence",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "actorId": "rs_00000000000000000000000001",
+              "operatorReference": "operator/example",
+              "attemptId": "missing"
+            },
+            "kind": "error",
+            "name": "Missing local actor",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "attempt.show",
+        "input": {
+          "properties": {
+            "actorId": {
+              "description": "Logical actor ID for this operation",
+              "type": "string"
+            },
+            "afterReconciliationId": {
+              "description": "Return reconciliation evidence after this ID",
+              "type": "number"
+            },
+            "attemptId": {
+              "description": "Delivery attempt ID",
+              "type": "string"
+            },
+            "evidenceLimit": {
+              "default": 100,
+              "description": "Maximum reconciliation records to return",
+              "type": "number"
+            },
+            "operatorReference": {
+              "description": "Bounded local operator evidence reference",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "operatorReference",
+            "attemptId"
+          ],
+          "type": "object"
+        },
+        "intent": "read",
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "attempt": {
+              "properties": {
+                "acceptedNativeMessageId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "acceptedReceiptId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "attemptScope": {
+                  "type": "string"
+                },
+                "bindingGeneration": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "type": "string"
+                },
+                "messageId": {
+                  "type": "string"
+                },
+                "profileKey": {
+                  "type": "string"
+                },
+                "provider": {
+                  "enum": [
+                    "claude",
+                    "codex"
+                  ],
+                  "type": "string"
+                },
+                "reservedAt": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "accepted_pending",
+                    "rejected",
+                    "reserved",
+                    "submitting",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                "submissionStartedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "targetActorId": {
+                  "type": "string"
+                },
+                "targetNativeConversationId": {
+                  "type": "string"
+                },
+                "terminalEvidence": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "native_tool",
+                            "operator",
+                            "provider_evidence"
+                          ],
+                          "type": "string"
+                        },
+                        "reference": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "reference"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "unknownReason": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "connection_lost",
+                        "process_interrupted",
+                        "provider_result_unavailable",
+                        "timeout"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "acceptedNativeMessageId",
+                "acceptedReceiptId",
+                "attemptScope",
+                "bindingGeneration",
+                "id",
+                "idempotencyKey",
+                "messageId",
+                "profileKey",
+                "provider",
+                "reservedAt",
+                "status",
+                "submissionStartedAt",
+                "targetActorId",
+                "targetNativeConversationId",
+                "terminalEvidence",
+                "unknownReason"
+              ],
+              "type": "object"
+            },
+            "evidence": {
+              "properties": {
+                "attemptId": {
+                  "type": "string"
+                },
+                "nextAfterReconciliationId": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reconciliations": {
+                  "items": {
+                    "properties": {
+                      "id": {
+                        "type": "number"
+                      },
+                      "provenance": {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "native_tool",
+                              "operator",
+                              "provider_evidence"
+                            ],
+                            "type": "string"
+                          },
+                          "reference": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "reference"
+                        ],
+                        "type": "object"
+                      },
+                      "recordedAt": {
+                        "type": "string"
+                      },
+                      "result": {
+                        "enum": [
+                          "consumed",
+                          "not_consumed",
+                          "unknown"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "provenance",
+                      "recordedAt",
+                      "result"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "retryDisposition": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "provenance": {
+                          "properties": {
+                            "kind": {
+                              "const": "operator"
+                            },
+                            "reference": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "reference"
+                          ],
+                          "type": "object"
+                        },
+                        "recordedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "provenance",
+                        "recordedAt"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "attemptId",
+                "nextAfterReconciliationId",
+                "reconciliations",
+                "retryDisposition"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "attempt",
+            "evidence"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
             "event",
             "list"
           ],
@@ -1617,6 +2110,1350 @@
             "events",
             "nextCursor",
             "throughSequence"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "inbox",
+            "list"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "inbox",
+                "list"
+              ],
+              "source": "derived",
+              "target": "inbox.list"
+            }
+          ]
+        },
+        "description": "List a bounded page from one actor inbox as a local operator",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "actorId": "rs_00000000000000000000000001",
+              "operatorReference": "operator/example"
+            },
+            "kind": "error",
+            "name": "Missing local actor",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "inbox.list",
+        "input": {
+          "properties": {
+            "actorId": {
+              "description": "Logical actor ID for this operation",
+              "type": "string"
+            },
+            "after": {
+              "description": "Prior message ID cursor",
+              "type": "string"
+            },
+            "limit": {
+              "default": 50,
+              "description": "Maximum records to return, from 1 through 100",
+              "type": "number"
+            },
+            "operatorReference": {
+              "description": "Bounded local operator evidence reference",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "operatorReference"
+          ],
+          "type": "object"
+        },
+        "intent": "read",
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "messages": {
+              "items": {
+                "properties": {
+                  "activation": {
+                    "enum": [
+                      "inbox_only",
+                      "request_delivery"
+                    ],
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "createdAt": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "idempotencyKey": {
+                    "type": "string"
+                  },
+                  "recipientActorId": {
+                    "type": "string"
+                  },
+                  "recipientAuthority": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "manage",
+                          "observe"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recipientBindingGeneration": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recipientNativeConversationId": {
+                    "type": "string"
+                  },
+                  "recipientProfileKey": {
+                    "type": "string"
+                  },
+                  "recipientProvider": {
+                    "enum": [
+                      "claude",
+                      "codex"
+                    ],
+                    "type": "string"
+                  },
+                  "replyTo": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "senderActorId": {
+                    "type": "string"
+                  },
+                  "stationId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "activation",
+                  "body",
+                  "createdAt",
+                  "id",
+                  "idempotencyKey",
+                  "recipientActorId",
+                  "recipientAuthority",
+                  "recipientBindingGeneration",
+                  "recipientNativeConversationId",
+                  "recipientProfileKey",
+                  "recipientProvider",
+                  "replyTo",
+                  "senderActorId",
+                  "stationId"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "nextCursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "messages",
+            "nextCursor"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "message",
+            "ack"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "message",
+                "ack"
+              ],
+              "source": "derived",
+              "target": "message.ack"
+            }
+          ]
+        },
+        "description": "Acknowledge a message as an explicit local operator",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "actorId": "rs_00000000000000000000000001",
+              "messageId": "missing",
+              "operatorReference": "operator/example"
+            },
+            "kind": "error",
+            "name": "Missing local actor",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "message.ack",
+        "input": {
+          "properties": {
+            "actorId": {
+              "description": "Logical actor ID for this operation",
+              "type": "string"
+            },
+            "messageId": {
+              "description": "Message ID",
+              "type": "string"
+            },
+            "operatorReference": {
+              "description": "Bounded local operator evidence reference",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "operatorReference",
+            "messageId"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "fact": {
+              "properties": {
+                "actorId": {
+                  "type": "string"
+                },
+                "factType": {
+                  "enum": [
+                    "ack",
+                    "read",
+                    "reply"
+                  ],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "number"
+                },
+                "messageId": {
+                  "type": "string"
+                },
+                "provenance": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "native_tool",
+                        "operator",
+                        "provider_evidence"
+                      ],
+                      "type": "string"
+                    },
+                    "reference": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "reference"
+                  ],
+                  "type": "object"
+                },
+                "recordedAt": {
+                  "type": "string"
+                },
+                "relatedMessageId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "actorId",
+                "factType",
+                "id",
+                "messageId",
+                "provenance",
+                "recordedAt",
+                "relatedMessageId"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "fact"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "message",
+            "attempts"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "message",
+                "attempts"
+              ],
+              "source": "derived",
+              "target": "message.attempts"
+            }
+          ]
+        },
+        "description": "List a bounded page of delivery attempts for an actor-owned message",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "actorId": "rs_00000000000000000000000001",
+              "operatorReference": "operator/example",
+              "messageId": "missing"
+            },
+            "kind": "error",
+            "name": "Missing local actor",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "message.attempts",
+        "input": {
+          "properties": {
+            "actorId": {
+              "description": "Logical actor ID for this operation",
+              "type": "string"
+            },
+            "after": {
+              "description": "Prior attempt ID cursor",
+              "type": "string"
+            },
+            "limit": {
+              "default": 50,
+              "description": "Maximum records to return, from 1 through 100",
+              "type": "number"
+            },
+            "messageId": {
+              "description": "Message ID",
+              "type": "string"
+            },
+            "operatorReference": {
+              "description": "Bounded local operator evidence reference",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "operatorReference",
+            "messageId"
+          ],
+          "type": "object"
+        },
+        "intent": "read",
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "attempts": {
+              "items": {
+                "properties": {
+                  "acceptedNativeMessageId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "acceptedReceiptId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "attemptScope": {
+                    "type": "string"
+                  },
+                  "bindingGeneration": {
+                    "type": "number"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "idempotencyKey": {
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "type": "string"
+                  },
+                  "profileKey": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "enum": [
+                      "claude",
+                      "codex"
+                    ],
+                    "type": "string"
+                  },
+                  "reservedAt": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "accepted_pending",
+                      "rejected",
+                      "reserved",
+                      "submitting",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  },
+                  "submissionStartedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "targetActorId": {
+                    "type": "string"
+                  },
+                  "targetNativeConversationId": {
+                    "type": "string"
+                  },
+                  "terminalEvidence": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "native_tool",
+                              "operator",
+                              "provider_evidence"
+                            ],
+                            "type": "string"
+                          },
+                          "reference": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "reference"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "unknownReason": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "connection_lost",
+                          "process_interrupted",
+                          "provider_result_unavailable",
+                          "timeout"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "acceptedNativeMessageId",
+                  "acceptedReceiptId",
+                  "attemptScope",
+                  "bindingGeneration",
+                  "id",
+                  "idempotencyKey",
+                  "messageId",
+                  "profileKey",
+                  "provider",
+                  "reservedAt",
+                  "status",
+                  "submissionStartedAt",
+                  "targetActorId",
+                  "targetNativeConversationId",
+                  "terminalEvidence",
+                  "unknownReason"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "nextCursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "attempts",
+            "nextCursor"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "message",
+            "read"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "message",
+                "read"
+              ],
+              "source": "derived",
+              "target": "message.read"
+            }
+          ]
+        },
+        "description": "Record a read fact as an explicit local operator",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "actorId": "rs_00000000000000000000000001",
+              "messageId": "missing",
+              "operatorReference": "operator/example"
+            },
+            "kind": "error",
+            "name": "Missing local actor",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "message.read",
+        "input": {
+          "properties": {
+            "actorId": {
+              "description": "Logical actor ID for this operation",
+              "type": "string"
+            },
+            "messageId": {
+              "description": "Message ID",
+              "type": "string"
+            },
+            "operatorReference": {
+              "description": "Bounded local operator evidence reference",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "operatorReference",
+            "messageId"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "fact": {
+              "properties": {
+                "actorId": {
+                  "type": "string"
+                },
+                "factType": {
+                  "enum": [
+                    "ack",
+                    "read",
+                    "reply"
+                  ],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "number"
+                },
+                "messageId": {
+                  "type": "string"
+                },
+                "provenance": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "native_tool",
+                        "operator",
+                        "provider_evidence"
+                      ],
+                      "type": "string"
+                    },
+                    "reference": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "reference"
+                  ],
+                  "type": "object"
+                },
+                "recordedAt": {
+                  "type": "string"
+                },
+                "relatedMessageId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "actorId",
+                "factType",
+                "id",
+                "messageId",
+                "provenance",
+                "recordedAt",
+                "relatedMessageId"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "fact"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "message",
+            "reply"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "message",
+                "reply"
+              ],
+              "source": "derived",
+              "target": "message.reply"
+            }
+          ]
+        },
+        "description": "Reply to an actor-owned message as an explicit local operator",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "actorId": "rs_00000000000000000000000001",
+              "body": "Response",
+              "idempotencyKey": "example-reply",
+              "messageId": "missing",
+              "operatorReference": "operator/example"
+            },
+            "kind": "error",
+            "name": "Missing local actor",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "message.reply",
+        "input": {
+          "properties": {
+            "activation": {
+              "default": "inbox_only",
+              "description": "Store only or request a later delivery attempt",
+              "enum": [
+                "inbox_only",
+                "request_delivery"
+              ],
+              "type": "string"
+            },
+            "actorId": {
+              "description": "Logical actor ID for this operation",
+              "type": "string"
+            },
+            "body": {
+              "description": "Message body, limited to 64 KiB UTF-8 by the store",
+              "type": "string"
+            },
+            "idempotencyKey": {
+              "description": "Stable idempotency key for this actor and operation",
+              "type": "string"
+            },
+            "messageId": {
+              "description": "Message ID",
+              "type": "string"
+            },
+            "operatorReference": {
+              "description": "Bounded local operator evidence reference",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "operatorReference",
+            "body",
+            "idempotencyKey",
+            "messageId"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "message": {
+              "properties": {
+                "activation": {
+                  "enum": [
+                    "inbox_only",
+                    "request_delivery"
+                  ],
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "type": "string"
+                },
+                "recipientActorId": {
+                  "type": "string"
+                },
+                "recipientAuthority": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "manage",
+                        "observe"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "recipientBindingGeneration": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "recipientNativeConversationId": {
+                  "type": "string"
+                },
+                "recipientProfileKey": {
+                  "type": "string"
+                },
+                "recipientProvider": {
+                  "enum": [
+                    "claude",
+                    "codex"
+                  ],
+                  "type": "string"
+                },
+                "replyTo": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "senderActorId": {
+                  "type": "string"
+                },
+                "stationId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "activation",
+                "body",
+                "createdAt",
+                "id",
+                "idempotencyKey",
+                "recipientActorId",
+                "recipientAuthority",
+                "recipientBindingGeneration",
+                "recipientNativeConversationId",
+                "recipientProfileKey",
+                "recipientProvider",
+                "replyTo",
+                "senderActorId",
+                "stationId"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "message"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "message",
+            "send"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "message",
+                "send"
+              ],
+              "source": "derived",
+              "target": "message.send"
+            }
+          ]
+        },
+        "description": "Admit one addressed message as an explicit local operator",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "actorId": "rs_00000000000000000000000001",
+              "body": "Hello",
+              "idempotencyKey": "example-send",
+              "operatorReference": "operator/example",
+              "recipientReference": "recipient"
+            },
+            "kind": "error",
+            "name": "Missing local actor",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "message.send",
+        "input": {
+          "properties": {
+            "activation": {
+              "default": "inbox_only",
+              "description": "Store only or request a later delivery attempt",
+              "enum": [
+                "inbox_only",
+                "request_delivery"
+              ],
+              "type": "string"
+            },
+            "actorId": {
+              "description": "Logical actor ID for this operation",
+              "type": "string"
+            },
+            "body": {
+              "description": "Message body, limited to 64 KiB UTF-8 by the store",
+              "type": "string"
+            },
+            "idempotencyKey": {
+              "description": "Stable idempotency key for this actor and operation",
+              "type": "string"
+            },
+            "operatorReference": {
+              "description": "Bounded local operator evidence reference",
+              "type": "string"
+            },
+            "recipientProvider": {
+              "description": "Provider discriminator when the recipient reference is ambiguous",
+              "enum": [
+                "claude",
+                "codex"
+              ],
+              "type": "string"
+            },
+            "recipientReference": {
+              "description": "Recipient canonical logical ID, unique logical ID prefix, or alias in the sender station",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "operatorReference",
+            "body",
+            "idempotencyKey",
+            "recipientReference"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "message": {
+              "properties": {
+                "activation": {
+                  "enum": [
+                    "inbox_only",
+                    "request_delivery"
+                  ],
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "type": "string"
+                },
+                "recipientActorId": {
+                  "type": "string"
+                },
+                "recipientAuthority": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "manage",
+                        "observe"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "recipientBindingGeneration": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "recipientNativeConversationId": {
+                  "type": "string"
+                },
+                "recipientProfileKey": {
+                  "type": "string"
+                },
+                "recipientProvider": {
+                  "enum": [
+                    "claude",
+                    "codex"
+                  ],
+                  "type": "string"
+                },
+                "replyTo": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "senderActorId": {
+                  "type": "string"
+                },
+                "stationId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "activation",
+                "body",
+                "createdAt",
+                "id",
+                "idempotencyKey",
+                "recipientActorId",
+                "recipientAuthority",
+                "recipientBindingGeneration",
+                "recipientNativeConversationId",
+                "recipientProfileKey",
+                "recipientProvider",
+                "replyTo",
+                "senderActorId",
+                "stationId"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "message"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "message",
+            "show"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "message",
+                "show"
+              ],
+              "source": "derived",
+              "target": "message.show"
+            }
+          ]
+        },
+        "description": "Show one actor-owned message and a bounded fact page",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "actorId": "rs_00000000000000000000000001",
+              "messageId": "missing",
+              "operatorReference": "operator/example"
+            },
+            "kind": "error",
+            "name": "Missing local actor",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "message.show",
+        "input": {
+          "properties": {
+            "actorId": {
+              "description": "Logical actor ID for this operation",
+              "type": "string"
+            },
+            "afterFactId": {
+              "description": "Return facts after this fact ID",
+              "type": "number"
+            },
+            "factLimit": {
+              "default": 50,
+              "description": "Maximum facts to return",
+              "type": "number"
+            },
+            "messageId": {
+              "description": "Message ID",
+              "type": "string"
+            },
+            "operatorReference": {
+              "description": "Bounded local operator evidence reference",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "operatorReference",
+            "messageId"
+          ],
+          "type": "object"
+        },
+        "intent": "read",
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "facts": {
+              "items": {
+                "properties": {
+                  "actorId": {
+                    "type": "string"
+                  },
+                  "factType": {
+                    "enum": [
+                      "ack",
+                      "read",
+                      "reply"
+                    ],
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "number"
+                  },
+                  "messageId": {
+                    "type": "string"
+                  },
+                  "provenance": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "native_tool",
+                          "operator",
+                          "provider_evidence"
+                        ],
+                        "type": "string"
+                      },
+                      "reference": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "reference"
+                    ],
+                    "type": "object"
+                  },
+                  "recordedAt": {
+                    "type": "string"
+                  },
+                  "relatedMessageId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "actorId",
+                  "factType",
+                  "id",
+                  "messageId",
+                  "provenance",
+                  "recordedAt",
+                  "relatedMessageId"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "message": {
+              "properties": {
+                "activation": {
+                  "enum": [
+                    "inbox_only",
+                    "request_delivery"
+                  ],
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "type": "string"
+                },
+                "recipientActorId": {
+                  "type": "string"
+                },
+                "recipientAuthority": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "manage",
+                        "observe"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "recipientBindingGeneration": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "recipientNativeConversationId": {
+                  "type": "string"
+                },
+                "recipientProfileKey": {
+                  "type": "string"
+                },
+                "recipientProvider": {
+                  "enum": [
+                    "claude",
+                    "codex"
+                  ],
+                  "type": "string"
+                },
+                "replyTo": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "senderActorId": {
+                  "type": "string"
+                },
+                "stationId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "activation",
+                "body",
+                "createdAt",
+                "id",
+                "idempotencyKey",
+                "recipientActorId",
+                "recipientAuthority",
+                "recipientBindingGeneration",
+                "recipientNativeConversationId",
+                "recipientProfileKey",
+                "recipientProvider",
+                "replyTo",
+                "senderActorId",
+                "stationId"
+              ],
+              "type": "object"
+            },
+            "nextAfterFactId": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "facts",
+            "message",
+            "nextAfterFactId"
           ],
           "type": "object"
         },
@@ -3187,6 +5024,398 @@
           "trailId": "agent.show"
         },
         {
+          "description": "Record bounded operator reconciliation evidence for an attempt",
+          "exportName": "attemptReconcile",
+          "input": {
+            "properties": {
+              "actorId": {
+                "description": "Logical actor ID for this operation",
+                "type": "string"
+              },
+              "attemptId": {
+                "description": "Delivery attempt ID",
+                "type": "string"
+              },
+              "operatorReference": {
+                "description": "Bounded local operator evidence reference",
+                "type": "string"
+              },
+              "result": {
+                "description": "Observed provider consumption state",
+                "enum": [
+                  "consumed",
+                  "not_consumed",
+                  "unknown"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "actorId",
+              "operatorReference",
+              "attemptId",
+              "result"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "recorded": {
+                "const": true
+              }
+            },
+            "required": [
+              "recorded"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "attempt.reconcile"
+        },
+        {
+          "description": "Record an explicit operator disposition allowing retry when no consumed evidence exists",
+          "exportName": "attemptRetryAllow",
+          "input": {
+            "properties": {
+              "actorId": {
+                "description": "Logical actor ID for this operation",
+                "type": "string"
+              },
+              "attemptId": {
+                "description": "Delivery attempt ID",
+                "type": "string"
+              },
+              "operatorReference": {
+                "description": "Bounded local operator evidence reference",
+                "type": "string"
+              }
+            },
+            "required": [
+              "actorId",
+              "operatorReference",
+              "attemptId"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "recorded": {
+                "const": true
+              }
+            },
+            "required": [
+              "recorded"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "attempt.retry-allow"
+        },
+        {
+          "description": "Show a delivery attempt with bounded reconciliation and retry-disposition evidence",
+          "exportName": "attemptShow",
+          "input": {
+            "properties": {
+              "actorId": {
+                "description": "Logical actor ID for this operation",
+                "type": "string"
+              },
+              "afterReconciliationId": {
+                "description": "Return reconciliation evidence after this ID",
+                "type": "number"
+              },
+              "attemptId": {
+                "description": "Delivery attempt ID",
+                "type": "string"
+              },
+              "evidenceLimit": {
+                "default": 100,
+                "description": "Maximum reconciliation records to return",
+                "type": "number"
+              },
+              "operatorReference": {
+                "description": "Bounded local operator evidence reference",
+                "type": "string"
+              }
+            },
+            "required": [
+              "actorId",
+              "operatorReference",
+              "attemptId"
+            ],
+            "type": "object"
+          },
+          "intent": "read",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "attempt": {
+                "properties": {
+                  "acceptedNativeMessageId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "acceptedReceiptId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "attemptScope": {
+                    "type": "string"
+                  },
+                  "bindingGeneration": {
+                    "type": "number"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "idempotencyKey": {
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "type": "string"
+                  },
+                  "profileKey": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "enum": [
+                      "claude",
+                      "codex"
+                    ],
+                    "type": "string"
+                  },
+                  "reservedAt": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "accepted_pending",
+                      "rejected",
+                      "reserved",
+                      "submitting",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  },
+                  "submissionStartedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "targetActorId": {
+                    "type": "string"
+                  },
+                  "targetNativeConversationId": {
+                    "type": "string"
+                  },
+                  "terminalEvidence": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "native_tool",
+                              "operator",
+                              "provider_evidence"
+                            ],
+                            "type": "string"
+                          },
+                          "reference": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "reference"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "unknownReason": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "connection_lost",
+                          "process_interrupted",
+                          "provider_result_unavailable",
+                          "timeout"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "acceptedNativeMessageId",
+                  "acceptedReceiptId",
+                  "attemptScope",
+                  "bindingGeneration",
+                  "id",
+                  "idempotencyKey",
+                  "messageId",
+                  "profileKey",
+                  "provider",
+                  "reservedAt",
+                  "status",
+                  "submissionStartedAt",
+                  "targetActorId",
+                  "targetNativeConversationId",
+                  "terminalEvidence",
+                  "unknownReason"
+                ],
+                "type": "object"
+              },
+              "evidence": {
+                "properties": {
+                  "attemptId": {
+                    "type": "string"
+                  },
+                  "nextAfterReconciliationId": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reconciliations": {
+                    "items": {
+                      "properties": {
+                        "id": {
+                          "type": "number"
+                        },
+                        "provenance": {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "native_tool",
+                                "operator",
+                                "provider_evidence"
+                              ],
+                              "type": "string"
+                            },
+                            "reference": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "reference"
+                          ],
+                          "type": "object"
+                        },
+                        "recordedAt": {
+                          "type": "string"
+                        },
+                        "result": {
+                          "enum": [
+                            "consumed",
+                            "not_consumed",
+                            "unknown"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "provenance",
+                        "recordedAt",
+                        "result"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "retryDisposition": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "provenance": {
+                            "properties": {
+                              "kind": {
+                                "const": "operator"
+                              },
+                              "reference": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "reference"
+                            ],
+                            "type": "object"
+                          },
+                          "recordedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "provenance",
+                          "recordedAt"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "attemptId",
+                  "nextAfterReconciliationId",
+                  "reconciliations",
+                  "retryDisposition"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "attempt",
+              "evidence"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "attempt.show"
+        },
+        {
           "description": "List a bounded fixed-snapshot event timeline for one exact local agent",
           "exportName": "eventList",
           "input": {
@@ -3358,6 +5587,1113 @@
             "store.identity"
           ],
           "trailId": "event.list"
+        },
+        {
+          "description": "List a bounded page from one actor inbox as a local operator",
+          "exportName": "inboxList",
+          "input": {
+            "properties": {
+              "actorId": {
+                "description": "Logical actor ID for this operation",
+                "type": "string"
+              },
+              "after": {
+                "description": "Prior message ID cursor",
+                "type": "string"
+              },
+              "limit": {
+                "default": 50,
+                "description": "Maximum records to return, from 1 through 100",
+                "type": "number"
+              },
+              "operatorReference": {
+                "description": "Bounded local operator evidence reference",
+                "type": "string"
+              }
+            },
+            "required": [
+              "actorId",
+              "operatorReference"
+            ],
+            "type": "object"
+          },
+          "intent": "read",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "messages": {
+                "items": {
+                  "properties": {
+                    "activation": {
+                      "enum": [
+                        "inbox_only",
+                        "request_delivery"
+                      ],
+                      "type": "string"
+                    },
+                    "body": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "idempotencyKey": {
+                      "type": "string"
+                    },
+                    "recipientActorId": {
+                      "type": "string"
+                    },
+                    "recipientAuthority": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "manage",
+                            "observe"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "recipientBindingGeneration": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "recipientNativeConversationId": {
+                      "type": "string"
+                    },
+                    "recipientProfileKey": {
+                      "type": "string"
+                    },
+                    "recipientProvider": {
+                      "enum": [
+                        "claude",
+                        "codex"
+                      ],
+                      "type": "string"
+                    },
+                    "replyTo": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "senderActorId": {
+                      "type": "string"
+                    },
+                    "stationId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "activation",
+                    "body",
+                    "createdAt",
+                    "id",
+                    "idempotencyKey",
+                    "recipientActorId",
+                    "recipientAuthority",
+                    "recipientBindingGeneration",
+                    "recipientNativeConversationId",
+                    "recipientProfileKey",
+                    "recipientProvider",
+                    "replyTo",
+                    "senderActorId",
+                    "stationId"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "nextCursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "messages",
+              "nextCursor"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "inbox.list"
+        },
+        {
+          "description": "Acknowledge a message as an explicit local operator",
+          "exportName": "messageAck",
+          "input": {
+            "properties": {
+              "actorId": {
+                "description": "Logical actor ID for this operation",
+                "type": "string"
+              },
+              "messageId": {
+                "description": "Message ID",
+                "type": "string"
+              },
+              "operatorReference": {
+                "description": "Bounded local operator evidence reference",
+                "type": "string"
+              }
+            },
+            "required": [
+              "actorId",
+              "operatorReference",
+              "messageId"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "fact": {
+                "properties": {
+                  "actorId": {
+                    "type": "string"
+                  },
+                  "factType": {
+                    "enum": [
+                      "ack",
+                      "read",
+                      "reply"
+                    ],
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "number"
+                  },
+                  "messageId": {
+                    "type": "string"
+                  },
+                  "provenance": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "native_tool",
+                          "operator",
+                          "provider_evidence"
+                        ],
+                        "type": "string"
+                      },
+                      "reference": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "reference"
+                    ],
+                    "type": "object"
+                  },
+                  "recordedAt": {
+                    "type": "string"
+                  },
+                  "relatedMessageId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "actorId",
+                  "factType",
+                  "id",
+                  "messageId",
+                  "provenance",
+                  "recordedAt",
+                  "relatedMessageId"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "fact"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "message.ack"
+        },
+        {
+          "description": "List a bounded page of delivery attempts for an actor-owned message",
+          "exportName": "messageAttempts",
+          "input": {
+            "properties": {
+              "actorId": {
+                "description": "Logical actor ID for this operation",
+                "type": "string"
+              },
+              "after": {
+                "description": "Prior attempt ID cursor",
+                "type": "string"
+              },
+              "limit": {
+                "default": 50,
+                "description": "Maximum records to return, from 1 through 100",
+                "type": "number"
+              },
+              "messageId": {
+                "description": "Message ID",
+                "type": "string"
+              },
+              "operatorReference": {
+                "description": "Bounded local operator evidence reference",
+                "type": "string"
+              }
+            },
+            "required": [
+              "actorId",
+              "operatorReference",
+              "messageId"
+            ],
+            "type": "object"
+          },
+          "intent": "read",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "attempts": {
+                "items": {
+                  "properties": {
+                    "acceptedNativeMessageId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "acceptedReceiptId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "attemptScope": {
+                      "type": "string"
+                    },
+                    "bindingGeneration": {
+                      "type": "number"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "idempotencyKey": {
+                      "type": "string"
+                    },
+                    "messageId": {
+                      "type": "string"
+                    },
+                    "profileKey": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "enum": [
+                        "claude",
+                        "codex"
+                      ],
+                      "type": "string"
+                    },
+                    "reservedAt": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "accepted_pending",
+                        "rejected",
+                        "reserved",
+                        "submitting",
+                        "unknown"
+                      ],
+                      "type": "string"
+                    },
+                    "submissionStartedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "targetActorId": {
+                      "type": "string"
+                    },
+                    "targetNativeConversationId": {
+                      "type": "string"
+                    },
+                    "terminalEvidence": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "native_tool",
+                                "operator",
+                                "provider_evidence"
+                              ],
+                              "type": "string"
+                            },
+                            "reference": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "reference"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unknownReason": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "connection_lost",
+                            "process_interrupted",
+                            "provider_result_unavailable",
+                            "timeout"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "acceptedNativeMessageId",
+                    "acceptedReceiptId",
+                    "attemptScope",
+                    "bindingGeneration",
+                    "id",
+                    "idempotencyKey",
+                    "messageId",
+                    "profileKey",
+                    "provider",
+                    "reservedAt",
+                    "status",
+                    "submissionStartedAt",
+                    "targetActorId",
+                    "targetNativeConversationId",
+                    "terminalEvidence",
+                    "unknownReason"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "nextCursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "attempts",
+              "nextCursor"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "message.attempts"
+        },
+        {
+          "description": "Record a read fact as an explicit local operator",
+          "exportName": "messageRead",
+          "input": {
+            "properties": {
+              "actorId": {
+                "description": "Logical actor ID for this operation",
+                "type": "string"
+              },
+              "messageId": {
+                "description": "Message ID",
+                "type": "string"
+              },
+              "operatorReference": {
+                "description": "Bounded local operator evidence reference",
+                "type": "string"
+              }
+            },
+            "required": [
+              "actorId",
+              "operatorReference",
+              "messageId"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "fact": {
+                "properties": {
+                  "actorId": {
+                    "type": "string"
+                  },
+                  "factType": {
+                    "enum": [
+                      "ack",
+                      "read",
+                      "reply"
+                    ],
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "number"
+                  },
+                  "messageId": {
+                    "type": "string"
+                  },
+                  "provenance": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "native_tool",
+                          "operator",
+                          "provider_evidence"
+                        ],
+                        "type": "string"
+                      },
+                      "reference": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "reference"
+                    ],
+                    "type": "object"
+                  },
+                  "recordedAt": {
+                    "type": "string"
+                  },
+                  "relatedMessageId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "actorId",
+                  "factType",
+                  "id",
+                  "messageId",
+                  "provenance",
+                  "recordedAt",
+                  "relatedMessageId"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "fact"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "message.read"
+        },
+        {
+          "description": "Reply to an actor-owned message as an explicit local operator",
+          "exportName": "messageReply",
+          "input": {
+            "properties": {
+              "activation": {
+                "default": "inbox_only",
+                "description": "Store only or request a later delivery attempt",
+                "enum": [
+                  "inbox_only",
+                  "request_delivery"
+                ],
+                "type": "string"
+              },
+              "actorId": {
+                "description": "Logical actor ID for this operation",
+                "type": "string"
+              },
+              "body": {
+                "description": "Message body, limited to 64 KiB UTF-8 by the store",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "description": "Stable idempotency key for this actor and operation",
+                "type": "string"
+              },
+              "messageId": {
+                "description": "Message ID",
+                "type": "string"
+              },
+              "operatorReference": {
+                "description": "Bounded local operator evidence reference",
+                "type": "string"
+              }
+            },
+            "required": [
+              "actorId",
+              "operatorReference",
+              "body",
+              "idempotencyKey",
+              "messageId"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "message": {
+                "properties": {
+                  "activation": {
+                    "enum": [
+                      "inbox_only",
+                      "request_delivery"
+                    ],
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "createdAt": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "idempotencyKey": {
+                    "type": "string"
+                  },
+                  "recipientActorId": {
+                    "type": "string"
+                  },
+                  "recipientAuthority": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "manage",
+                          "observe"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recipientBindingGeneration": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recipientNativeConversationId": {
+                    "type": "string"
+                  },
+                  "recipientProfileKey": {
+                    "type": "string"
+                  },
+                  "recipientProvider": {
+                    "enum": [
+                      "claude",
+                      "codex"
+                    ],
+                    "type": "string"
+                  },
+                  "replyTo": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "senderActorId": {
+                    "type": "string"
+                  },
+                  "stationId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "activation",
+                  "body",
+                  "createdAt",
+                  "id",
+                  "idempotencyKey",
+                  "recipientActorId",
+                  "recipientAuthority",
+                  "recipientBindingGeneration",
+                  "recipientNativeConversationId",
+                  "recipientProfileKey",
+                  "recipientProvider",
+                  "replyTo",
+                  "senderActorId",
+                  "stationId"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "message.reply"
+        },
+        {
+          "description": "Admit one addressed message as an explicit local operator",
+          "exportName": "messageSend",
+          "input": {
+            "properties": {
+              "activation": {
+                "default": "inbox_only",
+                "description": "Store only or request a later delivery attempt",
+                "enum": [
+                  "inbox_only",
+                  "request_delivery"
+                ],
+                "type": "string"
+              },
+              "actorId": {
+                "description": "Logical actor ID for this operation",
+                "type": "string"
+              },
+              "body": {
+                "description": "Message body, limited to 64 KiB UTF-8 by the store",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "description": "Stable idempotency key for this actor and operation",
+                "type": "string"
+              },
+              "operatorReference": {
+                "description": "Bounded local operator evidence reference",
+                "type": "string"
+              },
+              "recipientProvider": {
+                "description": "Provider discriminator when the recipient reference is ambiguous",
+                "enum": [
+                  "claude",
+                  "codex"
+                ],
+                "type": "string"
+              },
+              "recipientReference": {
+                "description": "Recipient canonical logical ID, unique logical ID prefix, or alias in the sender station",
+                "type": "string"
+              }
+            },
+            "required": [
+              "actorId",
+              "operatorReference",
+              "body",
+              "idempotencyKey",
+              "recipientReference"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "message": {
+                "properties": {
+                  "activation": {
+                    "enum": [
+                      "inbox_only",
+                      "request_delivery"
+                    ],
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "createdAt": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "idempotencyKey": {
+                    "type": "string"
+                  },
+                  "recipientActorId": {
+                    "type": "string"
+                  },
+                  "recipientAuthority": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "manage",
+                          "observe"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recipientBindingGeneration": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recipientNativeConversationId": {
+                    "type": "string"
+                  },
+                  "recipientProfileKey": {
+                    "type": "string"
+                  },
+                  "recipientProvider": {
+                    "enum": [
+                      "claude",
+                      "codex"
+                    ],
+                    "type": "string"
+                  },
+                  "replyTo": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "senderActorId": {
+                    "type": "string"
+                  },
+                  "stationId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "activation",
+                  "body",
+                  "createdAt",
+                  "id",
+                  "idempotencyKey",
+                  "recipientActorId",
+                  "recipientAuthority",
+                  "recipientBindingGeneration",
+                  "recipientNativeConversationId",
+                  "recipientProfileKey",
+                  "recipientProvider",
+                  "replyTo",
+                  "senderActorId",
+                  "stationId"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "message.send"
+        },
+        {
+          "description": "Show one actor-owned message and a bounded fact page",
+          "exportName": "messageShow",
+          "input": {
+            "properties": {
+              "actorId": {
+                "description": "Logical actor ID for this operation",
+                "type": "string"
+              },
+              "afterFactId": {
+                "description": "Return facts after this fact ID",
+                "type": "number"
+              },
+              "factLimit": {
+                "default": 50,
+                "description": "Maximum facts to return",
+                "type": "number"
+              },
+              "messageId": {
+                "description": "Message ID",
+                "type": "string"
+              },
+              "operatorReference": {
+                "description": "Bounded local operator evidence reference",
+                "type": "string"
+              }
+            },
+            "required": [
+              "actorId",
+              "operatorReference",
+              "messageId"
+            ],
+            "type": "object"
+          },
+          "intent": "read",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "facts": {
+                "items": {
+                  "properties": {
+                    "actorId": {
+                      "type": "string"
+                    },
+                    "factType": {
+                      "enum": [
+                        "ack",
+                        "read",
+                        "reply"
+                      ],
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "number"
+                    },
+                    "messageId": {
+                      "type": "string"
+                    },
+                    "provenance": {
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "native_tool",
+                            "operator",
+                            "provider_evidence"
+                          ],
+                          "type": "string"
+                        },
+                        "reference": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "reference"
+                      ],
+                      "type": "object"
+                    },
+                    "recordedAt": {
+                      "type": "string"
+                    },
+                    "relatedMessageId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "actorId",
+                    "factType",
+                    "id",
+                    "messageId",
+                    "provenance",
+                    "recordedAt",
+                    "relatedMessageId"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "message": {
+                "properties": {
+                  "activation": {
+                    "enum": [
+                      "inbox_only",
+                      "request_delivery"
+                    ],
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "createdAt": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "idempotencyKey": {
+                    "type": "string"
+                  },
+                  "recipientActorId": {
+                    "type": "string"
+                  },
+                  "recipientAuthority": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "manage",
+                          "observe"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recipientBindingGeneration": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recipientNativeConversationId": {
+                    "type": "string"
+                  },
+                  "recipientProfileKey": {
+                    "type": "string"
+                  },
+                  "recipientProvider": {
+                    "enum": [
+                      "claude",
+                      "codex"
+                    ],
+                    "type": "string"
+                  },
+                  "replyTo": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "senderActorId": {
+                    "type": "string"
+                  },
+                  "stationId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "activation",
+                  "body",
+                  "createdAt",
+                  "id",
+                  "idempotencyKey",
+                  "recipientActorId",
+                  "recipientAuthority",
+                  "recipientBindingGeneration",
+                  "recipientNativeConversationId",
+                  "recipientProfileKey",
+                  "recipientProvider",
+                  "replyTo",
+                  "senderActorId",
+                  "stationId"
+                ],
+                "type": "object"
+              },
+              "nextAfterFactId": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "facts",
+              "message",
+              "nextAfterFactId"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "message.show"
         },
         {
           "description": "Import a bounded batch of private native hook metadata into the local timeline",
@@ -3536,6 +6872,6 @@
     },
     "topoGraphSchemaVersion": 4
   },
-  "topoGraphHash": "456d9a21841dcad244ab2a7e890f95295ebdba3330631dbc18bc31a53971b746",
+  "topoGraphHash": "df7a01bf054318b64b98a2a854ebfea64aa4b494c6fdbf59eef11345c673a4b2",
   "version": 5
 }
