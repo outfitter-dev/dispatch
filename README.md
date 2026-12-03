@@ -44,7 +44,7 @@ the explicitly targeted **`radio-test`** session to protect existing user work.
 
 ## Development
 
-The foundation is qualified with Bun 1.4.2 and exact `@ontrails/*` 0.2.4
+The foundation is qualified with Bun 1.4.2 and exact `@ontrails/*` 0.4.1
 packages. Install from the committed lockfile:
 
 ```bash
@@ -81,7 +81,7 @@ When trail contracts or overlays change, regenerate and validate the committed
 topology artifact:
 
 ```bash
-bun run compile --permit '{"id":"local-dev","scopes":["topo:write"]}'
+bun run compile --permit '{"actors":[],"id":"local-dev","scopes":["topo:write"]}'
 bun run validate
 ```
 

@@ -162,9 +162,10 @@ describe('Claude MCP channel surface', () => {
         socketPath,
       },
       {
-        connect: (server) => {
+        connect: (factory) => {
+          const server = factory();
           server.oninitialized?.();
-          return Promise.resolve();
+          return Promise.resolve({ close: () => server.close() });
         },
         notify: (_server, event) => {
           notification = event;
@@ -206,6 +207,47 @@ describe('Claude MCP channel surface', () => {
     created.server.onclose?.();
     const stopped = await created.stop();
     expect(stopped.isOk()).toBe(true);
+    expect(() => lstatSync(socketPath)).toThrow();
+  });
+
+  test('creates fresh protocol instances and closes the owning stdio handle', async () => {
+    const socketPath = temporarySocket();
+    let closed = false;
+    const created = createClaudeChannelSurface(
+      actorMessagingApp,
+      {
+        actor: ownerActor,
+        authorizeActor: () => true,
+        authorizeDelivery: () => true,
+        include: [],
+        socketPath,
+      },
+      {
+        connect: async (factory) => {
+          const probe = factory();
+          const selected = factory();
+          expect(selected).not.toBe(probe);
+          probe.onclose?.();
+          const unready = await unixFetch(socketPath, '/v1/health');
+          expect(unready.status).toBe(503);
+          selected.oninitialized?.();
+          probe.onclose?.();
+          const ready = await unixFetch(socketPath, '/v1/health');
+          expect(ready.status).toBe(200);
+          return {
+            close: () => {
+              closed = true;
+              return Promise.resolve();
+            },
+          };
+        },
+      }
+    ).unwrap();
+    const connected = await created.connect();
+    expect(connected.isOk()).toBe(true);
+    const stopped = await created.stop();
+    expect(stopped.isOk()).toBe(true);
+    expect(closed).toBe(true);
     expect(() => lstatSync(socketPath)).toThrow();
   });
 
@@ -290,9 +332,10 @@ describe('Claude MCP channel surface', () => {
         socketPath,
       },
       {
-        connect: (server) => {
+        connect: (factory) => {
+          const server = factory();
           server.oninitialized?.();
-          return Promise.resolve();
+          return Promise.resolve({ close: () => server.close() });
         },
         notify: () => {
           notifications += 1;

@@ -132,6 +132,9 @@
           "type": "object"
         },
         "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
         "output": {
           "properties": {
             "authorizedAt": {
@@ -897,6 +900,9 @@
           "type": "object"
         },
         "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
         "output": {
           "properties": {
             "authority": {
@@ -2444,6 +2450,9 @@
           "type": "object"
         },
         "kind": "trail",
+        "meta": {
+          "correspondenceFact": "ack"
+        },
         "output": {
           "properties": {
             "fact": {
@@ -2830,6 +2839,9 @@
           "type": "object"
         },
         "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
         "output": {
           "properties": {
             "acceptedNativeMessageId": {
@@ -3035,6 +3047,9 @@
           "type": "object"
         },
         "kind": "trail",
+        "meta": {
+          "correspondenceFact": "read"
+        },
         "output": {
           "properties": {
             "fact": {
@@ -3932,6 +3947,9 @@
           "type": "object"
         },
         "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
         "output": {
           "properties": {
             "createdAt": {
@@ -7526,8 +7544,9 @@
         "template": "custom"
       }
     },
-    "topoGraphSchemaVersion": 4
+    "topoGraphSchemaVersion": 4,
+    "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "a206534d18ffde15fc4204260671e2d7f6fc62887da7c32748a8d06c1505ae4b",
+  "topoGraphHash": "24e3edca6ad3327b0756ce71c3f524e1582c022676bcd373ff6c10e38b448a69",
   "version": 5
 }

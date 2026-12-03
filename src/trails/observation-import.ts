@@ -9,7 +9,6 @@ import { importHookFile } from '../ingress/hook-file.js';
 import type { HookFileImportSummary } from '../ingress/hook-file.js';
 import { identityStoreResource } from '../services/identity.js';
 import { observationStoreFrom } from '../services/observations.js';
-import type { Station } from '../store/identity/types.js';
 import type { ObservationStore } from '../store/observations/store.js';
 
 export const observationImport = trail('observation.import', {
@@ -27,7 +26,7 @@ export const observationImport = trail('observation.import', {
   ],
   implementation: (input, context): Result<HookFileImportSummary, Error> => {
     const identity = identityStoreResource.from(context);
-    const station: Result<Station, Error> = identity.ensureStation({
+    const station = identity.ensureStation({
       name: input.station,
     });
     if (station.isErr()) {
