@@ -424,7 +424,7 @@ describe('Claude MCP channel surface', () => {
     expect(() => lstatSync(socketPath)).toThrow();
   });
 
-  test('becomes ready when a modern MCP client proceeds past discovery', async () => {
+  test('becomes ready after declining modern discovery and completing legacy initialization', async () => {
     const socketPath = temporarySocket();
     const child = Bun.spawn(['bun', 'bin/claude-channel.ts'], {
       cwd: appRoot,
@@ -448,14 +448,26 @@ describe('Claude MCP channel surface', () => {
         `${JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'server/discover', params })}\n`
       );
       const discovery = await stdout.read();
-      expect(decoder.decode(discovery.value)).toContain('supportedVersions');
+      expect(decoder.decode(discovery.value)).toContain('-32601');
       const discovering = await unixFetch(socketPath, '/v1/health');
       expect(discovering.status).toBe(503);
       child.stdin.write(
-        `${JSON.stringify({ id: 2, jsonrpc: '2.0', method: 'tools/list', params })}\n`
+        `${JSON.stringify({
+          id: 2,
+          jsonrpc: '2.0',
+          method: 'initialize',
+          params: {
+            capabilities: {},
+            clientInfo: { name: 'claude-channel-test', version: '0.1.0' },
+            protocolVersion: '2025-06-18',
+          },
+        })}\n`
       );
-      const tools = await stdout.read();
-      expect(decoder.decode(tools.value)).toContain('dispatch_next_inbox_list');
+      const initialization = await stdout.read();
+      expect(decoder.decode(initialization.value)).toContain('claude/channel');
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`
+      );
       await waitForHealth(socketPath, 200);
     } finally {
       child.stdin.end();

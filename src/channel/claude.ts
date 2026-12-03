@@ -164,21 +164,9 @@ const surfaceResult = (
     const connectTransport = server.connect.bind(server);
     server.connect = async (transport) => {
       await connectTransport(transport);
-      const receive = transport.onmessage;
-      // oxlint-disable-next-line unicorn/prefer-add-event-listener -- The SDK transport exposes a callback, not an EventTarget.
-      transport.onmessage = (message, extra) => {
-        // Modern stdio pins the discovery instance before dispatching
-        // tools/list. Discovery alone does not establish readiness.
-        if (
-          'id' in message &&
-          'method' in message &&
-          message.method === 'tools/list' &&
-          server.getNegotiatedProtocolVersion() === '2026-07-28'
-        ) {
-          markReady();
-        }
-        receive?.(message, extra);
-      };
+      // Claude's channel extension requires legacy MCP. Decline the SDK's
+      // discovery probe so Claude falls back to initialize for this server.
+      server.removeRequestHandler('server/discover');
     };
     // oxlint-disable-next-line unicorn/prefer-add-event-listener -- MCP SDK lifecycle callback property.
     server.onclose = () => {
