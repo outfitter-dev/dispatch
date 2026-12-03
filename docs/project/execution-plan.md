@@ -43,3 +43,16 @@ consumer link. Reuse existing canonical work. The current scaffold research
 identified [TRL-1360](https://linear.app/outfitter/issue/TRL-1360) as the existing
 record for stale release numbers in install examples, not a reason to duplicate
 the issue or block the supported published-package bootstrap.
+
+## Authorized early global capture
+
+On 2026-10-26 Matt explicitly authorized global Claude and Codex hooks, provided
+collector failures never block the native process. [DIS-106](https://linear.app/outfitter/issue/DIS-106)
+tracks this bounded exception to the earlier probe-only setup: a local,
+metadata-only capture feed, preserved existing hooks, hard execution bounds,
+and native verification in `radio-test`. This authorization does not expand
+DIS-98 into permission for unrelated global changes.
+
+DIS-106 can proceed before the identity database. Its files are provisional
+observation evidence for DIS-100; they do not establish logical identity,
+Rex ownership, state projection, delivery, or acknowledgment.

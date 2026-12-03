@@ -5,8 +5,9 @@ Updated: 2026-10-26.
 Dispatch Next has a private project repository, curated design record, and a
 runnable Trails foundation under DIS-97. The foundation provides one public
 read-only contract plus real CLI/MCP entrypoints and verification tooling. It
-does not implement agent identity, provider events, messaging, storage, a daemon,
-or UI. Earlier SessionStart and Codex-fork probes remain evidence for those
+does not implement agent identity, durable state projection, messaging, a daemon,
+or UI. DIS-106 adds a separate provisional native-hook capture feed; it is not
+the planned identity/event database. Earlier SessionStart and Codex-fork probes remain evidence for those
 narrow behaviors only.
 
 ## Current decisions
@@ -85,6 +86,21 @@ native integration assumptions alongside it. Linear owns live execution status.
   assertion now uses supported syntax, and real subprocess tests cover the
   actual surface. The framework fix remains upstream work.
 
+## Early global observation
+
+Matt subsequently authorized global Claude/Codex hooks so evidence can accumulate
+now, with an explicit fail-open requirement. [DIS-106](https://linear.app/outfitter/issue/DIS-106)
+adds a metadata-only collector installed independently of this checkout. Both
+user configurations preserve their existing hooks and settings. The pinned
+timeout wrapper bounds execution and returns success on collector failure.
+Fresh local Claude and Codex sessions each produced a verified
+SessionStart → UserPromptSubmit → Stop → SessionEnd chain; tool and failure
+event registrations remain unexercised in this first probe.
+See [installation and rollback](global-hook-capture.md) and the
+[native evidence](proofs/2026-10-26-global-hook-capture.md). This authorization
+does not include messaging, global authentication changes, shared restarts, or
+original Dispatch migration.
+
 ## Next proof
 
 Use disposable Claude and Codex agents inside the explicitly targeted
@@ -143,8 +159,6 @@ repository is the working location while product naming remains open.
 - What exact Rex identity and input protections are available for a safe terminal
   fallback, especially around human drafts, approvals, overlays, and stale
   process generations?
-- Which hook events belong in the first observational collector, and which
-  context/control hooks should wait until the message model exists?
 - Should the first UI be a small browser console, Rex-native surface, or a thin
   combination after the CLI and data model are proven?
 - Where should the durable boundary sit between future Radio correspondence and
