@@ -18,6 +18,8 @@ Start with [Project status](status.md), then use:
   bounds, local capture location, and rollback.
 - [First native provider probe](proofs/2026-10-26-native-provider-probe.md) for
   the bounded Codex queue/ACK proof, Claude observation, and remaining limits.
+- [Durable observation](observation-store.md) for bounded imports, provenance,
+  state semantics, and recovery behavior.
 - [Stable identity store](identity-store.md) for DIS-99 schema, reference rules,
   resource path, and generation semantics.
 - [Architecture](architecture.md) for the proposed product, identity, storage,
