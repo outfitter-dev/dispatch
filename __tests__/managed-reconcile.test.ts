@@ -17,7 +17,7 @@ import { ensureRexWorkspace } from '../src/runtime/rex-workspace.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { InboxStore } from '../src/store/inbox/store.js';
 
-const fixture = (path = ':memory:') => {
+const fixture = (path = ':memory:', start = true) => {
   const identity = openIdentityStore(path).unwrap();
   let created = false;
   const workspace = ensureRexWorkspace(
@@ -62,10 +62,12 @@ const fixture = (path = ':memory:') => {
     operatorReference: 'test:reconcile',
     workspace,
   };
-  launchManagedAgent(identity, request, {
-    launch: () => runtime,
-    verify: () => true,
-  }).unwrap();
+  if (start) {
+    launchManagedAgent(identity, request, {
+      launch: () => runtime,
+      verify: () => true,
+    }).unwrap();
+  }
   const block: ManagedRexBlock = {
     blockId: runtime.blockId,
     process: {
@@ -306,6 +308,202 @@ test('a launch changed during inspection cannot be closed by an older observatio
     });
     expect(result.isErr()).toBe(true);
     expect(f.state()).toBe('ready');
+  } finally {
+    f.identity.close();
+  }
+});
+
+test('window-only launch receipts close after exact complete absence and permit a fresh unused generation', () => {
+  const f = fixture(':memory:', false);
+  try {
+    expect(
+      launchManagedAgent(f.identity, f.request, {
+        launch: (_target, recordWindow) => {
+          recordWindow({
+            blockId: f.runtime.blockId,
+            windowId: f.runtime.windowId,
+          });
+          throw new Error('process exited before identity verification');
+        },
+        verify: () => false,
+      }).isErr()
+    ).toBe(true);
+    expect(
+      f.reconcile({ ...f.snapshot, blocks: [], complete: false })?.state
+    ).toBe('unknown');
+    expect(f.reconcile()?.state).toBe('unknown');
+    expect(f.state()).toBe('pending');
+    expect(f.reconcile({ ...f.snapshot, blocks: [] })).toMatchObject({
+      exitVerified: false,
+      lifecycleClosed: true,
+      state: 'missing',
+    });
+    expect(
+      f.identity.currentBinding(f.request.canonicalConversationId).unwrap()
+    ).toBeNull();
+    const retry = launchManagedAgent(
+      f.identity,
+      { ...f.request, idempotencyKey: 'fresh-key' },
+      {
+        launch: () => f.runtime,
+        verify: () => true,
+      }
+    ).unwrap();
+    expect(retry.generation).toBe(1);
+    expect(recentManagedClosures(f.identity, f.request.stationId)).toHaveLength(
+      1
+    );
+    expect(
+      launchManagedAgent(f.identity, f.request, {
+        launch: () => {
+          throw new Error('old key must never relaunch');
+        },
+        verify: () => true,
+      }).isErr()
+    ).toBe(true);
+  } finally {
+    f.identity.close();
+  }
+});
+
+test('receipt-less reconciliation cannot block a definite pre-create refusal and qualifying retry', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dispatch-reconcile-skip-'));
+  const path = join(directory, 'identity.db');
+  const f = fixture(path, false);
+  const competing = openIdentityStore(path).unwrap();
+  try {
+    const skipped = launchManagedAgent(f.identity, f.request, {
+      launch: () => {
+        expect(
+          reconcileManagedLaunches(competing, f.request.stationId, {
+            inspect: () => {
+              throw new Error('there is no resource receipt');
+            },
+          }).unwrap()[0]?.state
+        ).toBe('unknown');
+        return null;
+      },
+      verify: () => false,
+    });
+    expect(skipped.isErr()).toBe(true);
+    expect(f.state()).toBeUndefined();
+    expect(
+      f.identity
+        .databaseConnection()
+        .query('SELECT 1 FROM managed_rex_reconciliations')
+        .get()
+    ).toBeNull();
+    expect(
+      launchManagedAgent(f.identity, f.request, {
+        launch: () => f.runtime,
+        verify: () => true,
+      }).unwrap().generation
+    ).toBe(1);
+  } finally {
+    competing.close();
+    f.identity.close();
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+test('closing a full pending receipt fences late finalization and leaves its generation available', () => {
+  const f = fixture(':memory:', false);
+  try {
+    const expired = launchManagedAgent(f.identity, f.request, {
+      launch: () => f.runtime,
+      verify: () => {
+        expect(f.reconcile({ ...f.snapshot, blocks: [] })).toMatchObject({
+          lifecycleClosed: true,
+          state: 'missing',
+        });
+        return true;
+      },
+    });
+    expect(expired.isErr()).toBe(true);
+    expect(
+      f.identity.currentBinding(f.request.canonicalConversationId).unwrap()
+    ).toBeNull();
+    expect(f.state()).toBe('closed');
+
+    const retry = launchManagedAgent(
+      f.identity,
+      { ...f.request, idempotencyKey: 'after-late-finalization' },
+      { launch: () => f.runtime, verify: () => true }
+    ).unwrap();
+    expect(retry.generation).toBe(1);
+  } finally {
+    f.identity.close();
+  }
+});
+
+test('upgrades released launch uniqueness losslessly while retaining closure evidence', () => {
+  const f = fixture();
+  try {
+    const database = f.identity.databaseConnection();
+    // Reproduce the released DIS-125 schema, including its table-level unique constraint.
+    database.run(`CREATE TABLE legacy_launches (
+      station_id TEXT NOT NULL REFERENCES stations(id), idempotency_key TEXT NOT NULL,
+      conversation_id TEXT NOT NULL REFERENCES conversations(id), generation INTEGER NOT NULL CHECK(generation > 0),
+      intent TEXT NOT NULL, receipt TEXT, state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending', 'ready', 'closed')),
+      PRIMARY KEY(station_id, idempotency_key), UNIQUE(conversation_id, generation),
+      CHECK(state <> 'ready' OR receipt IS NOT NULL)
+    ) STRICT;
+    INSERT INTO legacy_launches SELECT * FROM managed_rex_launches;
+    DROP TABLE managed_rex_launches;
+    ALTER TABLE legacy_launches RENAME TO managed_rex_launches;
+    CREATE UNIQUE INDEX managed_rex_launches_active_conversation ON managed_rex_launches(conversation_id) WHERE state <> 'closed';
+    CREATE TABLE managed_rex_reconciliations (
+      station_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, evidence TEXT NOT NULL,
+      PRIMARY KEY(station_id, idempotency_key),
+      FOREIGN KEY(station_id, idempotency_key) REFERENCES managed_rex_launches(station_id, idempotency_key)
+    ) STRICT;`);
+    database.run(`INSERT INTO managed_rex_reconciliations VALUES (?, ?, ?)`, [
+      f.request.stationId,
+      f.request.idempotencyKey,
+      'preserved evidence',
+    ]);
+    const before = database.query('SELECT * FROM managed_rex_launches').all();
+    expect(
+      launchManagedAgent(f.identity, f.request, {
+        launch: () => {
+          throw new Error('replay');
+        },
+        verify: () => true,
+      }).isOk()
+    ).toBe(true);
+    expect(database.query('SELECT * FROM managed_rex_launches').all()).toEqual(
+      before
+    );
+    expect(
+      database
+        .query<{ evidence: string }, []>(
+          'SELECT evidence FROM managed_rex_reconciliations'
+        )
+        .get()?.evidence
+    ).toBe('preserved evidence');
+    expect(database.query('PRAGMA foreign_key_check').all()).toEqual([]);
+    expect(
+      database.query<{ foreign_keys: number }, []>('PRAGMA foreign_keys').get()
+        ?.foreign_keys
+    ).toBe(1);
+    expect(f.reconcile({ ...f.snapshot, blocks: [] })?.state).toBe('missing');
+    expect(
+      launchManagedAgent(
+        f.identity,
+        { ...f.request, expectedGeneration: 1, idempotencyKey: 'next' },
+        {
+          launch: () => ({ ...f.runtime, blockId: 'block:next' }),
+          verify: () => true,
+        }
+      ).isOk()
+    ).toBe(true);
+    expect(
+      database
+        .query<{ sql: string }, []>(
+          "SELECT sql FROM sqlite_master WHERE name = 'managed_rex_launches'"
+        )
+        .get()?.sql
+    ).not.toMatch(/UNIQUE\s*\(conversation_id, generation\)/i);
   } finally {
     f.identity.close();
   }

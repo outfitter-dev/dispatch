@@ -12,6 +12,7 @@ import type { IdentityStore } from '../store/identity/store.js';
 import type { RuntimeBinding } from '../store/identity/types.js';
 import { transactionResult } from '../store/identity/transaction.js';
 import type { OwnedWorkspace } from './rex-workspace.js';
+import { migrateManagedLaunches } from './managed-launch-schema.js';
 
 export type ManagedLaunchRequest = AuthorizeAgentInput &
   Readonly<{
@@ -60,21 +61,6 @@ interface LaunchRow {
   receipt: string | null;
   state: 'closed' | 'pending' | 'ready';
 }
-
-const migration = `CREATE TABLE IF NOT EXISTS managed_rex_launches (
-  station_id TEXT NOT NULL REFERENCES stations(id),
-  idempotency_key TEXT NOT NULL,
-  conversation_id TEXT NOT NULL REFERENCES conversations(id),
-  generation INTEGER NOT NULL CHECK(generation > 0),
-  intent TEXT NOT NULL,
-  receipt TEXT,
-  state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending', 'ready', 'closed')),
-  PRIMARY KEY(station_id, idempotency_key),
-  UNIQUE(conversation_id, generation),
-  CHECK(state <> 'ready' OR receipt IS NOT NULL)
-) STRICT;
-CREATE UNIQUE INDEX IF NOT EXISTS managed_rex_launches_active_conversation
-  ON managed_rex_launches(conversation_id) WHERE state <> 'closed';`;
 
 const hold = (message: string) =>
   Trails.Result.err(new Trails.ConflictError(message));
@@ -235,7 +221,7 @@ export const launchManagedAgent = (
     if (owned === null) {
       return hold('The workspace has no matching durable ownership record');
     }
-    database.run(migration);
+    migrateManagedLaunches(database);
     const target = targetFor(request);
     const intent = JSON.stringify({
       operatorReference: validation.value,

@@ -6,7 +6,9 @@ import type { IdentityStore } from '../store/identity/store.js';
 import type {
   ManagedLaunchTarget,
   RexLaunchReceipt,
+  RexLaunchWindow,
 } from './managed-launch.js';
+import { migrateManagedLaunches } from './managed-launch-schema.js';
 
 export type ManagedRexBlock = Readonly<{
   blockId: string;
@@ -31,7 +33,7 @@ export type ManagedRexSnapshot = Readonly<{
 export type ManagedReconcileClient = Readonly<{
   inspect: (
     target: ManagedLaunchTarget,
-    runtime: RexLaunchReceipt
+    runtime: RexLaunchWindow
   ) => ManagedRexSnapshot;
 }>;
 
@@ -54,11 +56,13 @@ interface LaunchRow {
   state: string;
 }
 
-const runtimeSchema = z.object({
+const windowSchema = z.object({
   blockId: z.string().regex(/^block:.+/),
+  windowId: z.string().regex(/^window:.+/),
+});
+const runtimeSchema = windowSchema.extend({
   processGeneration: z.string().min(1),
   processPid: z.number().int().positive(),
-  windowId: z.string().regex(/^window:.+/),
 });
 
 export const managedReconciliationSchema = z.object({
@@ -135,7 +139,7 @@ const classifyProcess = (
 
 const classify = (
   target: ManagedLaunchTarget,
-  runtime: RexLaunchReceipt,
+  runtime: RexLaunchWindow,
   snapshot: ManagedRexSnapshot
 ): Pick<ManagedReconciliation, 'state' | 'exitVerified' | 'exitCode'> => {
   const { workspace } = target;
@@ -168,7 +172,10 @@ const classify = (
   ) {
     return staleObservation;
   }
-  return classifyProcess(block.process, runtime);
+  const processReceipt = runtimeSchema.safeParse(runtime);
+  return processReceipt.success
+    ? classifyProcess(block.process, processReceipt.data)
+    : unknownObservation;
 };
 
 /** Records observed lifecycle facts. Rex owns automatic pane closure on program exit. */
@@ -187,6 +194,7 @@ export const reconcileManagedLaunches = (
     if (exists === null) {
       return Trails.Result.ok([]);
     }
+    migrateManagedLaunches(database);
     database.run(`CREATE TABLE IF NOT EXISTS managed_rex_reconciliations (
       station_id TEXT NOT NULL,
       idempotency_key TEXT NOT NULL,
@@ -216,7 +224,9 @@ export const reconcileManagedLaunches = (
           const { target }: { target: ManagedLaunchTarget } = JSON.parse(
             launch.intent
           );
-          const runtime = runtimeSchema.parse(JSON.parse(launch.receipt));
+          const receipt: unknown = JSON.parse(launch.receipt);
+          const runtime = runtimeSchema.safeParse(receipt);
+          const window = windowSchema.parse(receipt);
           if (
             target.stationId === stationId &&
             target.canonicalConversationId === launch.conversationId &&
@@ -224,8 +234,8 @@ export const reconcileManagedLaunches = (
           ) {
             observation = classify(
               target,
-              runtime,
-              client.inspect(target, runtime)
+              runtime.success ? runtime.data : window,
+              client.inspect(target, window)
             );
           }
         } catch {
@@ -240,6 +250,10 @@ export const reconcileManagedLaunches = (
         lifecycleClosed:
           observation.state === 'exited' || observation.state === 'missing',
       };
+      if (launch.receipt === null) {
+        results.push(result);
+        continue;
+      }
       database.transaction(() => {
         const updated = database.run(
           `UPDATE managed_rex_launches SET state = ? WHERE station_id = ? AND idempotency_key = ?
