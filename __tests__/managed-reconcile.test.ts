@@ -236,6 +236,10 @@ test('pending or malformed receipts cannot establish closure', () => {
     expect(f.reconcile({ ...f.snapshot, blocks: [] })?.state).toBe('unknown');
     database.run('UPDATE managed_rex_launches SET receipt = ?', ['{}']);
     expect(f.reconcile({ ...f.snapshot, blocks: [] })?.state).toBe('unknown');
+    database.run('UPDATE managed_rex_launches SET receipt = ?', [
+      JSON.stringify({ ...f.runtime, processPid: 'malformed' }),
+    ]);
+    expect(f.reconcile({ ...f.snapshot, blocks: [] })?.state).toBe('unknown');
     expect(f.state()).toBe('pending');
   } finally {
     f.identity.close();

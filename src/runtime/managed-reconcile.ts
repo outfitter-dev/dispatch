@@ -56,7 +56,7 @@ interface LaunchRow {
   state: string;
 }
 
-const windowSchema = z.object({
+const windowSchema = z.strictObject({
   blockId: z.string().regex(/^block:.+/),
   windowId: z.string().regex(/^window:.+/),
 });
@@ -226,7 +226,9 @@ export const reconcileManagedLaunches = (
           );
           const receipt: unknown = JSON.parse(launch.receipt);
           const runtime = runtimeSchema.safeParse(receipt);
-          const window = windowSchema.parse(receipt);
+          const recorded = runtime.success
+            ? runtime.data
+            : windowSchema.parse(receipt);
           if (
             target.stationId === stationId &&
             target.canonicalConversationId === launch.conversationId &&
@@ -234,8 +236,8 @@ export const reconcileManagedLaunches = (
           ) {
             observation = classify(
               target,
-              runtime.success ? runtime.data : window,
-              client.inspect(target, window)
+              recorded,
+              client.inspect(target, recorded)
             );
           }
         } catch {
