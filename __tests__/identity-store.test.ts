@@ -329,6 +329,52 @@ describe('identity store', () => {
     store.close();
   });
 
+  test('renews an identical binding only from the exact current generation', () => {
+    let now = '2026-10-01T12:00:00.000Z';
+    const store = openIdentityStore(temporaryDatabase(), {
+      ...dependencies(defaultIds()),
+      clock: () => now,
+    }).unwrap();
+    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    const { conversation } = store
+      .registerConversation(registerInput(station.id))
+      .unwrap();
+    const input: RuntimeBindingInput = {
+      authority: 'manage',
+      conversationId: conversation.id,
+      expectedGeneration: 0,
+      nativeConversationId: 'native-1',
+      profileKey: 'default',
+      provider: 'codex',
+      stationId: station.id,
+    };
+    const first = store.bindRuntime(input).unwrap();
+
+    now = '2026-10-26T23:00:00.000Z';
+    const renewed = store
+      .bindRuntime({
+        ...input,
+        expectedGeneration: first.generation,
+        renewGeneration: true,
+      })
+      .unwrap();
+    expect(renewed).toMatchObject({
+      boundAt: now,
+      generation: first.generation + 1,
+    });
+    const staleRenewal = store.bindRuntime({
+      ...input,
+      expectedGeneration: first.generation,
+      renewGeneration: true,
+    });
+    expect(staleRenewal.isErr()).toBe(true);
+    if (staleRenewal.isErr()) {
+      expect(staleRenewal.error).toBeInstanceOf(ConflictError);
+    }
+    expect(store.currentBinding(conversation.id).unwrap()).toEqual(renewed);
+    store.close();
+  });
+
   test('persists identities and current generations across close and reopen', () => {
     const path = temporaryDatabase();
     const ids = defaultIds();
