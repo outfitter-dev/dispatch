@@ -101,7 +101,10 @@ describe('messaging through real CLI and MCP processes', () => {
       firstSend.message.id,
     ]);
 
-    const actorResponses = await runMcp(
+    const environment = actorEnvironment(recipientId, recipientGeneration);
+    // Wait for ACK to finish before submitting the reply so the ledger
+    // assertion reflects the test's intended order, not MCP scheduling.
+    const ackResponses = await runMcp(
       database,
       'bin/mcp-actor.ts',
       [
@@ -109,6 +112,16 @@ describe('messaging through real CLI and MCP processes', () => {
           arguments: { messageId: firstSend.message.id },
           name: 'dispatch_next_message_ack',
         },
+      ],
+      environment
+    );
+    const actorAck = toolCallResultSchema.parse(resultFor(ackResponses, 3));
+    expect(actorAck.isError).not.toBe(true);
+
+    const actorResponses = await runMcp(
+      database,
+      'bin/mcp-actor.ts',
+      [
         {
           arguments: {
             body: 'Reviewed and approved.',
@@ -126,7 +139,7 @@ describe('messaging through real CLI and MCP processes', () => {
           name: 'dispatch_next_attempt_reconcile',
         },
       ],
-      actorEnvironment(recipientId, recipientGeneration)
+      environment
     );
     const actorTools = z
       .object({ tools: z.array(z.object({ name: z.string() })) })
@@ -139,9 +152,7 @@ describe('messaging through real CLI and MCP processes', () => {
       'dispatch_next_message_send',
       'dispatch_next_message_show',
     ]);
-    const actorAck = toolCallResultSchema.parse(resultFor(actorResponses, 3));
-    const actorReply = toolCallResultSchema.parse(resultFor(actorResponses, 4));
-    expect(actorAck.isError).not.toBe(true);
+    const actorReply = toolCallResultSchema.parse(resultFor(actorResponses, 3));
     expect(actorReply.isError).not.toBe(true);
     const reply = z
       .object({ message: messageSchema })
@@ -151,7 +162,7 @@ describe('messaging through real CLI and MCP processes', () => {
       replyTo: firstSend.message.id,
       senderActorId: recipientId,
     });
-    for (const hiddenResultId of [5, 6]) {
+    for (const hiddenResultId of [4, 5]) {
       const hidden = toolCallResultSchema.parse(
         resultFor(actorResponses, hiddenResultId)
       );
