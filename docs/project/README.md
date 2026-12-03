@@ -33,6 +33,8 @@ Start with [Project status](status.md), then use:
   registration, operator-confirmed authority, audit evidence, and CLI/MCP boundaries.
 - [Dispatch-owned Rex workspace](rex-workspace.md) for dedicated session setup,
   durable starter ownership, and creation holds.
+- [Opt-in parking](rex-idle-parking.md) for provider capability evidence and the
+  conditions required to stop a live Dispatch-owned agent safely.
 - [Durable correspondence](messaging.md) for addressed inboxes, actor-bound MCP,
   explicit read/reply/ACK facts, and operator reconciliation.
 - [Native provider delivery](native-delivery.md) for the CLI-only Codex/Claude
