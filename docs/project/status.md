@@ -2,10 +2,12 @@
 
 Updated: 2026-10-26.
 
-Dispatch Next has a private project repository and a curated design record. No
-application runtime, daemon, hook package, database, CLI, MCP surface, or UI has
-been implemented in this repository. Earlier SessionStart and Codex-fork probes
-are evidence for those narrow behaviors only.
+Dispatch Next has a private project repository, curated design record, and a
+runnable Trails foundation under DIS-97. The foundation provides one public
+read-only contract plus real CLI/MCP entrypoints and verification tooling. It
+does not implement agent identity, provider events, messaging, storage, a daemon,
+or UI. Earlier SessionStart and Codex-fork probes remain evidence for those
+narrow behaviors only.
 
 ## Current decisions
 
@@ -20,6 +22,9 @@ are evidence for those narrow behaviors only.
   surfaces.
 - Use this as a Trails dogfood application, exercising shared authored contracts
   and surfacing framework gaps upstream instead of building a parallel framework.
+- Foundation qualification uses Bun 1.4.2 with exact Trails 0.2.4 package pins,
+  committed Bun/topology locks, contract/surface tests, and CI. This is build
+  evidence only; it does not establish any agent or Rex behavior.
 - Keep logical agent identity, Radio conversation identity, native provider
   session, station, Rex server/session/block, and process generation distinct.
 - Prefer native provider delivery; use hook context presentation where supported;

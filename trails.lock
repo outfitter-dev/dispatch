@@ -1,0 +1,137 @@
+{
+  "scope": {
+    "app": "dispatch-next"
+  },
+  "summary": {
+    "entities": 0,
+    "resources": 0,
+    "signals": 0,
+    "trails": 1
+  },
+  "topoGraph": {
+    "activationGraph": {
+      "edgeCount": 0,
+      "edges": [],
+      "sourceCount": 0,
+      "sourceKeys": [],
+      "trailIds": []
+    },
+    "activationSources": {},
+    "entries": [
+      {
+        "cli": {
+          "path": [
+            "system",
+            "status"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "system",
+                "status"
+              ],
+              "source": "derived",
+              "target": "system.status"
+            }
+          ]
+        },
+        "description": "Report the Dispatch Next scaffold state without claiming an agent runtime is available",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "expected": {
+              "agentRuntimeAvailable": false,
+              "implementationStatus": "foundation-only",
+              "service": "dispatch-next"
+            },
+            "input": {},
+            "kind": "success",
+            "name": "Foundation status",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "system.status",
+        "input": {
+          "default": {},
+          "properties": {},
+          "type": "object"
+        },
+        "intent": "read",
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "agentRuntimeAvailable": {
+              "const": false
+            },
+            "implementationStatus": {
+              "const": "foundation-only"
+            },
+            "service": {
+              "const": "dispatch-next"
+            }
+          },
+          "required": [
+            "agentRuntimeAvailable",
+            "implementationStatus",
+            "service"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "surfaces": []
+      }
+    ],
+    "library": {
+      "app": "dispatch-next",
+      "collisions": [],
+      "excluded": [],
+      "exports": [
+        {
+          "description": "Report the Dispatch Next scaffold state without claiming an agent runtime is available",
+          "exportName": "systemStatus",
+          "input": {
+            "default": {},
+            "properties": {},
+            "type": "object"
+          },
+          "intent": "read",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "agentRuntimeAvailable": {
+                "const": false
+              },
+              "implementationStatus": {
+                "const": "foundation-only"
+              },
+              "service": {
+                "const": "dispatch-next"
+              }
+            },
+            "required": [
+              "agentRuntimeAvailable",
+              "implementationStatus",
+              "service"
+            ],
+            "type": "object"
+          },
+          "resources": [],
+          "trailId": "system.status"
+        }
+      ]
+    },
+    "overlays": {
+      "scaffold": {
+        "scaffoldVersion": "0.2.4",
+        "schemaVersion": 1,
+        "template": "custom"
+      }
+    },
+    "topoGraphSchemaVersion": 4
+  },
+  "topoGraphHash": "cfd793651d15be1ebfa50573e99c4aa5610b9387c4191aee24e488e366e2883c",
+  "version": 5
+}
