@@ -6,7 +6,7 @@
     "entities": 0,
     "resources": 1,
     "signals": 0,
-    "trails": 20
+    "trails": 21
   },
   "topoGraph": {
     "activationGraph": {
@@ -3905,6 +3905,204 @@
         "cli": {
           "path": [
             "runtime",
+            "agent",
+            "launch"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "runtime",
+                "agent",
+                "launch"
+              ],
+              "source": "derived",
+              "target": "runtime.agent.launch"
+            }
+          ]
+        },
+        "description": "Resume one exact registered native conversation in its station’s owned Rex workspace",
+        "exampleCount": 0,
+        "id": "runtime.agent.launch",
+        "idempotent": true,
+        "input": {
+          "properties": {
+            "canonicalConversationId": {
+              "description": "Exact registered logical conversation to resume",
+              "type": "string"
+            },
+            "confirm": {
+              "description": "Confirm authority to launch this exact native conversation",
+              "type": "boolean"
+            },
+            "cwd": {
+              "description": "Absolute local working directory for the native harness",
+              "type": "string"
+            },
+            "expectedGeneration": {
+              "description": "Current binding generation for compare-and-set fencing",
+              "type": "number"
+            },
+            "idempotencyKey": {
+              "description": "Stable local launch key, reused when inspecting a repeated call",
+              "type": "string"
+            },
+            "nativeSessionId": {
+              "description": "Independently verified native conversation UUID to resume",
+              "type": "string"
+            },
+            "operatorReference": {
+              "description": "Reference to the operator approval for this launch",
+              "type": "string"
+            },
+            "profileKey": {
+              "const": "default",
+              "default": "default",
+              "description": "Verified local native profile"
+            },
+            "provider": {
+              "description": "Native harness that owns this conversation",
+              "enum": [
+                "claude",
+                "codex"
+              ],
+              "type": "string"
+            },
+            "stationId": {
+              "description": "Exact station with an existing Dispatch-owned Rex workspace",
+              "type": "string"
+            }
+          },
+          "required": [
+            "canonicalConversationId",
+            "confirm",
+            "cwd",
+            "expectedGeneration",
+            "idempotencyKey",
+            "nativeSessionId",
+            "operatorReference",
+            "provider",
+            "stationId"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
+        "output": {
+          "properties": {
+            "canonicalConversationId": {
+              "type": "string"
+            },
+            "created": {
+              "type": "boolean"
+            },
+            "cwd": {
+              "type": "string"
+            },
+            "generation": {
+              "type": "number"
+            },
+            "nativeSessionId": {
+              "type": "string"
+            },
+            "profileKey": {
+              "type": "string"
+            },
+            "provider": {
+              "enum": [
+                "claude",
+                "codex"
+              ],
+              "type": "string"
+            },
+            "runtime": {
+              "properties": {
+                "blockId": {
+                  "type": "string"
+                },
+                "processGeneration": {
+                  "type": "string"
+                },
+                "processPid": {
+                  "type": "number"
+                },
+                "windowId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "blockId",
+                "processGeneration",
+                "processPid",
+                "windowId"
+              ],
+              "type": "object"
+            },
+            "stationId": {
+              "type": "string"
+            },
+            "workspace": {
+              "properties": {
+                "instanceId": {
+                  "type": "string"
+                },
+                "server": {
+                  "type": "string"
+                },
+                "sessionId": {
+                  "type": "string"
+                },
+                "sessionLabel": {
+                  "type": "string"
+                },
+                "starterBlockId": {
+                  "type": "string"
+                },
+                "starterWindowId": {
+                  "type": "string"
+                },
+                "stationId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "instanceId",
+                "server",
+                "sessionId",
+                "sessionLabel",
+                "starterBlockId",
+                "starterWindowId",
+                "stationId"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "canonicalConversationId",
+            "created",
+            "cwd",
+            "generation",
+            "nativeSessionId",
+            "profileKey",
+            "provider",
+            "runtime",
+            "stationId",
+            "workspace"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "runtime",
             "workspace",
             "ensure"
           ],
@@ -7544,6 +7742,180 @@
           "trailId": "observation.import"
         },
         {
+          "description": "Resume one exact registered native conversation in its station’s owned Rex workspace",
+          "exportName": "runtimeAgentLaunch",
+          "input": {
+            "properties": {
+              "canonicalConversationId": {
+                "description": "Exact registered logical conversation to resume",
+                "type": "string"
+              },
+              "confirm": {
+                "description": "Confirm authority to launch this exact native conversation",
+                "type": "boolean"
+              },
+              "cwd": {
+                "description": "Absolute local working directory for the native harness",
+                "type": "string"
+              },
+              "expectedGeneration": {
+                "description": "Current binding generation for compare-and-set fencing",
+                "type": "number"
+              },
+              "idempotencyKey": {
+                "description": "Stable local launch key, reused when inspecting a repeated call",
+                "type": "string"
+              },
+              "nativeSessionId": {
+                "description": "Independently verified native conversation UUID to resume",
+                "type": "string"
+              },
+              "operatorReference": {
+                "description": "Reference to the operator approval for this launch",
+                "type": "string"
+              },
+              "profileKey": {
+                "const": "default",
+                "default": "default",
+                "description": "Verified local native profile"
+              },
+              "provider": {
+                "description": "Native harness that owns this conversation",
+                "enum": [
+                  "claude",
+                  "codex"
+                ],
+                "type": "string"
+              },
+              "stationId": {
+                "description": "Exact station with an existing Dispatch-owned Rex workspace",
+                "type": "string"
+              }
+            },
+            "required": [
+              "canonicalConversationId",
+              "confirm",
+              "cwd",
+              "expectedGeneration",
+              "idempotencyKey",
+              "nativeSessionId",
+              "operatorReference",
+              "provider",
+              "stationId"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "canonicalConversationId": {
+                "type": "string"
+              },
+              "created": {
+                "type": "boolean"
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "generation": {
+                "type": "number"
+              },
+              "nativeSessionId": {
+                "type": "string"
+              },
+              "profileKey": {
+                "type": "string"
+              },
+              "provider": {
+                "enum": [
+                  "claude",
+                  "codex"
+                ],
+                "type": "string"
+              },
+              "runtime": {
+                "properties": {
+                  "blockId": {
+                    "type": "string"
+                  },
+                  "processGeneration": {
+                    "type": "string"
+                  },
+                  "processPid": {
+                    "type": "number"
+                  },
+                  "windowId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "blockId",
+                  "processGeneration",
+                  "processPid",
+                  "windowId"
+                ],
+                "type": "object"
+              },
+              "stationId": {
+                "type": "string"
+              },
+              "workspace": {
+                "properties": {
+                  "instanceId": {
+                    "type": "string"
+                  },
+                  "server": {
+                    "type": "string"
+                  },
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "sessionLabel": {
+                    "type": "string"
+                  },
+                  "starterBlockId": {
+                    "type": "string"
+                  },
+                  "starterWindowId": {
+                    "type": "string"
+                  },
+                  "stationId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "instanceId",
+                  "server",
+                  "sessionId",
+                  "sessionLabel",
+                  "starterBlockId",
+                  "starterWindowId",
+                  "stationId"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "canonicalConversationId",
+              "created",
+              "cwd",
+              "generation",
+              "nativeSessionId",
+              "profileKey",
+              "provider",
+              "runtime",
+              "stationId",
+              "workspace"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "runtime.agent.launch"
+        },
+        {
           "description": "Create or verify the dedicated Dispatch-owned Rex session on one local station",
           "exportName": "runtimeWorkspaceEnsure",
           "input": {
@@ -7713,6 +8085,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "254a82ff2096d5ba1e734c9892f206438f641af3014d6dd09e2409976436b62f",
+  "topoGraphHash": "9dd2a4b9df9db267f403c3254f422e2b34cc188430c24db52c110f84fe2fbdd4",
   "version": 5
 }
