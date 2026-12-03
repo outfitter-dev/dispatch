@@ -20,6 +20,8 @@ Start with [Project status](status.md), then use:
   the bounded Codex queue/ACK proof, Claude observation, and remaining limits.
 - [Durable observation](observation-store.md) for bounded imports, provenance,
   state semantics, and recovery behavior.
+- [Read-only inspection](inspection.md) for the shared agent inventory/detail
+  and fixed-snapshot event contracts, cursor bounds, and CLI/MCP boundary.
 - [Stable identity store](identity-store.md) for DIS-99 schema, reference rules,
   resource path, and generation semantics.
 - [Architecture](architecture.md) for the proposed product, identity, storage,

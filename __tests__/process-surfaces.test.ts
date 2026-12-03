@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 
+import { z } from 'zod';
+
 interface JsonRpcResponse {
   readonly id?: number;
   readonly result?: unknown;
@@ -111,11 +113,15 @@ describe('real surface processes', () => {
     expect(
       responses.find((response) => response.id === 1)?.result
     ).toBeDefined();
-    expect(
-      responses.find((response) => response.id === 2)?.result
-    ).toMatchObject({
-      tools: [{ name: 'dispatch_next_system_status' }],
-    });
+    const toolList = z
+      .object({ tools: z.array(z.object({ name: z.string() })) })
+      .parse(responses.find((response) => response.id === 2)?.result);
+    expect(toolList.tools.map((tool) => tool.name)).toEqual([
+      'dispatch_next_system_status',
+      'dispatch_next_agent_list',
+      'dispatch_next_agent_show',
+      'dispatch_next_event_list',
+    ]);
     expect(
       responses.find((response) => response.id === 3)?.result
     ).toMatchObject({

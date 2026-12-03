@@ -2,6 +2,8 @@ import { topo } from '@ontrails/core';
 import { z } from 'zod';
 
 import * as identityResources from './services/identity.js';
+import * as agentRead from './trails/agent-read.js';
+import * as eventRead from './trails/event-read.js';
 import * as observationImport from './trails/observation-import.js';
 import * as systemStatus from './trails/system-status.js';
 
@@ -9,6 +11,8 @@ export const app = topo(
   'dispatch-next',
   systemStatus,
   identityResources,
+  agentRead,
+  eventRead,
   observationImport
 );
 
