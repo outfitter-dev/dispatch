@@ -75,9 +75,12 @@ automatic session takeover are outside this slice.
 ## Attempts and recovery
 
 `message.attempts` and `attempt.show` expose bounded attempt and reconciliation
-pages. `attempt.reconcile` appends explicit `unknown`, `consumed`, or
-`not_consumed` evidence. `attempt.retry-allow` records a separate operator
-disposition; actor MCP exposes neither operation.
+pages. `attempt.show` also reports the one-shot native notification marker,
+including its scope, timestamp, and whether it records an `actual_dispatch` or
+a conservative `legacy_unresolved` hold created while upgrading a pre-marker
+submitting Claude attempt. `attempt.reconcile` appends explicit `unknown`,
+`consumed`, or `not_consumed` evidence. `attempt.retry-allow` records a separate
+operator disposition; actor MCP exposes neither operation.
 
 Submission transitions from reserved to submitting before provider I/O. Provider
 acceptance becomes `accepted_pending`, never an ACK. Lost or ambiguous results
@@ -99,6 +102,14 @@ Recipient read, ACK, and reply facts also prove message consumption and block
 new reservations, submission of an already-reserved retry, and retry release.
 Those facts do not identify which attempt caused consumption, so no attempt
 reconciliation or task-completion record is fabricated from them.
+
+For the Claude channel, `actual_dispatch` is committed before the external
+native notification. It prevents concurrent or replayed HTTP requests from
+publishing the same attempt twice, including after restart. It is not evidence
+that Claude consumed the notification: a subsequent transport failure remains
+ambiguous, and the marker is never deleted or reissued. `legacy_unresolved`
+means the attempt was already submitting when this protection was introduced;
+it remains held rather than being treated as newly eligible.
 
 Inbox, fact, attempt, and reconciliation queries are bounded. Inbox/attempt
 continuations are scoped to the actor or message. These are live history pages;

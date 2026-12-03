@@ -306,7 +306,7 @@ describe('messaging through real CLI and MCP processes', () => {
         )
         .all()
         .map((row) => row.version)
-    ).toEqual([1, 2, 3, 4, 5]);
+    ).toEqual([1, 2, 3, 4, 5, 6]);
     reopened.close();
     expect(statSync(database).mode % 0o1000).toBe(0o600);
   });

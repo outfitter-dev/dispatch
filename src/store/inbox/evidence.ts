@@ -28,6 +28,12 @@ interface ReconciliationCursorRow {
   attempt_id: string;
 }
 
+interface DeliveryNotificationRow {
+  attempt_scope: string;
+  kind: 'actual_dispatch' | 'legacy_unresolved';
+  recorded_at: string;
+}
+
 export class AttemptEvidenceRepository {
   private readonly database: Database;
 
@@ -94,6 +100,15 @@ export class AttemptEvidenceRepository {
            FROM inbox_retry_dispositions WHERE attempt_id = ?`
         )
         .get(input.attemptId);
+      const notification = this.database
+        .query<DeliveryNotificationRow, [string]>(
+          `SELECT attempts.attempt_scope, claims.kind, claims.recorded_at
+           FROM inbox_delivery_claims AS claims
+           JOIN inbox_delivery_attempts AS attempts
+             ON attempts.id = claims.attempt_id
+           WHERE claims.attempt_id = ?`
+        )
+        .get(input.attemptId);
       const reconciliations = rows.map((row) => ({
         id: row.id,
         provenance: {
@@ -105,6 +120,14 @@ export class AttemptEvidenceRepository {
       }));
       return Trails.Result.ok({
         attemptId: input.attemptId,
+        deliveryNotification:
+          notification === null
+            ? null
+            : {
+                kind: notification.kind,
+                recordedAt: notification.recorded_at,
+                scope: notification.attempt_scope,
+              },
         nextAfterReconciliationId:
           hasMore && reconciliations.length > 0
             ? (reconciliations.at(-1)?.id ?? null)

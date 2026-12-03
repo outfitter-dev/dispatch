@@ -5,6 +5,8 @@ import * as Trails from '@ontrails/core';
 import { internalError } from '../identity/errors.js';
 import type { IdentityStore } from '../identity/store.js';
 import { AttemptRepository } from './attempts.js';
+import { DeliveryClaimRepository } from './claims.js';
+import type { DeliveryClaim } from './claims.js';
 import { AttemptEvidenceRepository } from './evidence.js';
 import { MessageRepository } from './messages.js';
 import { migrateInboxDatabase } from './schema.js';
@@ -28,6 +30,7 @@ export type InboxStoreError = Trails.TrailsError;
 
 export class InboxStore {
   private readonly attempts: AttemptRepository;
+  private readonly claims: DeliveryClaimRepository;
   private readonly database: Database;
   private readonly evidence: AttemptEvidenceRepository;
   private readonly messages: MessageRepository;
@@ -47,6 +50,12 @@ export class InboxStore {
       this.database,
       identityStore,
       dependencies
+    );
+    this.claims = new DeliveryClaimRepository(
+      this.database,
+      this.attempts,
+      this.messages,
+      dependencies.clock
     );
     this.evidence = new AttemptEvidenceRepository(this.database);
   }
@@ -154,6 +163,19 @@ export class InboxStore {
     limit?: number;
   }): Trails.Result<AttemptEvidencePage, InboxStoreError> {
     return this.evidence.list(input);
+  }
+
+  claimDeliveryNotification(input: {
+    attemptId: string;
+    attemptScope: string;
+    bindingGeneration: number;
+    matchesMessage: (message: AddressedMessage) => boolean;
+    profileKey: string;
+    provider: DeliveryAttempt['provider'];
+    targetActorId: string;
+    targetNativeConversationId: string;
+  }): Trails.Result<DeliveryClaim, InboxStoreError> {
+    return this.claims.claim(input);
   }
 
   reconcile(input: {

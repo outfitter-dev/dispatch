@@ -1602,7 +1602,7 @@
             }
           ]
         },
-        "description": "Show a delivery attempt with bounded reconciliation and retry-disposition evidence",
+        "description": "Show a delivery attempt with notification-claim, reconciliation, and retry-disposition evidence",
         "exampleCount": 1,
         "examples": [
           {
@@ -1800,6 +1800,36 @@
                 "attemptId": {
                   "type": "string"
                 },
+                "deliveryNotification": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "actual_dispatch",
+                            "legacy_unresolved"
+                          ],
+                          "type": "string"
+                        },
+                        "recordedAt": {
+                          "type": "string"
+                        },
+                        "scope": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "recordedAt",
+                        "scope"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "nextAfterReconciliationId": {
                   "anyOf": [
                     {
@@ -1895,6 +1925,7 @@
               },
               "required": [
                 "attemptId",
+                "deliveryNotification",
                 "nextAfterReconciliationId",
                 "reconciliations",
                 "retryDisposition"
@@ -2698,7 +2729,7 @@
             }
           ]
         },
-        "description": "Submit one actor-owned message to its frozen local Codex target",
+        "description": "Submit one actor-owned message through its frozen local provider target",
         "exampleCount": 1,
         "examples": [
           {
@@ -5337,7 +5368,7 @@
           "trailId": "attempt.retry-allow"
         },
         {
-          "description": "Show a delivery attempt with bounded reconciliation and retry-disposition evidence",
+          "description": "Show a delivery attempt with notification-claim, reconciliation, and retry-disposition evidence",
           "exportName": "attemptShow",
           "input": {
             "properties": {
@@ -5519,6 +5550,36 @@
                   "attemptId": {
                     "type": "string"
                   },
+                  "deliveryNotification": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "actual_dispatch",
+                              "legacy_unresolved"
+                            ],
+                            "type": "string"
+                          },
+                          "recordedAt": {
+                            "type": "string"
+                          },
+                          "scope": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "recordedAt",
+                          "scope"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "nextAfterReconciliationId": {
                     "anyOf": [
                       {
@@ -5614,6 +5675,7 @@
                 },
                 "required": [
                   "attemptId",
+                  "deliveryNotification",
                   "nextAfterReconciliationId",
                   "reconciliations",
                   "retryDisposition"
@@ -6267,7 +6329,7 @@
           "trailId": "message.attempts"
         },
         {
-          "description": "Submit one actor-owned message to its frozen local Codex target",
+          "description": "Submit one actor-owned message through its frozen local provider target",
           "exportName": "messageDeliver",
           "input": {
             "properties": {
@@ -7271,6 +7333,6 @@
     },
     "topoGraphSchemaVersion": 4
   },
-  "topoGraphHash": "2310076b4bb63786c7fd70edd28fc25ab9788867c3c338f7215b6daf9cd73a9a",
+  "topoGraphHash": "f9b2a26364930646056838bd7011aee2ac830d43956439e9ed26da69ffe97d3d",
   "version": 5
 }

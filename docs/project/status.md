@@ -10,8 +10,9 @@ observation under DIS-100. DIS-101 adds bounded read-only agent and event
 inspection through the real CLI and MCP surfaces. DIS-107 adds explicit local
 station enrollment and generation-fenced operator authority. DIS-102 adds durable
 inboxes and actor-bound MCP. DIS-103 adds CLI-only exact-target Codex queue
-submission with durable attempt receipts and retry holds. Claude provider
-delivery, a daemon, and UI are still pending. DIS-106 adds a separate provisional native-hook capture feed; it is not
+submission with durable attempt receipts and retry holds. DIS-104 adds an
+experimental actor-bound Claude channel and routes the same CLI contract from
+the message's frozen provider. A daemon and UI are still pending. DIS-106 adds a separate provisional native-hook capture feed; it is not
 the planned identity/event database. Earlier SessionStart and Codex-fork probes remain evidence for those
 narrow behaviors only.
 
@@ -84,10 +85,10 @@ native integration assumptions alongside it. Linear owns live execution status.
   [existing-owner Claude development channel](proofs/2026-10-26-claude-native-channel.md)
   and characterized [busy and interrupted Codex queue behavior](proofs/2026-10-26-codex-busy-interrupted-queue.md):
   normal busy completion consumed the queued turn, while an accepted item after
-  interruption remained unknown and unsafe to retry automatically. These are
-  native probe results, rather than application delivery or automatic binding
-  qualification. Automatic hook-based binding, experimental-channel operation,
-  and durable unknown-outcome reconciliation remain subsequent integration work.
+  interruption remained unknown and unsafe to retry automatically. The
+  [collector refresh](proofs/2026-10-26-collector-refresh.md) subsequently
+  verified bounded Claude/Codex lifecycle and tool-pair evidence. These bounded
+  probes do not qualify automatic binding or end-to-end application delivery.
 - **TRL-1416:** [CLI harness flag fidelity](https://linear.app/outfitter/issue/TRL-1416)
   is the first concrete upstream finding. Published Trails 0.2.4's harness accepts
   unregistered flags that the actual Commander CLI rejects. Dispatch's parity
@@ -229,7 +230,7 @@ actor process exposes six scoped correspondence operations and revalidates its
 exact managed binding on every operation. Codex provider submission follows in
 DIS-103; Claude provider submission follows in DIS-104.
 
-## Native Codex delivery implementation
+## Native provider delivery implementation
 
 DIS-103 adds [native Codex delivery](native-delivery.md) through
 `message.deliver`. The CLI validates actor ownership, local station, the frozen
@@ -241,3 +242,14 @@ automatically resent. Both MCP surfaces exclude the operation. Automated tests
 prove the real CLI with a synthetic executable, durable readback, duplicate
 suppression, and pre-I/O failure gates; live end-to-end use through this contract
 is not yet proven.
+
+DIS-104 extends the same contract to frozen Claude recipients through a private
+actor-bound Unix socket. New attempts require an absolute trusted socket path
+before reservation; existing accepted, unknown, or submitting attempts remain
+readable without current transport configuration. The channel requires the
+exact actor environment and explicit Claude development-channel enablement. It
+is experimental local infrastructure, not an approved production plugin. Real
+CLI tests prove synthetic HTTP 202 acceptance, durable readback, one notification
+across a repeated intent, no implied ACK, pre-I/O stale/profile/configuration
+failures, and continued exclusion from both MCP allowlists. Live end-to-end use
+through the public route remains unproven.

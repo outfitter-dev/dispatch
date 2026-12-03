@@ -68,6 +68,13 @@ export const attemptSchema = z.object({
 
 export const attemptEvidenceSchema = z.object({
   attemptId: z.string(),
+  deliveryNotification: z
+    .object({
+      kind: z.enum(['actual_dispatch', 'legacy_unresolved']),
+      recordedAt: z.string(),
+      scope: z.string(),
+    })
+    .nullable(),
   nextAfterReconciliationId: z.number().int().nullable(),
   reconciliations: z.array(
     z.object({
