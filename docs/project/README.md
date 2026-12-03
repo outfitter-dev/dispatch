@@ -31,6 +31,8 @@ Start with [Project status](status.md), then use:
   and fixed-snapshot event contracts, cursor bounds, and CLI/MCP boundary.
 - [Explicit local enrollment](enrollment.md) for station bootstrap, observe-only
   registration, operator-confirmed authority, audit evidence, and CLI/MCP boundaries.
+- [Dispatch-owned Rex workspace](rex-workspace.md) for dedicated session setup,
+  durable starter ownership, and creation holds.
 - [Durable correspondence](messaging.md) for addressed inboxes, actor-bound MCP,
   explicit read/reply/ACK facts, and operator reconciliation.
 - [Native provider delivery](native-delivery.md) for the CLI-only Codex/Claude

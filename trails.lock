@@ -6,7 +6,7 @@
     "entities": 0,
     "resources": 1,
     "signals": 0,
-    "trails": 19
+    "trails": 20
   },
   "topoGraph": {
     "activationGraph": {
@@ -3904,6 +3904,101 @@
       {
         "cli": {
           "path": [
+            "runtime",
+            "workspace",
+            "ensure"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "runtime",
+                "workspace",
+                "ensure"
+              ],
+              "source": "derived",
+              "target": "runtime.workspace.ensure"
+            }
+          ]
+        },
+        "description": "Create or verify the dedicated Dispatch-owned Rex session on one local station",
+        "exampleCount": 0,
+        "id": "runtime.workspace.ensure",
+        "idempotent": true,
+        "input": {
+          "properties": {
+            "name": {
+              "default": "local",
+              "description": "Local station name",
+              "type": "string"
+            },
+            "server": {
+              "description": "Explicit local Rex Unix socket URL",
+              "type": "string"
+            },
+            "sessionLabel": {
+              "default": "dispatch",
+              "description": "Dedicated Rex session label",
+              "type": "string"
+            }
+          },
+          "required": [
+            "server"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
+        "output": {
+          "properties": {
+            "created": {
+              "type": "boolean"
+            },
+            "instanceId": {
+              "type": "string"
+            },
+            "server": {
+              "type": "string"
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "sessionLabel": {
+              "type": "string"
+            },
+            "starterBlockId": {
+              "type": "string"
+            },
+            "starterWindowId": {
+              "type": "string"
+            },
+            "stationId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "created",
+            "instanceId",
+            "server",
+            "sessionId",
+            "sessionLabel",
+            "starterBlockId",
+            "starterWindowId",
+            "stationId"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
             "station",
             "ensure"
           ],
@@ -7449,6 +7544,77 @@
           "trailId": "observation.import"
         },
         {
+          "description": "Create or verify the dedicated Dispatch-owned Rex session on one local station",
+          "exportName": "runtimeWorkspaceEnsure",
+          "input": {
+            "properties": {
+              "name": {
+                "default": "local",
+                "description": "Local station name",
+                "type": "string"
+              },
+              "server": {
+                "description": "Explicit local Rex Unix socket URL",
+                "type": "string"
+              },
+              "sessionLabel": {
+                "default": "dispatch",
+                "description": "Dedicated Rex session label",
+                "type": "string"
+              }
+            },
+            "required": [
+              "server"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "created": {
+                "type": "boolean"
+              },
+              "instanceId": {
+                "type": "string"
+              },
+              "server": {
+                "type": "string"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "sessionLabel": {
+                "type": "string"
+              },
+              "starterBlockId": {
+                "type": "string"
+              },
+              "starterWindowId": {
+                "type": "string"
+              },
+              "stationId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "created",
+              "instanceId",
+              "server",
+              "sessionId",
+              "sessionLabel",
+              "starterBlockId",
+              "starterWindowId",
+              "stationId"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "runtime.workspace.ensure"
+        },
+        {
           "description": "Create or return one canonical local station identity without discovery or native I/O",
           "exportName": "stationEnsure",
           "input": {
@@ -7547,6 +7713,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "24e3edca6ad3327b0756ce71c3f524e1582c022676bcd373ff6c10e38b448a69",
+  "topoGraphHash": "254a82ff2096d5ba1e734c9892f206438f641af3014d6dd09e2409976436b62f",
   "version": 5
 }
