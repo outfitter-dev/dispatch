@@ -19,18 +19,18 @@
     "warden": "trails warden"
   },
   "dependencies": {
-    "@ontrails/adapter-kit": "0.4.1",
-    "@ontrails/cli": "0.4.1",
-    "@ontrails/commander": "0.4.1",
-    "@ontrails/core": "0.4.1",
-    "@ontrails/mcp": "0.4.1",
+    "@ontrails/adapter-kit": "0.5.0",
+    "@ontrails/cli": "0.5.0",
+    "@ontrails/commander": "0.5.0",
+    "@ontrails/core": "0.5.0",
+    "@ontrails/mcp": "0.5.0",
     "zod": "^4.3.5"
   },
   "devDependencies": {
-    "@ontrails/testing": "0.4.1",
-    "@ontrails/topography": "0.4.1",
-    "@ontrails/trails": "0.4.1",
-    "@ontrails/warden": "0.4.1",
+    "@ontrails/testing": "0.5.0",
+    "@ontrails/topography": "0.5.0",
+    "@ontrails/trails": "0.5.0",
+    "@ontrails/warden": "0.5.0",
     "@types/bun": "^1.3.11",
     "@types/node": "^25.5.0",
     "oxfmt": "0.47.0",

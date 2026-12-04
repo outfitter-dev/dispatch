@@ -46,7 +46,7 @@ use a session named `radio-test`. Never use the active/default user session.**
 
 - Intended stack: Bun, strict TypeScript, `bun:sqlite`, and authored Trails/Zod
   contracts for CLI/MCP. Verify current APIs before introducing dependencies.
-- The qualified foundation uses Bun 1.4.2 and exact `@ontrails/*` 0.4.1 package
+- The qualified foundation uses Bun 1.4.2 and exact `@ontrails/*` 0.5.0 package
   pins. Keep the family in lockstep and use the committed Bun lockfile. Upgrade
   through a focused change with regenerated topology and consumer verification.
 - Dogfood Trails directly: author domain operations once and derive intentional
