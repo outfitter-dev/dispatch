@@ -1,0 +1,7 @@
+# Local ACP and first-class Antigravity
+
+The [Linear project](https://linear.app/outfitter/project/dispatch-next-acp-and-antigravity-c75694071517) and [implementation plan](https://linear.app/outfitter/document/implementation-plan-for-dispatch-acp-and-first-class-antigravity-6faf843d9048) track this work. [DIS-120](https://linear.app/outfitter/issue/DIS-120) proved a correlated text ACK and exact session load in a disposable Antigravity ACP session.
+
+[DIS-128](https://linear.app/outfitter/issue/DIS-128) introduces a local ACP v1 client using the official TypeScript SDK. A caller selects an absolute executable and working directory, and can create or load one session within a bounded subprocess lifetime. The client forwards updates for that session, declines permission requests, and serializes prompt ownership by rejecting concurrent prompts. Provider setup, actor identity, and durable delivery are specified in the follow-up issues.
+
+[DIS-130](https://linear.app/outfitter/issue/DIS-130) adds named Antigravity launch and operator diagnostics. [DIS-132](https://linear.app/outfitter/issue/DIS-132) connects the existing delivery ledger and actor-bound ACK, then qualifies restart recovery on the installed provider. [DIS-131](https://linear.app/outfitter/issue/DIS-131) runs that contract against OpenCode. [DIS-129](https://linear.app/outfitter/issue/DIS-129) tracks attachment to existing interactive Antigravity sessions separately.

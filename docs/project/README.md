@@ -39,6 +39,7 @@ Start with [Project status](status.md), then use:
   explicit read/reply/ACK facts, and operator reconciliation.
 - [Native provider delivery](native-delivery.md) for the CLI-only Codex/Claude
   exact-target contracts, receipt semantics, retry holds, and proof boundary.
+- [Local ACP and first-class Antigravity](acp-antigravity.md) for the shared client and provider delivery plan.
 - [Stable identity store](identity-store.md) for DIS-99 schema, reference rules,
   resource path, and generation semantics.
 - [Architecture](architecture.md) for the proposed product, identity, storage,
