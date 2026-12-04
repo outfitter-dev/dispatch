@@ -350,6 +350,7 @@
                           },
                           "route": {
                             "enum": [
+                              "antigravity-acp",
                               "codex-queue",
                               "experimental-claude-channel"
                             ],
@@ -665,6 +666,7 @@
                   },
                   "provider": {
                     "enum": [
+                      "antigravity",
                       "claude",
                       "codex"
                     ],
@@ -1012,6 +1014,7 @@
                         },
                         "route": {
                           "enum": [
+                            "antigravity-acp",
                             "codex-queue",
                             "experimental-claude-channel"
                           ],
@@ -1327,6 +1330,7 @@
                 },
                 "provider": {
                   "enum": [
+                    "antigravity",
                     "claude",
                     "codex"
                   ],
@@ -1751,6 +1755,7 @@
                 },
                 "provider": {
                   "enum": [
+                    "antigravity",
                     "claude",
                     "codex"
                   ],
@@ -2111,6 +2116,7 @@
                     "anyOf": [
                       {
                         "enum": [
+                          "antigravity",
                           "claude",
                           "codex"
                         ],
@@ -2326,6 +2332,7 @@
                   },
                   "recipientProvider": {
                     "enum": [
+                      "antigravity",
                       "claude",
                       "codex"
                     ],
@@ -2645,6 +2652,7 @@
                   },
                   "provider": {
                     "enum": [
+                      "antigravity",
                       "claude",
                       "codex"
                     ],
@@ -2884,6 +2892,7 @@
             },
             "provider": {
               "enum": [
+                "antigravity",
                 "claude",
                 "codex"
               ],
@@ -3266,6 +3275,7 @@
                 },
                 "recipientProvider": {
                   "enum": [
+                    "antigravity",
                     "claude",
                     "codex"
                   ],
@@ -3386,6 +3396,7 @@
             "recipientProvider": {
               "description": "Provider discriminator when the recipient reference is ambiguous",
               "enum": [
+                "antigravity",
                 "claude",
                 "codex"
               ],
@@ -3464,6 +3475,7 @@
                 },
                 "recipientProvider": {
                   "enum": [
+                    "antigravity",
                     "claude",
                     "codex"
                   ],
@@ -3710,6 +3722,7 @@
                 },
                 "recipientProvider": {
                   "enum": [
+                    "antigravity",
                     "claude",
                     "codex"
                   ],
@@ -5109,6 +5122,7 @@
                             },
                             "route": {
                               "enum": [
+                                "antigravity-acp",
                                 "codex-queue",
                                 "experimental-claude-channel"
                               ],
@@ -5424,6 +5438,7 @@
                     },
                     "provider": {
                       "enum": [
+                        "antigravity",
                         "claude",
                         "codex"
                       ],
@@ -5701,6 +5716,7 @@
                           },
                           "route": {
                             "enum": [
+                              "antigravity-acp",
                               "codex-queue",
                               "experimental-claude-channel"
                             ],
@@ -6016,6 +6032,7 @@
                   },
                   "provider": {
                     "enum": [
+                      "antigravity",
                       "claude",
                       "codex"
                     ],
@@ -6339,6 +6356,7 @@
                   },
                   "provider": {
                     "enum": [
+                      "antigravity",
                       "claude",
                       "codex"
                     ],
@@ -6667,6 +6685,7 @@
                       "anyOf": [
                         {
                           "enum": [
+                            "antigravity",
                             "claude",
                             "codex"
                           ],
@@ -6849,6 +6868,7 @@
                     },
                     "recipientProvider": {
                       "enum": [
+                        "antigravity",
                         "claude",
                         "codex"
                       ],
@@ -7098,6 +7118,7 @@
                     },
                     "provider": {
                       "enum": [
+                        "antigravity",
                         "claude",
                         "codex"
                       ],
@@ -7299,6 +7320,7 @@
               },
               "provider": {
                 "enum": [
+                  "antigravity",
                   "claude",
                   "codex"
                 ],
@@ -7610,6 +7632,7 @@
                   },
                   "recipientProvider": {
                     "enum": [
+                      "antigravity",
                       "claude",
                       "codex"
                     ],
@@ -7694,6 +7717,7 @@
               "recipientProvider": {
                 "description": "Provider discriminator when the recipient reference is ambiguous",
                 "enum": [
+                  "antigravity",
                   "claude",
                   "codex"
                 ],
@@ -7773,6 +7797,7 @@
                   },
                   "recipientProvider": {
                     "enum": [
+                      "antigravity",
                       "claude",
                       "codex"
                     ],
@@ -7985,6 +8010,7 @@
                   },
                   "recipientProvider": {
                     "enum": [
+                      "antigravity",
                       "claude",
                       "codex"
                     ],
@@ -8817,6 +8843,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "429ab195f5f6f4bf956922f2bafada47ddb2a0b68d370bd51000e901442de05a",
+  "topoGraphHash": "6b78ca1a7120395c6b0809e51acb512bb16b40e4c5f3649fddcf46939337233c",
   "version": 5
 }

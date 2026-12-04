@@ -19,7 +19,7 @@ export const observationEventSchema = z.object({
     z.string(),
     z.union([z.boolean(), z.number(), z.string()])
   ),
-  provider: z.enum(['claude', 'codex']).nullable(),
+  provider: z.enum(['antigravity', 'claude', 'codex']).nullable(),
   recordHash: z.string().nullable(),
   recordedAt: z.string(),
   sequence: z.number().int().positive(),
@@ -66,7 +66,11 @@ export const agentReadModelSchema = z.object({
     delivery: z.object({
       readiness: z.literal('requires-preflight'),
       requiresManage: z.literal(true),
-      route: z.enum(['codex-queue', 'experimental-claude-channel']),
+      route: z.enum([
+        'antigravity-acp',
+        'codex-queue',
+        'experimental-claude-channel',
+      ]),
       scope: z.literal('local-default-profile'),
     }),
     inspection: z.literal(true),
@@ -83,7 +87,7 @@ export const agentReadModelSchema = z.object({
   observation: observationProjectionSchema.nullable(),
   observationAvailability: z.enum(['absent', 'available']),
   parentId: z.string().nullable(),
-  provider: z.enum(['claude', 'codex']),
+  provider: z.enum(['antigravity', 'claude', 'codex']),
   runtimeBinding: runtimeBindingSchema.nullable(),
   runtimeBindingAvailability: z.enum(['absent', 'persisted-unverified']),
   stationId: z.string(),

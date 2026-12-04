@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const providerSchema = z.enum(['claude', 'codex']);
+export const providerSchema = z.enum(['antigravity', 'claude', 'codex']);
 export const activationSchema = z.enum(['inbox_only', 'request_delivery']);
 export const provenanceSchema = z.object({
   kind: z.enum(['native_tool', 'operator', 'provider_evidence']),

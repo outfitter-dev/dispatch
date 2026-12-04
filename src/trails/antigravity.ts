@@ -6,7 +6,11 @@ import { Result } from '@ontrails/core';
 import { z } from 'zod';
 
 import { withLocalAcpSession } from '../providers/acp-client.js';
-import { launchAntigravity, readAntigravity } from '../runtime/antigravity.js';
+import {
+  antigravitySessionOptions,
+  launchAntigravity,
+  readAntigravity,
+} from '../runtime/antigravity.js';
 import { identityStoreResource } from '../services/identity.js';
 import { normalizeAlias } from '../store/identity/ids.js';
 
@@ -106,18 +110,7 @@ export const runtimeAntigravityLaunch = Trails.trail(
           (sessionId) =>
             withLocalAcpSession(
               {
-                args: [
-                  'acp',
-                  '--stdio',
-                  '--sandbox',
-                  '--disable-telemetry',
-                  '--include-default-customizations=false',
-                  '--app-data-dir',
-                  input.profile,
-                ],
-                cwd,
-                executable,
-                requireLoad: true,
+                ...antigravitySessionOptions({ ...input, cwd, executable }),
                 sessionId,
               },
               (session) => session.id

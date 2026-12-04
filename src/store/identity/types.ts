@@ -3,7 +3,7 @@ import type {
   ManagedLaunchReservation,
 } from './launch-reservation.js';
 
-export type Provider = 'claude' | 'codex';
+export type Provider = 'antigravity' | 'claude' | 'codex';
 export type RuntimeAuthority = 'manage' | 'observe';
 
 export type Station = Readonly<{

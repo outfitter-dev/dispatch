@@ -23,7 +23,7 @@ const joinedConversationSelect =
   'SELECT c.id, c.station_id, c.provider, c.parent_id, c.created_at FROM conversations c';
 
 const isProvider = (value: string): value is Provider =>
-  value === 'claude' || value === 'codex';
+  value === 'antigravity' || value === 'claude' || value === 'codex';
 
 const resolveOne = (
   rows: ConversationRow[]

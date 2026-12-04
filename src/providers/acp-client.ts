@@ -15,6 +15,7 @@ import type {
   McpServer,
   NewSessionRequest,
   PromptResponse,
+  RequestPermissionRequest,
   SessionNotification,
 } from '@agentclientprotocol/sdk';
 
@@ -29,6 +30,7 @@ type AcpOptions = Readonly<{
   requireLoad?: boolean;
   mcpServers?: readonly McpServer[];
   onUpdate?: (update: SessionNotification) => void;
+  allowToolOnce?: (call: RequestPermissionRequest['toolCall']) => boolean;
   deadlineMs?: number;
 }>;
 
@@ -142,15 +144,15 @@ export const withLocalAcpSession = async <T>(
   const state = { prompting: false };
   const app = client({ name: 'dispatch-next' })
     .onRequest(methods.client.session.requestPermission, ({ params }) => {
-      const rejection = params.options.find(
-        (option) => option.kind === 'reject_once'
+      const active = state.prompting && params.sessionId === activeId;
+      const allow = active && options.allowToolOnce?.(params.toolCall) === true;
+      const choice = params.options.find(
+        (option) => option.kind === (allow ? 'allow_once' : 'reject_once')
       );
       return {
         outcome:
-          state.prompting &&
-          params.sessionId === activeId &&
-          rejection !== undefined
-            ? { optionId: rejection.optionId, outcome: 'selected' }
+          active && choice !== undefined
+            ? { optionId: choice.optionId, outcome: 'selected' }
             : { outcome: 'cancelled' },
       };
     })
