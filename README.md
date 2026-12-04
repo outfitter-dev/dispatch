@@ -44,7 +44,7 @@ the explicitly targeted **`radio-test`** session to protect existing user work.
 
 ## Development
 
-The foundation is qualified with Bun 1.4.2 and exact `@ontrails/*` 0.4.1
+The foundation is qualified with Bun 1.4.2 and exact `@ontrails/*` 0.5.0
 packages. Install from the committed lockfile:
 
 ```bash
