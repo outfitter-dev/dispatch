@@ -45,6 +45,7 @@ test('gives exit precedence and never uses another process’s retained report',
       ...pane,
       process: { last_exit: { exit_code: 0 } },
       records: [status('idle')],
+      reported_process_exited: true,
     })
   ).toMatchObject({
     processGeneration: null,
@@ -58,6 +59,21 @@ test('gives exit precedence and never uses another process’s retained report',
     projectRexActivity({
       ...pane,
       process: { foreground: { name: 'zsh', pid: 43 } },
+      records: [status('idle')],
+    })
+  ).toBeNull();
+  expect(
+    projectRexActivity({
+      ...pane,
+      process: { foreground: { name: 'zsh', pid: 43 } },
+      records: [status('idle')],
+      reported_process_exited: true,
+    })
+  ).toMatchObject({ processPid: null, state: 'exited' });
+  expect(
+    projectRexActivity({
+      ...pane,
+      process: { last_exit: { exit_code: 0 } },
       records: [status('idle')],
     })
   ).toBeNull();

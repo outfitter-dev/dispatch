@@ -7,3 +7,7 @@ The real Dispatch CLI reported `ready` at the initial prompt, `working` after th
 An explicit Dispatch jump focused the same block in the new active window, confirmed by a fresh Rex view. A stale generation and a station without workspace ownership both refused the jump, and the stale request left focus unchanged. A temporary Antigravity status-line hook reported the same native conversation ID `1aaa3883-08bd-40b6-b89d-58a1f75999f1`, pane ID, and launch correlation ID before and after the move.
 
 After a one-time approval of the verified fixture read, the marker appeared and the roster returned to `ready`. The exact native process then exited with code 0. Rex retained an `idle` report, and Dispatch reported `exited` and refused a jump with the former process generation. The test session and its two panes were removed after exit. The local evidence bundle is `/private/tmp/dis134-live.6QENmX`.
+
+## Review follow-up
+
+A second isolated run started `agy` as a foreground command inside a live `zsh` pane. Antigravity returned to the shell and Rex retained its `idle` report for the former Antigravity PID. The original shell PID remained live and Rex supplied no terminal-child exit receipt. Dispatch checked the Antigravity report’s owner process and showed `exited`. A directly launched `agy` pane in the same test also reported `exited` after exit code 0. Both were visible as exited in the same roster output before the exact test workspace was removed. Evidence is in `/private/tmp/dis134-shell.s4w6HK`.

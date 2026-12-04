@@ -44,6 +44,20 @@ const workspaceScript = `
 `;
 
 const snapshotScript = `${workspaceScript}
+  local function reported_owner_exited(records)
+    for _, record in ipairs(records) do
+      if (record.id == nil or record.id == "") and record.app == "antigravity" and record.owner then
+        local pid = record.owner.pid
+        if type(pid) ~= "number" or pid < 1 or pid > 2147483647 or pid % 1 ~= 0 then return false end
+        local result = rex.exec({"/bin/ps", "-p", tostring(pid), "-o", "pid="}, { timeout = 1 })
+        -- A shell or another foreground command can coexist with a suspended
+        -- agent. Require the local process lookup to confirm absence.
+        return result and result.code == 1 and result.stdout == "" and result.stderr == ""
+      end
+    end
+    return false
+  end
+
   local panes, count, partial = {}, 0, false
   for _, block in ipairs(inventory.blocks or {}) do
     if block.creator_name == "com.superlogical.terminal" and block.window_id then
@@ -51,14 +65,19 @@ const snapshotScript = `${workspaceScript}
       if count > 32 then partial = true; break end
       local process = terminal("process", block.block_id)
       if not process then partial = true
-      elseif is_agy(process.foreground) or process.last_exit then
+      else
         local status = terminal("program_status", block.block_id)
         if not status then partial = true end
-        panes[#panes + 1] = {
-          block_id = block.block_id, window_id = block.window_id,
-          process = process, records = status and status.records or {},
-          process_generation = is_agy(process.foreground) and generation(process.foreground.pid) or nil,
-        }
+        local records = status and status.records or {}
+        local active = not process.last_exit and is_agy(process.foreground)
+        local exited = not active and reported_owner_exited(records)
+        if active or exited then
+          panes[#panes + 1] = {
+            block_id = block.block_id, window_id = block.window_id,
+            process = process, records = records, reported_process_exited = exited,
+            process_generation = active and generation(process.foreground.pid) or nil,
+          }
+        end
       end
     end
   end

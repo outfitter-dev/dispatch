@@ -34,7 +34,7 @@ A second isolated trial upgraded a pre-policy database, held its retained exited
 
 ## Interactive Antigravity activity
 
-[DIS-134](https://linear.app/outfitter/issue/DIS-134) adds a CLI roster for interactive `agy` panes in a station's recorded Dispatch-owned Rex session. Each invocation reads a fresh snapshot. It reports the active process and its native terminal status, including when it is working, waiting for input, ready, or exited. A live `agy` process without a matching report shows `unknown`. Rex's process-exit evidence takes precedence over a retained status report. The roster includes timestamps and the kind of attention requested, and omits the terminal text and prompt contents.
+[DIS-134](https://linear.app/outfitter/issue/DIS-134) adds a CLI roster for interactive `agy` panes in a station's recorded Dispatch-owned Rex session. Each invocation reads a fresh snapshot. It reports the active process and its native terminal status, including when it is working, waiting for input, ready, or exited. A live `agy` process without a matching report shows `unknown`. Dispatch checks the process named by a retained status report before showing an exit. An interactive shell can remain running after its foreground agent exits. The roster includes timestamps and the kind of attention requested, and omits the terminal text and prompt contents.
 
 ```sh
 bun bin/cli.ts runtime workspace activity --station-id "$station_id"

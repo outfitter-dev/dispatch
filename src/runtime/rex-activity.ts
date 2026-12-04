@@ -48,6 +48,7 @@ export const rexActivityPane = z.object({
   }),
   process_generation: rexProcessGeneration.nullish(),
   records: z.array(recordSchema).or(z.strictObject({}).transform(() => [])),
+  reported_process_exited: z.boolean().optional(),
   window_id: rexWindowId,
 });
 
@@ -68,21 +69,23 @@ export const projectRexActivity = (
   pane: z.infer<typeof rexActivityPane>
 ): z.infer<typeof rexActivityRow> | null => {
   const location = { blockId: pane.block_id, windowId: pane.window_id };
-  if (pane.process.last_exit) {
-    return pane.records.some((record) => record.app === 'antigravity')
-      ? {
-          ...location,
-          attention: null,
-          processGeneration: null,
-          processPid: null,
-          reportedAt: null,
-          state: 'exited',
-        }
-      : null;
+  if (pane.reported_process_exited) {
+    return {
+      ...location,
+      attention: null,
+      processGeneration: null,
+      processPid: null,
+      reportedAt: null,
+      state: 'exited',
+    };
   }
 
   const { foreground } = pane.process;
-  if (!foreground || !isAntigravity(foreground.name)) {
+  if (
+    pane.process.last_exit ||
+    !foreground ||
+    !isAntigravity(foreground.name)
+  ) {
     return null;
   }
   const record = pane.records.find(
