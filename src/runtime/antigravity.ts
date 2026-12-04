@@ -1,5 +1,6 @@
 import * as Trails from '@ontrails/core';
 
+import { AcpSessionNotCreatedError } from '../providers/acp-client.js';
 import { createIdentityId, normalizeAlias } from '../store/identity/ids.js';
 import type { IdentityStore } from '../store/identity/store.js';
 
@@ -184,6 +185,15 @@ export const launchAntigravity = async (
       state: 'ready' as const,
     });
   } catch (error) {
+    if (
+      prior.nativeSessionId === null &&
+      error instanceof AcpSessionNotCreatedError
+    ) {
+      db.run(
+        "DELETE FROM antigravity_enrollments WHERE id = ? AND state = 'pending'",
+        [prior.id]
+      );
+    }
     return conflict(
       `Antigravity could not open the session. ${explanation(error)}`
     );

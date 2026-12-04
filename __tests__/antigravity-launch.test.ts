@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 
+import { AcpSessionNotCreatedError } from '../src/providers/acp-client.js';
 import {
   launchAntigravity,
   readAntigravity,
@@ -70,6 +71,29 @@ test('holds an uncertain creation and never submits a second create', async () =
     expect(
       readAntigravity(db, request.stationId, request.name).unwrap().state
     ).toBe('pending');
+  } finally {
+    db.close();
+  }
+});
+
+test('releases a name after a confirmed pre-create failure', async () => {
+  const { db, request } = fixture();
+  try {
+    const rejected = await launchAntigravity(db, request, async () => {
+      await Promise.resolve();
+      throw new AcpSessionNotCreatedError(
+        'The ACP agent does not advertise session loading'
+      );
+    });
+    expect(rejected.isErr()).toBe(true);
+    expect(readAntigravity(db, request.stationId, request.name).isErr()).toBe(
+      true
+    );
+    const retried = await launchAntigravity(db, request, (id) => {
+      expect(id).toBeUndefined();
+      return Promise.resolve('native-test-session');
+    });
+    expect(retried.unwrap().created).toBe(true);
   } finally {
     db.close();
   }
