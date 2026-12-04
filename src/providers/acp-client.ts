@@ -26,6 +26,7 @@ type AcpOptions = Readonly<{
   args: readonly string[];
   cwd: string;
   sessionId?: string;
+  requireLoad?: boolean;
   mcpServers?: readonly McpServer[];
   onUpdate?: (update: SessionNotification) => void;
   deadlineMs?: number;
@@ -36,27 +37,39 @@ type LocalAcpSession = Readonly<{
   prompt: (text: string) => Promise<PromptResponse>;
 }>;
 
+/** The ACP handshake rejected the client before session/new could be sent. */
+export class AcpSessionNotCreatedError extends Error {
+  override readonly name = 'AcpSessionNotCreatedError';
+}
+
 const openSession = async (agent: ClientContext, options: AcpOptions) => {
   const info = await agent.request(methods.agent.initialize, {
     clientInfo: { name: 'dispatch-next', version: '0.1.0' },
     protocolVersion: PROTOCOL_VERSION,
   });
   if (info.protocolVersion !== PROTOCOL_VERSION) {
-    throw new Error('The agent negotiated an unsupported ACP protocol version');
+    throw new AcpSessionNotCreatedError(
+      'The agent negotiated an unsupported ACP protocol version'
+    );
   }
   const params: NewSessionRequest = {
     cwd: options.cwd,
     mcpServers: [...(options.mcpServers ?? [])],
   };
+  if (
+    (options.requireLoad === true || options.sessionId !== undefined) &&
+    info.agentCapabilities?.loadSession !== true
+  ) {
+    throw new AcpSessionNotCreatedError(
+      'The ACP agent does not advertise session loading'
+    );
+  }
   if (options.sessionId === undefined) {
     const { sessionId } = await agent.request(
       methods.agent.session.new,
       params
     );
     return sessionId;
-  }
-  if (info.agentCapabilities?.loadSession !== true) {
-    throw new Error('The ACP agent does not advertise session loading');
   }
   await agent.request(methods.agent.session.load, {
     ...params,

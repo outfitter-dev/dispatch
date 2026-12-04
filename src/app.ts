@@ -4,6 +4,7 @@ import { z } from 'zod';
 import * as identityResources from './services/identity.js';
 import * as agentAdmin from './trails/agent-admin.js';
 import * as agentRead from './trails/agent-read.js';
+import * as antigravity from './trails/antigravity.js';
 import * as eventRead from './trails/event-read.js';
 import * as managedLaunch from './trails/managed-launch.js';
 import * as managedReconcile from './trails/managed-reconcile.js';
@@ -22,6 +23,7 @@ export const app = topo(
   eventRead,
   observationImport,
   agentAdmin,
+  antigravity,
   stationAdmin,
   runtimeAdmin,
   managedLaunch,
