@@ -2,7 +2,24 @@ import { DurableObject } from 'cloudflare:workers';
 
 const station = '/stations/probe';
 const invocationId = /^[a-f0-9-]{36}$/;
-const response = (status, value) => Response.json(value, { status });
+const response = (status, value) =>
+  Response.json(value, {
+    headers: { 'cache-control': 'no-store' },
+    status,
+  });
+const encoder = new TextEncoder();
+
+const authorized = (header, token) => {
+  if (!token || !header) {
+    return false;
+  }
+  const received = encoder.encode(header);
+  const expected = encoder.encode(`Bearer ${token}`);
+  return (
+    received.length === expected.length &&
+    crypto.subtle.timingSafeEqual(received, expected)
+  );
+};
 
 export class ProbeMailbox extends DurableObject {
   async fetch(request) {
@@ -12,11 +29,6 @@ export class ProbeMailbox extends DurableObject {
     const ack = request.method === 'POST' && path.startsWith(`${station}/ack/`);
     if (!producer && !pull && !ack) {
       return response(404, { error: 'Unknown probe route' });
-    }
-
-    const token = producer ? this.env.PRODUCER_TOKEN : this.env.STATION_TOKEN;
-    if (!token || request.headers.get('authorization') !== `Bearer ${token}`) {
-      return response(401, { error: 'Unauthorized' });
     }
 
     if (pull) {
@@ -55,6 +67,12 @@ export class ProbeMailbox extends DurableObject {
 
 export default {
   fetch(request, env) {
+    const path = new URL(request.url).pathname;
+    const producer = request.method === 'POST' && path === station;
+    const token = producer ? env.PRODUCER_TOKEN : env.STATION_TOKEN;
+    if (!authorized(request.headers.get('authorization'), token)) {
+      return response(401, { error: 'Unauthorized' });
+    }
     return env.PROBE_MAILBOX.get(env.PROBE_MAILBOX.idFromName('probe')).fetch(
       request
     );

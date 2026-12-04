@@ -2,14 +2,28 @@ import { Database } from 'bun:sqlite';
 import { closeSync, openSync } from 'node:fs';
 
 const station = '/stations/probe';
-const { PROBE_GATEWAY, PROBE_DB, STATION_TOKEN } = process.env;
+const { PROBE_GATEWAY, PROBE_DB, PROBE_DROP_ACK, STATION_TOKEN } = process.env;
 if (!PROBE_GATEWAY || !PROBE_DB || !STATION_TOKEN) {
   throw new Error('Set PROBE_GATEWAY, PROBE_DB and STATION_TOKEN');
 }
 const gateway = new URL(PROBE_GATEWAY);
-if (gateway.protocol !== 'http:' || gateway.hostname !== '127.0.0.1') {
-  throw new Error('This fixture expects a loopback gateway');
+const local = gateway.protocol === 'http:' && gateway.hostname === '127.0.0.1';
+const staging =
+  gateway.protocol === 'https:' &&
+  gateway.hostname.startsWith('dispatch-transport-probe.') &&
+  gateway.hostname.endsWith('.workers.dev') &&
+  !gateway.port;
+if (
+  (!local && !staging) ||
+  gateway.username ||
+  gateway.password ||
+  gateway.pathname !== '/' ||
+  gateway.search ||
+  gateway.hash
+) {
+  throw new Error('Expected the loopback or dedicated staging gateway origin');
 }
+let dropAck = PROBE_DROP_ACK === '1';
 
 closeSync(openSync(PROBE_DB, 'a', 0o600));
 const db = new Database(PROBE_DB);
@@ -20,6 +34,7 @@ const outbound = (path, method) =>
   fetch(new URL(path, gateway), {
     headers,
     method,
+    redirect: 'error',
     signal: AbortSignal.timeout(3000),
   });
 
@@ -63,6 +78,13 @@ const server = Bun.serve({
       }
 
       const accepted = insert.run(invocation.id).changes === 1;
+      if (dropAck) {
+        dropAck = false;
+        return Response.json(
+          { accepted, acknowledged: false },
+          { status: 502 }
+        );
+      }
       const ack = await outbound(`${station}/ack/${invocation.id}`, 'POST');
       return Response.json(
         { accepted, acknowledged: ack.ok },
