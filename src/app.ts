@@ -11,6 +11,7 @@ import * as managedReconcile from './trails/managed-reconcile.js';
 import * as messageDeliver from './trails/message-deliver.js';
 import * as observationImport from './trails/observation-import.js';
 import { operatorMessagingTrails } from './trails/operator-messaging.js';
+import * as rexActivity from './trails/rex-activity.js';
 import * as runtimeAdmin from './trails/runtime-admin.js';
 import * as stationAdmin from './trails/station-admin.js';
 import * as systemStatus from './trails/system-status.js';
@@ -26,6 +27,7 @@ export const app = topo(
   antigravity,
   stationAdmin,
   runtimeAdmin,
+  rexActivity,
   managedLaunch,
   managedReconcile,
   messageDeliver,
