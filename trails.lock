@@ -6,7 +6,7 @@
     "entities": 0,
     "resources": 1,
     "signals": 0,
-    "trails": 22
+    "trails": 24
   },
   "topoGraph": {
     "activationGraph": {
@@ -4103,6 +4103,224 @@
         "cli": {
           "path": [
             "runtime",
+            "antigravity",
+            "launch"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "runtime",
+                "antigravity",
+                "launch"
+              ],
+              "source": "derived",
+              "target": "runtime.antigravity.launch"
+            }
+          ]
+        },
+        "description": "Launch or reload one named Antigravity session through the local agy CLI",
+        "exampleCount": 0,
+        "id": "runtime.antigravity.launch",
+        "idempotent": true,
+        "input": {
+          "properties": {
+            "cwd": {
+              "description": "Absolute workspace directory",
+              "type": "string"
+            },
+            "name": {
+              "description": "Name within this Dispatch station",
+              "type": "string"
+            },
+            "profile": {
+              "description": "Antigravity CLI app-data profile name",
+              "type": "string"
+            },
+            "stationId": {
+              "description": "Exact Dispatch station ID",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "stationId",
+            "cwd",
+            "profile"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
+        "output": {
+          "properties": {
+            "created": {
+              "type": "boolean"
+            },
+            "cwd": {
+              "type": "string"
+            },
+            "executable": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "description": "Name within this Dispatch station",
+              "type": "string"
+            },
+            "nativeSessionId": {
+              "type": "string"
+            },
+            "profile": {
+              "type": "string"
+            },
+            "provider": {
+              "const": "antigravity"
+            },
+            "state": {
+              "const": "ready"
+            },
+            "stationId": {
+              "description": "Exact Dispatch station ID",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "stationId",
+            "cwd",
+            "executable",
+            "id",
+            "nativeSessionId",
+            "profile",
+            "provider",
+            "state",
+            "created"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "runtime",
+            "antigravity",
+            "status"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "runtime",
+                "antigravity",
+                "status"
+              ],
+              "source": "derived",
+              "target": "runtime.antigravity.status"
+            }
+          ]
+        },
+        "description": "Inspect a named Antigravity enrollment and its local ownership state",
+        "exampleCount": 0,
+        "id": "runtime.antigravity.status",
+        "input": {
+          "properties": {
+            "name": {
+              "description": "Name within this Dispatch station",
+              "type": "string"
+            },
+            "stationId": {
+              "description": "Exact Dispatch station ID",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "stationId"
+          ],
+          "type": "object"
+        },
+        "intent": "read",
+        "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
+        "output": {
+          "properties": {
+            "cwd": {
+              "type": "string"
+            },
+            "executable": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "description": "Name within this Dispatch station",
+              "type": "string"
+            },
+            "nativeSessionId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "profile": {
+              "type": "string"
+            },
+            "provider": {
+              "const": "antigravity"
+            },
+            "state": {
+              "enum": [
+                "pending",
+                "ready",
+                "loading"
+              ],
+              "type": "string"
+            },
+            "stationId": {
+              "description": "Exact Dispatch station ID",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "stationId",
+            "cwd",
+            "executable",
+            "id",
+            "nativeSessionId",
+            "profile",
+            "provider",
+            "state"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "runtime",
             "workspace",
             "ensure"
           ],
@@ -8100,6 +8318,176 @@
           "trailId": "runtime.agent.launch"
         },
         {
+          "description": "Launch or reload one named Antigravity session through the local agy CLI",
+          "exportName": "runtimeAntigravityLaunch",
+          "input": {
+            "properties": {
+              "cwd": {
+                "description": "Absolute workspace directory",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name within this Dispatch station",
+                "type": "string"
+              },
+              "profile": {
+                "description": "Antigravity CLI app-data profile name",
+                "type": "string"
+              },
+              "stationId": {
+                "description": "Exact Dispatch station ID",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "stationId",
+              "cwd",
+              "profile"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "created": {
+                "type": "boolean"
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "executable": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "description": "Name within this Dispatch station",
+                "type": "string"
+              },
+              "nativeSessionId": {
+                "type": "string"
+              },
+              "profile": {
+                "type": "string"
+              },
+              "provider": {
+                "const": "antigravity"
+              },
+              "state": {
+                "const": "ready"
+              },
+              "stationId": {
+                "description": "Exact Dispatch station ID",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "stationId",
+              "cwd",
+              "executable",
+              "id",
+              "nativeSessionId",
+              "profile",
+              "provider",
+              "state",
+              "created"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "runtime.antigravity.launch"
+        },
+        {
+          "description": "Inspect a named Antigravity enrollment and its local ownership state",
+          "exportName": "runtimeAntigravityStatus",
+          "input": {
+            "properties": {
+              "name": {
+                "description": "Name within this Dispatch station",
+                "type": "string"
+              },
+              "stationId": {
+                "description": "Exact Dispatch station ID",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "stationId"
+            ],
+            "type": "object"
+          },
+          "intent": "read",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "cwd": {
+                "type": "string"
+              },
+              "executable": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "description": "Name within this Dispatch station",
+                "type": "string"
+              },
+              "nativeSessionId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "profile": {
+                "type": "string"
+              },
+              "provider": {
+                "const": "antigravity"
+              },
+              "state": {
+                "enum": [
+                  "pending",
+                  "ready",
+                  "loading"
+                ],
+                "type": "string"
+              },
+              "stationId": {
+                "description": "Exact Dispatch station ID",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "stationId",
+              "cwd",
+              "executable",
+              "id",
+              "nativeSessionId",
+              "profile",
+              "provider",
+              "state"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "runtime.antigravity.status"
+        },
+        {
           "description": "Create or verify the dedicated Dispatch-owned Rex session on one local station",
           "exportName": "runtimeWorkspaceEnsure",
           "input": {
@@ -8429,6 +8817,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "259942fa3bedca1408f82594c79f460045bd0afe740ed31e0738a2095eb77e97",
+  "topoGraphHash": "429ab195f5f6f4bf956922f2bafada47ddb2a0b68d370bd51000e901442de05a",
   "version": 5
 }

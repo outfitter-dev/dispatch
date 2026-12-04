@@ -26,6 +26,7 @@ type AcpOptions = Readonly<{
   args: readonly string[];
   cwd: string;
   sessionId?: string;
+  requireLoad?: boolean;
   mcpServers?: readonly McpServer[];
   onUpdate?: (update: SessionNotification) => void;
   deadlineMs?: number;
@@ -48,15 +49,18 @@ const openSession = async (agent: ClientContext, options: AcpOptions) => {
     cwd: options.cwd,
     mcpServers: [...(options.mcpServers ?? [])],
   };
+  if (
+    (options.requireLoad === true || options.sessionId !== undefined) &&
+    info.agentCapabilities?.loadSession !== true
+  ) {
+    throw new Error('The ACP agent does not advertise session loading');
+  }
   if (options.sessionId === undefined) {
     const { sessionId } = await agent.request(
       methods.agent.session.new,
       params
     );
     return sessionId;
-  }
-  if (info.agentCapabilities?.loadSession !== true) {
-    throw new Error('The ACP agent does not advertise session loading');
   }
   await agent.request(methods.agent.session.load, {
     ...params,
