@@ -15,7 +15,10 @@ for await (const line of lines) {
     continue;
   }
   if (request.id === 'permission') {
-    appendFileSync(log, `permission/${request.result?.outcome?.outcome}\n`);
+    appendFileSync(
+      log,
+      `permission/${request.result?.outcome?.optionId ?? request.result?.outcome?.outcome}\n`
+    );
     send({ id: pendingPrompt, result: { stopReason: 'end_turn' } });
     continue;
   }
@@ -54,13 +57,18 @@ for await (const line of lines) {
       if (mode === 'disconnect') {
         process.exit(2);
       }
-      if (mode === 'permission') {
+      if (mode === 'permission' || mode === 'permission-reject') {
         pendingPrompt = request.id;
         send({
           id: 'permission',
           method: 'session/request_permission',
           params: {
-            options: [{ kind: 'allow_once', name: 'Allow', optionId: 'allow' }],
+            options: [
+              { kind: 'allow_once', name: 'Allow', optionId: 'allow' },
+              ...(mode === 'permission-reject'
+                ? [{ kind: 'reject_once', name: 'Reject', optionId: 'reject' }]
+                : []),
+            ],
             sessionId,
             toolCall: { toolCallId: 'test-tool' },
           },

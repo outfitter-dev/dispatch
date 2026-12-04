@@ -65,26 +65,27 @@ const openSession = async (agent: ClientContext, options: AcpOptions) => {
   return options.sessionId;
 };
 
-const boundSession = (agent: ClientContext, id: string): LocalAcpSession => {
-  let prompting = false;
-  return {
-    id,
-    prompt: async (text) => {
-      if (prompting) {
-        throw new Error('An ACP prompt is already in flight for this session');
-      }
-      prompting = true;
-      try {
-        return await agent.request(methods.agent.session.prompt, {
-          prompt: [{ text, type: 'text' }],
-          sessionId: id,
-        });
-      } finally {
-        prompting = false;
-      }
-    },
-  };
-};
+const boundSession = (
+  agent: ClientContext,
+  id: string,
+  state: { prompting: boolean }
+): LocalAcpSession => ({
+  id,
+  prompt: async (text) => {
+    if (state.prompting) {
+      throw new Error('An ACP prompt is already in flight for this session');
+    }
+    state.prompting = true;
+    try {
+      return await agent.request(methods.agent.session.prompt, {
+        prompt: [{ text, type: 'text' }],
+        sessionId: id,
+      });
+    } finally {
+      state.prompting = false;
+    }
+  },
+});
 
 const stopChild = async (
   child: Pick<ChildProcessWithoutNullStreams, 'stdin' | 'kill'>,
@@ -125,10 +126,21 @@ export const withLocalAcpSession = async <T>(
   child.once('close', () => exited.resolve(true));
   child.once('error', failed.reject);
   let activeId = options.sessionId;
+  const state = { prompting: false };
   const app = client({ name: 'dispatch-next' })
-    .onRequest(methods.client.session.requestPermission, () => ({
-      outcome: { outcome: 'cancelled' },
-    }))
+    .onRequest(methods.client.session.requestPermission, ({ params }) => {
+      const rejection = params.options.find(
+        (option) => option.kind === 'reject_once'
+      );
+      return {
+        outcome:
+          state.prompting &&
+          params.sessionId === activeId &&
+          rejection !== undefined
+            ? { optionId: rejection.optionId, outcome: 'selected' }
+            : { outcome: 'cancelled' },
+      };
+    })
     .onNotification(
       methods.client.session.update,
       ({ params: notification }) => {
@@ -152,7 +164,7 @@ export const withLocalAcpSession = async <T>(
   const run = async () => {
     const id = await openSession(connection.agent, options);
     activeId = id;
-    return operation(boundSession(connection.agent, id));
+    return operation(boundSession(connection.agent, id, state));
   };
   try {
     return await Promise.race([run(), deadline.promise, failed.promise]);

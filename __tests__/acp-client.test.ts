@@ -98,3 +98,11 @@ test('declines an agent permission request and rejects a second in-flight prompt
   expect(requests.match(/session\/prompt/g)).toHaveLength(1);
   expect(requests).toContain('permission/cancelled');
 });
+
+test('selects the advertised rejection for a permission request during a prompt', async () => {
+  const options = setup('permission-reject');
+  await withLocalAcpSession(options, (session) =>
+    session.prompt('test prompt')
+  );
+  expect(readFileSync(options.log, 'utf-8')).toContain('permission/reject');
+});
