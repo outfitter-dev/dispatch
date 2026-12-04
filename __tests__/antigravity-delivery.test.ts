@@ -5,7 +5,7 @@ import { launchAntigravity } from '../src/runtime/antigravity.js';
 import { createInboxStore } from '../src/store/inbox/store.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 
-test('holds an ambiguous ACP submission and replays the receipt without calling ACP', async () => {
+test('retries a failed load with the same attempt and holds a lost prompt response', async () => {
   const identity = openIdentityStore(':memory:').unwrap();
   try {
     const { id: stationId } = identity
@@ -56,13 +56,16 @@ test('holds an ambiguous ACP submission and replays the receipt without calling 
       connect: (options, operation) => {
         expect(options.sessionId).toBe('exact-session');
         expect(inbox.listAttempts(message.id).unwrap()[0]?.status).toBe(
-          'submitting'
+          'reserved'
         );
         sessions += 1;
         return Promise.resolve(
           operation({
             id: 'exact-session',
             prompt: async () => {
+              expect(inbox.listAttempts(message.id).unwrap()[0]?.status).toBe(
+                'submitting'
+              );
               await Promise.resolve();
               throw new Error('connection closed after submission');
             },
@@ -75,8 +78,16 @@ test('holds an ambiguous ACP submission and replays the receipt without calling 
       localStationId: stationId,
       message,
     };
+    const failedLoad = await deliverAntigravityMessage({
+      ...input,
+      connect: () => Promise.reject(new Error('session load failed')),
+    });
+    expect(failedLoad.isErr()).toBe(true);
+    const [reservation] = inbox.listAttempts(message.id).unwrap();
+    expect(reservation?.status).toBe('reserved');
     const initial = await deliverAntigravityMessage(input);
     const first = initial.unwrap();
+    expect(reservation?.id).toBe(first.id);
     expect(first.status).toBe('unknown');
     const replay = await deliverAntigravityMessage(input);
     expect(replay.unwrap()).toEqual(first);

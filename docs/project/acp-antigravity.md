@@ -33,7 +33,7 @@ dispatch-next message deliver --actor-id "$sender" --local-station-id "$station"
 dispatch-next message show --actor-id "$sender" --message-id "$message" --operator-reference operator/local
 ```
 
-Delivery loads the exact frozen ACP session and reserves and starts a durable attempt before prompting. While that prompt runs, Dispatch approves at most one invocation of its own ACK tool for the exact message in that native session. The tool process independently checks the actor binding and message ID. A turn receipt and a `native_tool` ACK are recorded separately. A lost response leaves an unknown attempt held for reconciliation. Delivery does not use Rex terminal input. Rex was used to isolate the test processes.
+Delivery reserves a durable attempt, loads the exact frozen ACP session, then marks the attempt as submitting immediately before the prompt. If session load fails, restore access to the session and retry with the same delivery key. While the prompt runs, Dispatch approves at most one invocation of its own ACK tool for the exact message in that native session. The tool process independently checks the actor binding and message ID. A turn receipt and a `native_tool` ACK are recorded separately. A lost prompt response leaves an unknown attempt held for reconciliation. Delivery does not use Rex terminal input. Rex was used to isolate the test processes.
 
 Repeat `runtime antigravity launch` with the original settings for a fresh-process reconnect. Launch reloads the session without prompting. Repeating the original delivery key returns the same recorded attempt. A new key for a consumed message is rejected.
 

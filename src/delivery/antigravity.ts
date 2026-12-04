@@ -85,14 +85,11 @@ export const deliverAntigravityMessage = async (input: DeliveryInput) => {
     );
   }
   try {
-    const begun = inbox.beginSubmission(attempt.id);
-    if (begun.isErr()) {
-      return begun;
-    }
     const connect = input.connect ?? withLocalAcpSession;
     let ackApproved = false;
+    let submissionStarted = false;
     try {
-      const response = await connect(
+      const result = await connect(
         {
           ...antigravitySessionOptions(enrollment),
           allowToolOnce: ({ name, rawInput }) => {
@@ -118,8 +115,13 @@ export const deliverAntigravityMessage = async (input: DeliveryInput) => {
           ],
           sessionId: attempt.targetNativeConversationId,
         },
-        (session) =>
-          session.prompt(
+        async (session) => {
+          const begun = inbox.beginSubmission(attempt.id);
+          if (begun.isErr()) {
+            return begun;
+          }
+          submissionStarted = true;
+          const response = await session.prompt(
             [
               `Dispatch addressed message ${message.id}`,
               '',
@@ -127,9 +129,14 @@ export const deliverAntigravityMessage = async (input: DeliveryInput) => {
               '',
               `Use the Dispatch MCP message_ack tool with messageId ${message.id} to explicitly acknowledge receipt.`,
             ].join('\n')
-          )
+          );
+          return Trails.Result.ok(response);
+        }
       );
-      return response.stopReason === 'end_turn'
+      if (result.isErr()) {
+        return result;
+      }
+      return result.value.stopReason === 'end_turn'
         ? inbox.recordAcceptedPending({
             attemptId: attempt.id,
             receiptId: `agy-acp:${attempt.id}`,
@@ -139,6 +146,13 @@ export const deliverAntigravityMessage = async (input: DeliveryInput) => {
             reason: 'provider_result_unavailable',
           });
     } catch {
+      if (!submissionStarted) {
+        return Trails.Result.err(
+          new Trails.ConflictError(
+            'Could not load the Antigravity session. Restore the session and retry with the same delivery key.'
+          )
+        );
+      }
       return inbox.recordUnknown({
         attemptId: attempt.id,
         reason: 'provider_result_unavailable',
