@@ -31,3 +31,18 @@ Rex preview.27 closed a disposable pane after a fast exit with code 7. In a sepa
 A second isolated trial upgraded a pre-policy database, held its retained exited pane, and reconciled complete absence after the exact pane was closed. A fresh managed launch then exited before child verification and left only a window and block receipt. Reconciliation closed the failed attempt. The old key remained fenced, and a fresh key resumed the same native Codex conversation in the previously unused binding generation.
 
 [DIS-127](https://linear.app/outfitter/issue/DIS-127) covers opt-in stopping of live idle agents.
+
+## Interactive Antigravity activity
+
+[DIS-134](https://linear.app/outfitter/issue/DIS-134) adds a CLI roster for interactive `agy` panes in a station's recorded Dispatch-owned Rex session. Each invocation reads a fresh snapshot. It reports the active process and its native terminal status, including when it is working, waiting for input, ready, or exited. A live `agy` process without a matching report shows `unknown`. Rex's process-exit evidence takes precedence over a retained status report. The roster includes timestamps and the kind of attention requested, and omits the terminal text and prompt contents.
+
+```sh
+bun bin/cli.ts runtime workspace activity --station-id "$station_id"
+bun bin/cli.ts runtime workspace jump --station-id "$station_id" \
+  --block-id "$block_id" --process-pid "$process_pid" \
+  --process-generation "$process_generation"
+```
+
+Use the pane and process identifiers returned by activity. A jump rechecks the exact server, owned session, pane, and process generation. It follows a window move within that session and focuses the current pane when invoked. The operation changes focus only within the scoped Rex session. A partial roster flags that it could not inspect every eligible pane in the bounded snapshot.
+
+The [operator fixture](../../fixtures/rex-activity/README.md) and [live proof](proofs/2026-12-04-rex-antigravity-activity.md) cover a native permission dialog, window move, explicit jump, and process exit.

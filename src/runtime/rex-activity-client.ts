@@ -1,0 +1,147 @@
+import { z } from 'zod';
+
+import {
+  projectRexActivity,
+  rexActivityPane,
+  rexFocusReceipt,
+} from './rex-activity.js';
+import { createRexInvoker } from './rex-client.js';
+import type { OwnedWorkspace } from './rex-workspace.js';
+
+const workspaceScript = `
+  local target = rex.args
+  local sid = target.session_id
+  local server = rex.call("server.status")
+  if not server or server.instance_id ~= target.instance_id then
+    return { skipped = true }
+  end
+  local attached = rex.call("session.attach", { session_id = sid })
+  local view = attached and rex.call("session.view", { session_id = sid })
+  if not view or view.session_id ~= sid or view.label ~= target.label then
+    return { skipped = true }
+  end
+  local inventory = rex.call("session.list_blocks", { session_id = sid })
+  if not inventory then return { skipped = true } end
+
+  local function terminal(method, block_id)
+    return rex.call("com.superlogical.terminal." .. method, {
+      session_id = sid, block_id = block_id, args = {},
+    })
+  end
+
+  local function is_agy(process)
+    local name = process and process.name
+    return name and (name == "agy" or name == "agy.exe" or name:match("^agy%.%d+%.old$"))
+  end
+
+  local function generation(pid)
+    local result = rex.exec({"/bin/ps", "-p", tostring(pid), "-o", "lstart="}, { timeout = 1 })
+    if not result or not result.ok then return nil end
+    local value = result.stdout:match("^%s*(.-)%s*$")
+    if value == "" then return nil end
+    return value
+  end
+`;
+
+const snapshotScript = `${workspaceScript}
+  local panes, count, partial = {}, 0, false
+  for _, block in ipairs(inventory.blocks or {}) do
+    if block.creator_name == "com.superlogical.terminal" and block.window_id then
+      count = count + 1
+      if count > 32 then partial = true; break end
+      local process = terminal("process", block.block_id)
+      if not process then partial = true
+      elseif is_agy(process.foreground) or process.last_exit then
+        local status = terminal("program_status", block.block_id)
+        if not status then partial = true end
+        panes[#panes + 1] = {
+          block_id = block.block_id, window_id = block.window_id,
+          process = process, records = status and status.records or {},
+          process_generation = is_agy(process.foreground) and generation(process.foreground.pid) or nil,
+        }
+      end
+    end
+  end
+  local refreshed = rex.call("session.view", { session_id = sid })
+  if not refreshed or refreshed.revision ~= view.revision or refreshed.label ~= target.label then
+    return { skipped = true }
+  end
+  return { panes = panes, partial = partial }
+`;
+
+const jumpScript = `${workspaceScript}
+  for _, block in ipairs(inventory.blocks or {}) do
+    if block.block_id == target.block_id and block.window_id and block.creator_name == "com.superlogical.terminal" then
+      local process = terminal("process", block.block_id)
+      local foreground = process and process.foreground
+      if not is_agy(foreground) or process.last_exit or foreground.pid ~= target.pid or generation(foreground.pid) ~= target.generation then
+        return { skipped = true }
+      end
+      local confirmed = terminal("process", block.block_id)
+      if not confirmed or confirmed.last_exit or not is_agy(confirmed.foreground) or confirmed.foreground.pid ~= target.pid then
+        return { skipped = true }
+      end
+      local focused = rex.call("session.focus_block", { session_id = sid, block_id = block.block_id })
+      if not focused then return { skipped = true } end
+      local current = rex.call("session.view", { session_id = sid })
+      for _, window in ipairs(current and current.windows or {}) do
+        if window.window_id == current.active_window_id and window.focused_block_id == block.block_id then
+          return { blockId = block.block_id, windowId = window.window_id }
+        end
+      end
+      error("Could not verify focus on the Antigravity pane")
+    end
+  end
+  return { skipped = true }
+`;
+
+const skipped = z.object({ skipped: z.literal(true) });
+const snapshot = z.object({
+  panes: z.array(rexActivityPane).or(z.strictObject({}).transform(() => [])),
+  partial: z.boolean(),
+});
+
+export const createRexActivityClient = (workspace: OwnedWorkspace) => {
+  const invoke = createRexInvoker(workspace.server);
+  const run = (script: string, args: object = {}) =>
+    invoke([
+      'do',
+      '-e',
+      script,
+      '--args',
+      JSON.stringify({
+        ...args,
+        instance_id: workspace.instanceId,
+        label: workspace.sessionLabel,
+        session_id: workspace.sessionId,
+      }),
+      '--json',
+    ]);
+  return {
+    activity: () => {
+      const response = run(snapshotScript);
+      if (skipped.safeParse(response).success) {
+        return null;
+      }
+      const { panes, partial } = snapshot.parse(response);
+      const agents = panes
+        .map(projectRexActivity)
+        .filter((row) => row !== null);
+      return { agents, partial };
+    },
+    jump: (input: {
+      blockId: string;
+      processGeneration: string;
+      processPid: number;
+    }) => {
+      const response = run(jumpScript, {
+        block_id: input.blockId,
+        generation: input.processGeneration,
+        pid: input.processPid,
+      });
+      return skipped.safeParse(response).success
+        ? null
+        : rexFocusReceipt.parse(response);
+    },
+  };
+};
