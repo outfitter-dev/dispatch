@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 const stagingUrl = process.env.PROBE_STAGING_URL;
 const producerToken = stagingUrl ? process.env.PRODUCER_TOKEN : randomUUID();
@@ -19,15 +20,24 @@ const id = randomUUID();
 const stationPath = '/stations/probe';
 const scratch = await mkdtemp(join(tmpdir(), 'dispatch-cloud-probe-'));
 
+const dispatchBin = fileURLToPath(
+  new URL('../../bin/server.ts', import.meta.url)
+);
+const stateDir = join(scratch, 'station');
+const dispatchEnv = {
+  DISPATCH_HOSTED_STATE_DIR: stateDir,
+  PATH: process.env.PATH,
+};
+const execute = promisify(execFile);
 let worker;
-let connector;
-const startWorker = async () => {
+let server;
+const startWorker = async (port = 0) => {
   const { Miniflare, convertV4MiniflareOptions } = await import(
     process.env.MINIFLARE_MODULE ?? 'miniflare'
   );
   const config = convertV4MiniflareOptions({
     host: '127.0.0.1',
-    port: 0,
+    port,
     workers: [
       {
         bindings: {
@@ -50,43 +60,55 @@ const startWorker = async () => {
   return worker.ready;
 };
 
-const startConnector = async (gateway, dropAck = false) => {
-  const child = spawn(
-    'bun',
-    [fileURLToPath(new URL('connector.mjs', import.meta.url))],
-    {
-      env: {
-        PATH: process.env.PATH,
-        PROBE_DB: join(scratch, 'local.sqlite'),
-        PROBE_DROP_ACK: dropAck ? '1' : '0',
-        PROBE_GATEWAY: gateway.href,
-        STATION_TOKEN: stationToken,
-      },
-      stdio: ['ignore', 'pipe', 'inherit'],
-    }
-  );
-  connector = child;
-  const lines = createInterface({ input: child.stdout });
-  const [url] = await Promise.race([
-    once(lines, 'line', { signal: AbortSignal.timeout(5000) }),
-    once(child, 'exit').then(() => {
-      throw new Error('Connector exited at startup');
-    }),
-  ]);
-  return url;
+const startServer = (gateway) => {
+  server = spawn('bun', ['--no-env-file', dispatchBin, 'serve'], {
+    env: {
+      ...dispatchEnv,
+      DISPATCH_HOSTED_GATEWAY: gateway.href,
+      DISPATCH_HOSTED_STATION_TOKEN: stationToken,
+    },
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
 };
 
-const stopConnector = async () => {
-  if (
-    !connector ||
-    connector.exitCode !== null ||
-    connector.signalCode !== null
-  ) {
+const local = async (...args) => {
+  const result = await execute('bun', ['--no-env-file', dispatchBin, ...args], {
+    env: dispatchEnv,
+    timeout: 5000,
+  });
+  return JSON.parse(result.stdout);
+};
+
+const awaitStatus = async (predicate) => {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline && server.exitCode === null) {
+    try {
+      const status = await local('status');
+      if (predicate(status)) {
+        return status;
+      }
+    } catch {
+      // The child may still be binding its local socket.
+    }
+    await delay(100);
+  }
+  throw new Error('Dispatch server did not reach the expected state');
+};
+
+const stopServer = async () => {
+  if (!server || server.exitCode !== null || server.signalCode !== null) {
     return;
   }
-  const exited = once(connector, 'exit');
-  connector.kill();
-  await exited;
+  const child = server;
+  const force = setTimeout(() => child.kill('SIGKILL'), 6000);
+  const exited = once(child, 'exit');
+  child.kill();
+  try {
+    const [code] = await exited;
+    assert.equal(code, 0, 'Dispatch server did not shut down cleanly');
+  } finally {
+    clearTimeout(force);
+  }
 };
 
 const request = (base, path, method, token) =>
@@ -142,36 +164,64 @@ try {
   );
   assert.equal(producerEnqueue.status, 201);
 
-  const first = await startConnector(gateway, true);
-  assert.deepEqual(await json(await request(first, '/sync', 'POST'), 502), {
-    accepted: true,
-    acknowledged: false,
-  });
-  assert.deepEqual(await json(await request(first, '/health', 'GET'), 200), {
-    receipts: 1,
-  });
-  await stopConnector();
-  if (worker) {
-    await worker.dispose();
-    gateway = await startWorker();
-  }
+  startServer(gateway);
+  const waiting = await awaitStatus((status) => status.invocation?.id === id);
+  assert.equal(waiting.executions, 0);
+  assert.deepEqual(waiting.invocation, { acknowledged: 0, id, result: null });
+  await assert.rejects(
+    local('approve', randomUUID()),
+    /not waiting for approval|Command failed/
+  );
+  const remoteApproval = await request(
+    gateway,
+    `/approve/${id}`,
+    'POST',
+    stationToken
+  );
+  assert.equal(remoteApproval.status, 404);
+
+  await stopServer();
+  startServer(gateway);
+  const reopened = await awaitStatus(
+    (status) => status.gateway === 'connected'
+  );
+  assert.deepEqual(reopened.invocation, waiting.invocation);
+  assert.equal(reopened.executions, 0);
   const pending = await json(
     await request(gateway, stationPath, 'GET', stationToken),
     200
   );
   assert.equal(pending.invocation.id, id);
 
-  const second = await startConnector(gateway);
-  assert.deepEqual(await json(await request(second, '/sync', 'POST'), 200), {
-    accepted: false,
-    acknowledged: true,
+  if (worker) {
+    await worker.dispose();
+    worker = undefined;
+  }
+  assert.deepEqual(await local('approve', id), { executed: id });
+  if (!stagingUrl) {
+    const held = await awaitStatus(
+      (status) => status.gateway === 'unavailable'
+    );
+    assert.equal(held.invocation.acknowledged, 0);
+    assert.equal(held.executions, 1);
+    await stopServer();
+    gateway = await startWorker(Number(gateway.port));
+    startServer(gateway);
+  }
+  const complete = await awaitStatus(
+    (status) => status.invocation?.acknowledged === 1
+  );
+  assert.deepEqual(complete.invocation, {
+    acknowledged: 1,
+    id,
+    result: 'local_probe_completed',
   });
-  assert.deepEqual(await json(await request(second, '/health', 'GET'), 200), {
-    receipts: 1,
-  });
-  assert.deepEqual(await json(await request(second, '/sync', 'POST'), 200), {
-    idle: true,
-  });
+  assert.equal(complete.executions, 1);
+  await assert.rejects(
+    local('approve', id),
+    /not waiting for approval|Command failed/
+  );
+
   const replay = await request(gateway, enqueuePath, 'POST', producerToken);
   assert.equal(replay.status, 200);
   const afterReplay = await json(
@@ -180,10 +230,13 @@ try {
   );
   assert.equal(afterReplay.invocation, null);
   console.log(
-    `PASS (${stagingUrl ? 'Cloudflare staging' : 'local workerd restart'}): unauthorized access denied, offline intake retained, omitted ACK retried after connector restart, one local receipt`
+    `PASS (${stagingUrl ? 'Cloudflare staging' : 'local workerd restart'}): Dispatch pulled a pending invocation automatically, required exact local approval, executed once, persisted the ACK and suppressed producer replay`
   );
 } finally {
-  await stopConnector();
-  await worker?.dispose();
-  await rm(scratch, { force: true, recursive: true });
+  try {
+    await stopServer();
+  } finally {
+    await worker?.dispose();
+    await rm(scratch, { force: true, recursive: true });
+  }
 }

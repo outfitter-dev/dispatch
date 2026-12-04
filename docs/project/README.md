@@ -42,7 +42,7 @@ Start with [Project status](status.md), then use:
 - [Local ACP and first-class Antigravity](acp-antigravity.md) for the shared client and provider delivery plan.
 - [Stable identity store](identity-store.md) for DIS-99 schema, reference rules,
   resource path, and generation semantics.
-- [Hosted transport fixture](../../fixtures/hosted-connector/README.md) records the Cloudflare gateway and local connector probe, including the staging acceptance procedure.
+- [Hosted transport fixture](../../fixtures/hosted-connector/README.md) covers the outbound Dispatch server, local approval socket, and Cloudflare transport proof.
 - [Architecture](architecture.md) for the proposed product, identity, storage,
   messaging, station, import, and delivery model.
 - [Hook capability map](hook-capability-map.md) for current Claude/Codex event

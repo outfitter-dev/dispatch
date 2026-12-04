@@ -1,18 +1,33 @@
 # Hosted Dispatch connector spike
 
-[DIS-119](https://linear.app/outfitter/issue/DIS-119) tracks the hosted and local split. This fixture qualifies an outbound HTTP pull and acknowledgment contract over loopback before choosing a production transport. The only invocation kind in the fixture is a synthetic transport probe. The local server binds to loopback and saves receipt IDs in a private SQLite file.
+[DIS-119](https://linear.app/outfitter/issue/DIS-119) tracks the hosted and local split. A Cloudflare Worker and SQLite-backed Durable Object hold one synthetic `transport_probe` invocation. The Dispatch server polls outbound and records the invocation as pending in a private SQLite ledger. A local operator approves the exact ID over a Unix socket. That approval writes the fixed probe result atomically, and the server acknowledges it to the gateway from the durable result.
 
-A Cloudflare Worker routes to a SQLite-backed Durable Object for one disposable station. The probe queues one request while the station is offline. When the local Dispatch process starts, it pulls the request and commits the receipt before acknowledging. The connector deliberately skips its first outbound ACK, stops the local process, and restarts the Worker runtime against its original storage. A fresh local process pulls the same request, finds the original SQLite receipt, and acknowledges it. The Worker then suppresses the acknowledged request, including when the producer repeats its original ID. The fixture checks that unauthorized access is rejected.
+## Run the Dispatch server
 
-## Run locally
+Set `DISPATCH_HOSTED_STATE_DIR` to a private absolute directory dedicated to the server. The server creates the directory with mode 0700 if needed and stores `hosted.sock` and `hosted.sqlite` there. Set `DISPATCH_HOSTED_GATEWAY` to the trusted HTTPS gateway origin or a local workerd origin on `127.0.0.1`. Supply the station bearer token through `DISPATCH_HOSTED_STATION_TOKEN` in the server process environment.
 
-Use Node with Miniflare 5.20261117.0-beta and Bun on PATH. The script resolves a locally installed Miniflare by default. To use the copy bundled with the locally installed Cloudflare CLI, set `MINIFLARE_MODULE` to the verified absolute path of its Miniflare JavaScript entrypoint.
+```sh
+bun --no-env-file bin/server.ts serve
+```
+
+From another terminal, use the same state directory. After checking the pending ID in the status output, approve it locally:
+
+```sh
+bun --no-env-file bin/server.ts status
+bun --no-env-file bin/server.ts approve <invocation-id>
+```
+
+The socket authorizes the operating-system user that owns the state directory. This slice does not distinguish other processes running as that user. Cloudflare sees only the station request and ACK. The hosted payload cannot supply an approval, command, path, provider, or agent target. Stop the server with SIGINT or SIGTERM to remove its socket. If an unclean shutdown leaves a socket file, verify the old server is stopped and remove only that socket before restarting with the same SQLite ledger.
+
+## Run the proof locally
+
+Use Node with Miniflare 5.20261117.0-beta and Bun on PATH. The script resolves a locally installed Miniflare by default. To use the copy bundled with the Cloudflare CLI, set `MINIFLARE_MODULE` to the verified absolute path of its Miniflare JavaScript entrypoint.
 
 ```sh
 node fixtures/hosted-connector/probe.mjs
 ```
 
-The harness creates one temporary persistence directory and two distinct random credentials. It starts workerd and the Bun process on loopback. It tears them down afterward. The test makes no Cloudflare account calls. Workerd's local runtime and storage were verified. A deployed Worker, internet transport, and managed authentication still need separate qualification.
+The harness makes no Cloudflare account calls. It creates a temporary private station, runs the actual Dispatch server and the Worker under workerd, and queues a request before the server starts. It checks that reconnect preserves the pending invocation and that neither polling, a wrong ID, nor a remote approval request can execute it. It stops workerd, approves the exact ID over the local socket, and checks that one result exists before the ACK. It then restarts both processes with their original storage and checks that the ACK clears the queue, duplicate approval fails, and a producer replay leaves the station idle.
 
 ## Staging HTTPS proof
 
@@ -25,9 +40,9 @@ PROBE_STAGING_URL=https://dispatch-transport-probe.<account-subdomain>.workers.d
   node --env-file=/path/to/private/probe.env probe.mjs
 ```
 
-The probe queues one invocation before starting the local connector, skips its first ACK after saving the receipt, restarts the connector with the same SQLite file, then checks that the retried ACK clears the queue. It rejects incorrect credential roles and verifies that duplicate producer submission leaves the acknowledged invocation idle. The deployed Worker remains running during the reconnect test. Disable the disposable Worker's `workers.dev` endpoint afterward and verify it no longer serves the probe.
+The probe queues one invocation before starting Dispatch, restarts the server with the same SQLite ledger while the invocation waits for approval, and checks that the local approval produces one result and the hosted ACK clears the queue. It also checks credential roles and producer replay. The deployed Worker remains running during this test. Disable the disposable Worker's `workers.dev` endpoint afterward and verify it no longer serves the probe.
 
-Staging passed on 2026-12-04. The gateway was Cloudflare Worker version `8f9c0190-39bb-4c9c-aab6-d1bf737c7646`. The probe recovered one receipt after the connector restarted, the explicit ACK cleared the mailbox, and a producer replay left it idle. The first deploy returned 404 before the edge route became ready and queued nothing. After the successful run, Cloudflare reported both `workers.dev` and preview URLs disabled, and the station route returned HTTP 404. The next implementation slice is a managed outbound connection in Dispatch, using a harmless invocation before enabling any provider action.
+The original transport-only fixture passed staging on 2026-12-04. The gateway was Cloudflare Worker version `8f9c0190-39bb-4c9c-aab6-d1bf737c7646`. The probe recovered one receipt after the connector restarted, the explicit ACK cleared the mailbox, and a producer replay left it idle. The first deploy returned 404 before the edge route became ready and queued nothing. After the successful run, Cloudflare reported both `workers.dev` and preview URLs disabled, and the station route returned HTTP 404. The managed server and its approval gate were qualified against local workerd.
 
 ## First production design decision
 
