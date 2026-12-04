@@ -10,7 +10,7 @@ export const boundActorSchema = z.object({
   generation: z.number().int().positive(),
   nativeConversationId: z.string().min(1).max(256),
   profileKey: z.string().min(1).max(128),
-  provider: z.enum(['claude', 'codex']),
+  provider: z.enum(['antigravity', 'claude', 'codex']),
 });
 
 export type BoundActor = z.infer<typeof boundActorSchema>;

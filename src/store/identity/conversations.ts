@@ -68,7 +68,8 @@ export class ConversationRepository {
   }
 
   registerConversation(
-    input: RegisterConversationInput
+    input: RegisterConversationInput,
+    reservedId?: string
   ): Trails.Result<Registration, IdentityStoreError> {
     const nativeKeyValidation = validateNativeKey(input);
     if (nativeKeyValidation.isErr()) {
@@ -80,10 +81,10 @@ export class ConversationRepository {
     }
     try {
       return transactionResult(this.database, () =>
-        this.registerInTransaction(input, alias.value)
+        this.registerInTransaction(input, alias.value, reservedId)
       );
     } catch (error) {
-      if (isUniqueConstraintError(error)) {
+      if (reservedId === undefined && isUniqueConstraintError(error)) {
         return this.recoverRegistrationRace(input, alias.value);
       }
       return Trails.Result.err(
@@ -239,10 +240,18 @@ export class ConversationRepository {
 
   private registerInTransaction(
     input: RegisterConversationInput,
-    alias: NormalizedAlias | null
+    alias: NormalizedAlias | null,
+    reservedId?: string
   ): Trails.Result<Registration, IdentityStoreError> {
     const existing = this.findByNativeKey(input);
     if (existing !== null) {
+      if (reservedId !== undefined && existing.id !== reservedId) {
+        return Trails.Result.err(
+          new Trails.ConflictError(
+            'Native session belongs to a different enrollment'
+          )
+        );
+      }
       if (
         input.parentId !== undefined &&
         input.parentId !== existing.parentId
@@ -265,7 +274,7 @@ export class ConversationRepository {
         new Trails.AlreadyExistsError('Conversation alias is already assigned')
       );
     }
-    const id = this.dependencies.idGenerator('rs');
+    const id = reservedId ?? this.dependencies.idGenerator('rs');
     const valid = validateIdentityId(id, 'rs');
     if (valid.isErr()) {
       return valid;

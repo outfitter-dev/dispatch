@@ -14,11 +14,12 @@ import { createActorMessageSend } from './trails/message-send.js';
 import { createActorMessageShow } from './trails/message-show.js';
 
 const actorEnvironmentSchema = z.object({
+  DISPATCH_NEXT_ACTOR_ACK_MESSAGE: z.string().min(1).max(128).optional(),
   DISPATCH_NEXT_ACTOR_GENERATION: z.coerce.number().int().positive(),
   DISPATCH_NEXT_ACTOR_ID: z.string().min(1).max(128),
   DISPATCH_NEXT_ACTOR_NATIVE_ID: z.string().min(1).max(256),
   DISPATCH_NEXT_ACTOR_PROFILE: z.string().min(1).max(128).default('default'),
-  DISPATCH_NEXT_ACTOR_PROVIDER: z.enum(['claude', 'codex']),
+  DISPATCH_NEXT_ACTOR_PROVIDER: z.enum(['antigravity', 'claude', 'codex']),
 });
 
 export const ACTOR_MCP_TRAIL_IDS = [
@@ -67,6 +68,14 @@ export const createActorMcpBoundary = (
     profileKey: parsed.data.DISPATCH_NEXT_ACTOR_PROFILE,
     provider: parsed.data.DISPATCH_NEXT_ACTOR_PROVIDER,
   };
+  const ackMessage = parsed.data.DISPATCH_NEXT_ACTOR_ACK_MESSAGE;
+  if (actor.provider === 'antigravity' && ackMessage === undefined) {
+    return Trails.Result.err(
+      new Trails.ValidationError(
+        'Antigravity MCP requires an exact message for ACK'
+      )
+    );
+  }
   return Trails.Result.ok({
     actor,
     createContext: () =>
@@ -74,6 +83,6 @@ export const createActorMcpBoundary = (
         env,
         extensions: { [ACTOR_MCP_CONTEXT_KEY]: actor },
       }),
-    include: ACTOR_MCP_TRAIL_IDS,
+    include: ackMessage === undefined ? ACTOR_MCP_TRAIL_IDS : ['message.ack'],
   });
 };

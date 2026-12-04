@@ -2,6 +2,7 @@ import { Result, trail } from '@ontrails/core';
 import type { TrailContext, TrailsError } from '@ontrails/core';
 import { z } from 'zod';
 
+import { deliverAntigravityMessage } from '../delivery/antigravity.js';
 import { deliverClaudeMessage } from '../delivery/claude.js';
 import { deliverCodexMessage } from '../delivery/codex.js';
 import { showMessage } from '../messaging/actions.js';
@@ -46,6 +47,15 @@ const deliver = async (
   });
   if (owned.isErr()) {
     return owned;
+  }
+  if (owned.value.message.recipientProvider === 'antigravity') {
+    return deliverAntigravityMessage({
+      idempotencyKey: input.idempotencyKey,
+      identity: services.identityStore,
+      inbox: services.inboxStore,
+      localStationId: input.localStationId,
+      message: owned.value.message,
+    });
   }
   const delivered =
     owned.value.message.recipientProvider === 'claude'

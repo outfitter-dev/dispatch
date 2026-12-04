@@ -3,6 +3,7 @@ import { closeSync, constants, fchmodSync, fstatSync, openSync } from 'node:fs';
 
 import * as Trails from '@ontrails/core';
 
+import { migrateAcpProvider } from './acp-provider-migration.js';
 import { internalError } from './errors.js';
 import { createIdentityId } from './ids.js';
 import { migrateIdentityDatabase } from './schema.js';
@@ -94,6 +95,7 @@ export const openIdentityDatabase = (
       database.run('PRAGMA journal_mode = WAL');
     }
     migrateIdentityDatabase(database);
+    migrateAcpProvider(database);
     if (!inMemory) {
       secureDatabaseFile(path, false);
       secureSidecars(path);

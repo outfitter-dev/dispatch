@@ -61,12 +61,13 @@ export class IdentityStore {
   }
 
   registerConversation(
-    input: RegisterConversationInput
+    input: RegisterConversationInput,
+    reservedId?: string
   ): Trails.Result<
     { conversation: Conversation; created: boolean },
     IdentityStoreError
   > {
-    return this.conversations.registerConversation(input);
+    return this.conversations.registerConversation(input, reservedId);
   }
 
   /**

@@ -3,6 +3,7 @@ import * as Trails from '@ontrails/core';
 import { AcpSessionNotCreatedError } from '../providers/acp-client.js';
 import { createIdentityId, normalizeAlias } from '../store/identity/ids.js';
 import type { IdentityStore } from '../store/identity/store.js';
+import { transactionResult } from '../store/identity/transaction.js';
 
 type AntigravityRequest = Readonly<{
   cwd: string;
@@ -54,6 +55,97 @@ const lookup = (
 
 const conflict = (message: string) =>
   Trails.Result.err(new Trails.ConflictError(message));
+
+export const antigravitySessionOptions = (enrollment: AntigravityRequest) => ({
+  args: [
+    'acp',
+    '--stdio',
+    '--sandbox',
+    '--disable-telemetry',
+    '--include-default-customizations=false',
+    '--app-data-dir',
+    enrollment.profile,
+  ],
+  cwd: enrollment.cwd,
+  executable: enrollment.executable,
+  requireLoad: true,
+});
+
+const attachActor = (
+  store: IdentityStore,
+  enrollment: Enrollment,
+  nativeConversationId: string
+) =>
+  transactionResult(store.databaseConnection(), () => {
+    const nativeKey = {
+      nativeConversationId,
+      profileKey: enrollment.profile,
+      provider: 'antigravity' as const,
+      stationId: enrollment.stationId,
+    };
+    const registered = store.registerConversation(
+      { ...nativeKey, alias: enrollment.name },
+      enrollment.id
+    );
+    if (registered.isErr()) {
+      return registered;
+    }
+    const bound = store.bindRuntime({
+      authority: 'manage',
+      conversationId: enrollment.id,
+      expectedGeneration: 0,
+      nativeKey,
+    });
+    if (bound.isErr()) {
+      return bound;
+    }
+    if (enrollment.nativeSessionId === null) {
+      store
+        .databaseConnection()
+        .run(
+          "UPDATE antigravity_enrollments SET native_session_id = ?, state = 'ready' WHERE id = ? AND state = 'pending'",
+          [nativeConversationId, enrollment.id]
+        );
+    }
+    return Trails.Result.ok(bound.value);
+  });
+
+export const claimAntigravityDelivery = (
+  store: IdentityStore,
+  target: {
+    actorId: string;
+    nativeSessionId: string;
+    profile: string;
+    stationId: string;
+  }
+) => {
+  const db = prepare(store);
+  return db
+    .query<Enrollment, [string, string, string, string]>(
+      `UPDATE antigravity_enrollments SET state = 'loading'
+    WHERE id = ? AND station_id = ? AND profile = ? AND native_session_id = ? AND state = 'ready'
+    RETURNING station_id AS stationId, name, id, cwd, executable, profile,
+      native_session_id AS nativeSessionId, state`
+    )
+    .get(
+      target.actorId,
+      target.stationId,
+      target.profile,
+      target.nativeSessionId
+    );
+};
+
+export const releaseAntigravityDelivery = (
+  store: IdentityStore,
+  id: string
+) => {
+  store
+    .databaseConnection()
+    .run(
+      "UPDATE antigravity_enrollments SET state = 'ready' WHERE id = ? AND state = 'loading'",
+      [id]
+    );
+};
 
 export const readAntigravity = (
   store: IdentityStore,
@@ -171,11 +263,9 @@ export const launchAntigravity = async (
     ) {
       return conflict('Antigravity returned an unexpected native session ID.');
     }
-    if (prior.nativeSessionId === null) {
-      db.run(
-        "UPDATE antigravity_enrollments SET native_session_id = ?, state = 'ready' WHERE id = ?",
-        [nativeSessionId, prior.id]
-      );
+    const attached = attachActor(store, prior, nativeSessionId);
+    if (attached.isErr()) {
+      return attached;
     }
     return Trails.Result.ok({
       ...prior,
@@ -199,10 +289,7 @@ export const launchAntigravity = async (
     );
   } finally {
     if (prior.nativeSessionId !== null) {
-      db.run(
-        "UPDATE antigravity_enrollments SET state = 'ready' WHERE id = ? AND state = 'loading'",
-        [prior.id]
-      );
+      releaseAntigravityDelivery(store, prior.id);
     }
   }
 };

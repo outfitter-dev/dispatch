@@ -1,4 +1,4 @@
-import { Result, trail } from '@ontrails/core';
+import { PermissionError, Result, trail } from '@ontrails/core';
 import type { TrailsError } from '@ontrails/core';
 import { z } from 'zod';
 
@@ -82,6 +82,15 @@ const actorFactTrail = (id: 'message.ack' | 'message.read') =>
       input,
       context
     ): Result<z.infer<typeof factOutput>, TrailsError> => {
+      const ackMessage = context.env?.DISPATCH_NEXT_ACTOR_ACK_MESSAGE;
+      if (
+        ackMessage !== undefined &&
+        (id !== 'message.ack' || input.messageId !== ackMessage)
+      ) {
+        return Result.err(
+          new PermissionError('Actor MCP is scoped to the delivery ACK')
+        );
+      }
       const resolved = inboxServicesFrom(context);
       if (resolved.isErr()) {
         return resolved;

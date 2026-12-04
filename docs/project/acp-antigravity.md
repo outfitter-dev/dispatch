@@ -18,6 +18,23 @@ dispatch-next runtime antigravity status --station-id "$station" --name reviewer
 
 The launch command runs `agy acp` over stdio with sandboxing and closes the owned subprocess when the operation ends. The first call reserves the local name before creating the session. Repetition with the same station, name, profile, executable and working directory loads the exact recorded native session without sending a prompt. The persisted Dispatch enrollment ID is distinct from the ACP session ID. Authentication and provider data stay in the selected CLI profile. If the profile needs sign-in, use `agy acp --login --app-data-dir "$profile"` before enrolling.
 
-The status command reads the local enrollment. A `pending` creation or interrupted `loading` operation is held for inspection. An enrollment records ownership and does not report a running model turn. Antigravity delivery and actor-bound ACK are tracked in DIS-132, which must preserve the enrollment's Dispatch ID when joining the messaging path.
+The status command reads the local enrollment. A `pending` creation or interrupted `loading` operation is held for inspection. An enrollment records ownership and does not report a running model turn. An existing DIS-130 enrollment can join messaging by repeating launch with its original settings. Dispatch keeps the enrollment ID and native ID when it adds the actor binding.
 
 On December 4, 2026, a disposable CLI profile on Antigravity 1.5.22 passed creation, fresh-process exact reload, and local status readback in `radio-test`. The launch and reload commands sent no prompts. A separate synthetic, no-tools turn against the same session verified authenticated CLI operation and returned the expected marker with `end_turn`.
+
+
+## Addressed delivery and recovery
+
+With DIS-132, use the enrollment's returned `id` as the recipient of `dispatch-next message send --activation request_delivery`. Use that message ID with `dispatch-next message deliver`. The sender must already have a local Dispatch actor ID. The two commands each use their own idempotency key.
+
+```sh
+dispatch-next message send --actor-id "$sender" --recipient-reference "$recipient" --activation request_delivery --idempotency-key "$send_key" --operator-reference operator/local --body "$body"
+dispatch-next message deliver --actor-id "$sender" --local-station-id "$station" --message-id "$message" --idempotency-key "$delivery_key" --operator-reference operator/local
+dispatch-next message show --actor-id "$sender" --message-id "$message" --operator-reference operator/local
+```
+
+Delivery loads the exact frozen ACP session and reserves and starts a durable attempt before prompting. While that prompt runs, Dispatch approves at most one invocation of its own ACK tool for the exact message in that native session. The tool process independently checks the actor binding and message ID. A turn receipt and a `native_tool` ACK are recorded separately. A lost response leaves an unknown attempt held for reconciliation. Delivery does not use Rex terminal input. Rex was used to isolate the test processes.
+
+Repeat `runtime antigravity launch` with the original settings for a fresh-process reconnect. Launch reloads the session without prompting. Repeating the original delivery key returns the same recorded attempt. A new key for a consumed message is rejected.
+
+[December 4 CLI acceptance proof](proofs/2026-12-04-antigravity-cli-delivery.md) records the exact IDs, command outcomes, and native request counts.

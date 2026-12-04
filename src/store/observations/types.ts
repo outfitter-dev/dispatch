@@ -98,7 +98,7 @@ export type NativeObservationEnvelope = Readonly<{
   hook_event_name: string;
   schema_version: number;
   session_id: string;
-  source: Provider;
+  source: Exclude<Provider, 'antigravity'>;
 }> &
   Readonly<Record<string, unknown>>;
 

@@ -23,7 +23,7 @@ interface ConversationRow {
   created_at: string;
   id: string;
   parent_id: string | null;
-  provider: 'claude' | 'codex';
+  provider: Conversation['provider'];
   station_id: string;
 }
 
@@ -47,8 +47,11 @@ const conversationFromRow = (row: ConversationRow): Conversation => ({
   stationId: row.station_id,
 });
 
-const deliveryRoute = (provider: Conversation['provider']) =>
-  provider === 'codex' ? 'codex-queue' : 'experimental-claude-channel';
+const deliveryRoutes = {
+  antigravity: 'antigravity-acp',
+  claude: 'experimental-claude-channel',
+  codex: 'codex-queue',
+} as const;
 
 const publicBinding = (binding: RuntimeBinding | null) => {
   if (binding === null) {
@@ -244,7 +247,7 @@ export class InspectionReader {
           delivery: {
             readiness: 'requires-preflight',
             requiresManage: true,
-            route: deliveryRoute(conversation.provider),
+            route: deliveryRoutes[conversation.provider],
             scope: 'local-default-profile',
           },
           inspection: true,
