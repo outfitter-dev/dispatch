@@ -2,19 +2,25 @@ import { z } from 'zod';
 
 export const invocationId = z.uuid();
 
-const stationPath = '/stations/probe';
-const pullResult = z.strictObject({
-  invocation: z
-    .strictObject({
-      id: invocationId,
-      kind: z.literal('transport_probe'),
-      station: z.literal('probe'),
-    })
-    .nullable(),
-});
 const ackResult = z.strictObject({ acknowledged: invocationId });
 
-export const createHostedGateway = (origin: string, token: string) => {
+export const createHostedGateway = (
+  origin: string,
+  token: string,
+  station: string
+) => {
+  const stationPath = `/stations/${station}`;
+  const pullResult = z.strictObject({
+    invocation: z
+      .strictObject({
+        id: invocationId,
+        kind: z.literal(
+          station === 'probe' ? 'transport_probe' : 'system_status'
+        ),
+        station: z.literal(station),
+      })
+      .nullable(),
+  });
   const gateway = new URL(origin);
   const loopback =
     gateway.protocol === 'http:' && gateway.hostname === '127.0.0.1';
@@ -55,10 +61,11 @@ export const createHostedGateway = (origin: string, token: string) => {
         throw new Error('Hosted gateway ACK did not match the invocation');
       }
     },
-    origin: gateway.origin,
     async pull(signal: AbortSignal) {
       return pullResult.parse(await request(stationPath, 'GET', signal))
         .invocation;
     },
+    scope:
+      station === 'probe' ? gateway.origin : new URL(stationPath, gateway).href,
   };
 };

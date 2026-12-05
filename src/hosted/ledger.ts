@@ -47,7 +47,7 @@ export const openInvocationLedger = (path: string, gateway: string) => {
     'INSERT OR IGNORE INTO hosted_probes (gateway, id) VALUES (?, ?)'
   );
   const complete = database.query(
-    "UPDATE hosted_probes SET result = 'local_probe_completed' WHERE gateway = ? AND id = ? AND result IS NULL"
+    'UPDATE hosted_probes SET result = ? WHERE gateway = ? AND id = ? AND result IS NULL'
   );
   const acknowledge = database.query(
     'UPDATE hosted_probes SET acknowledged = 1 WHERE gateway = ? AND id = ?'
@@ -65,10 +65,18 @@ export const openInvocationLedger = (path: string, gateway: string) => {
     'SELECT count(result) AS executions FROM hosted_probes WHERE gateway = ?'
   );
 
+  const approve = database.transaction((id: string, execute: () => string) => {
+    const invocation = get.get(gateway, id);
+    if (!invocation || invocation.result !== null) {
+      return false;
+    }
+    return complete.run(execute(), gateway, id).changes === 1;
+  });
+
   return {
     acknowledge: (id: string) => acknowledge.run(gateway, id),
     admit: (id: string) => admit.run(gateway, id),
-    approve: (id: string) => complete.run(gateway, id).changes === 1,
+    approve: approve.immediate,
     close: () => database.close(),
     pendingAck: () => pendingAck.get(gateway)?.id,
     status: () => ({
@@ -76,6 +84,6 @@ export const openInvocationLedger = (path: string, gateway: string) => {
       invocation: latest.get(gateway),
     }),
     wasExecuted: (id: string) =>
-      get.get(gateway, id)?.result === 'local_probe_completed',
+      typeof get.get(gateway, id)?.result === 'string',
   };
 };

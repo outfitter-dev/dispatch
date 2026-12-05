@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 
-const station = '/stations/probe';
+const stationPath = (env) => `/stations/${env.PROBE_STATION_ID ?? 'probe'}`;
 const invocationId = /^[a-f0-9-]{36}$/;
 const response = (status, value) =>
   Response.json(value, {
@@ -24,6 +24,7 @@ const authorized = (header, token) => {
 export class ProbeMailbox extends DurableObject {
   async fetch(request) {
     const path = new URL(request.url).pathname;
+    const station = stationPath(this.env);
     const producer = request.method === 'POST' && path === station;
     const pull = request.method === 'GET' && path === station;
     const ack = request.method === 'POST' && path.startsWith(`${station}/ack/`);
@@ -47,7 +48,12 @@ export class ProbeMailbox extends DurableObject {
     return this.ctx.storage.transaction(async (storage) => {
       const row = await storage.get('invocation');
       if (producer && !row) {
-        const invocation = { id, kind: 'transport_probe', station: 'probe' };
+        const stationId = this.env.PROBE_STATION_ID ?? 'probe';
+        const invocation = {
+          id,
+          kind: stationId === 'probe' ? 'transport_probe' : 'system_status',
+          station: stationId,
+        };
         await storage.put('invocation', { acknowledged: false, invocation });
         return response(201, { invocation });
       }
@@ -68,13 +74,13 @@ export class ProbeMailbox extends DurableObject {
 export default {
   fetch(request, env) {
     const path = new URL(request.url).pathname;
-    const producer = request.method === 'POST' && path === station;
+    const producer = request.method === 'POST' && path === stationPath(env);
     const token = producer ? env.PRODUCER_TOKEN : env.STATION_TOKEN;
     if (!authorized(request.headers.get('authorization'), token)) {
       return response(401, { error: 'Unauthorized' });
     }
-    return env.PROBE_MAILBOX.get(env.PROBE_MAILBOX.idFromName('probe')).fetch(
-      request
-    );
+    return env.PROBE_MAILBOX.get(
+      env.PROBE_MAILBOX.idFromName(env.PROBE_MAILBOX_KEY ?? 'probe')
+    ).fetch(request);
   },
 };

@@ -17,7 +17,17 @@ bun --no-env-file bin/server.ts status
 bun --no-env-file bin/server.ts approve <invocation-id>
 ```
 
-The socket authorizes the operating-system user that owns the state directory. This slice does not distinguish other processes running as that user. Cloudflare sees only the station request and ACK. The hosted payload cannot supply an approval, command, path, provider, or agent target. Stop the server with SIGINT or SIGTERM to remove its socket. If an unclean shutdown leaves a socket file, verify the old server is stopped and remove only that socket before restarting with the same SQLite ledger.
+The socket authorizes the operating-system user that owns the state directory. This slice does not distinguish other processes running as that user. Cloudflare sees only the station request and ACK. The hosted payload cannot supply an approval, command, path, provider, or agent target. Status shows the operation and station alongside the exact invocation ID. Stop the server with SIGINT or SIGTERM to remove its socket. If an unclean shutdown leaves a socket file, verify the old server is stopped and remove only that socket before restarting with the same SQLite ledger.
+
+## Enrolled-station system status
+
+Enroll a local station through the existing Dispatch CLI and record its canonical ID:
+
+```sh
+bun --no-env-file bin/cli.ts station ensure --name hosted-test
+```
+
+For the read-only lane, set `DISPATCH_HOSTED_STATION_ID` to that ID when starting the server. Configure the gateway fixture with the matching `PROBE_STATION_ID` and a station-specific bearer token. Its station route accepts that token only for the configured station. Dispatch checks the local station enrollment at startup and accepts only the matching ID and fixed `system_status` operation on the connection. Approval calls the same implementation as `dispatch-next system status`. Output stays in the local ledger and the gateway receives the invocation ACK. With no station ID configured, the fixture continues to use the synthetic `transport_probe` path.
 
 ## Run the proof locally
 
@@ -25,13 +35,14 @@ Use Node with Miniflare 5.20261117.0-beta and Bun on PATH. The script resolves a
 
 ```sh
 node fixtures/hosted-connector/probe.mjs
+PROBE_SYSTEM_STATUS=1 node fixtures/hosted-connector/probe.mjs
 ```
 
-The harness makes no Cloudflare account calls. It creates a temporary private station, runs the actual Dispatch server and the Worker under workerd, and queues a request before the server starts. It checks that reconnect preserves the pending invocation and that neither polling, a wrong ID, nor a remote approval request can execute it. It stops workerd, approves the exact ID over the local socket, and checks that one result exists before the ACK. It then restarts both processes with their original storage and checks that the ACK clears the queue, duplicate approval fails, and a producer replay leaves the station idle.
+The harness makes no Cloudflare account calls. It creates a temporary private station, runs the actual Dispatch server and the Worker under workerd, and queues a request before the server starts. It checks that reconnect preserves the pending invocation and that neither polling, a wrong ID, nor a remote approval request can execute it. It stops workerd, approves the exact ID over the local socket, and checks that one result exists before the ACK. It then restarts both processes with their original storage and checks that the ACK clears the queue, duplicate approval fails, and a producer replay leaves the station idle. The system status variant also checks that starting with an unenrolled ID fails, the station token cannot pull a different station route, and the approved result matches the local CLI.
 
 ## Staging HTTPS proof
 
-Use Wrangler 4.166.0 with the intended Cloudflare account explicitly selected. The fixture's deploy config creates the dedicated `dispatch-transport-probe` Worker and a SQLite-backed Durable Object, with one `workers.dev` endpoint and preview URLs disabled. Use only a fresh, empty probe mailbox. The single slot deliberately rejects a different invocation once occupied.
+Use Wrangler 4.166.0 with the intended Cloudflare account explicitly selected. The fixture's deploy config creates the dedicated `dispatch-transport-probe` Worker and a SQLite-backed Durable Object, with one `workers.dev` endpoint and preview URLs disabled. Set `PROBE_MAILBOX_KEY` to a fresh value in the temporary deploy config for each run. The Worker maps it to an independent SQLite-backed mailbox. The single slot deliberately rejects a different invocation once occupied.
 
 Run Wrangler from this directory. Use `wrangler deploy --dry-run` to validate the bundle. Supply the two distinct random bearer credentials with `wrangler deploy --secrets-file` from a private, temporary file outside the checkout. Use fresh fixture credentials, separate from the Cloudflare deployment credential. Wait for the public station route to return the worker’s 401 JSON response to an unauthenticated request before running the probe. A newly deployed edge route can briefly return 404 while it propagates. The same two fixture credentials must be available to the Node probe. For example, if the temporary secrets file uses dotenv syntax:
 
@@ -42,7 +53,7 @@ PROBE_STAGING_URL=https://dispatch-transport-probe.<account-subdomain>.workers.d
 
 The probe queues one invocation before starting Dispatch, restarts the server with the same SQLite ledger while the invocation waits for approval, and checks that the local approval produces one result and the hosted ACK clears the queue. It also checks credential roles and producer replay. The deployed Worker remains running during this test. Disable the disposable Worker's `workers.dev` endpoint afterward and verify it no longer serves the probe.
 
-The original transport-only fixture passed staging on 2026-12-04. The gateway was Cloudflare Worker version `8f9c0190-39bb-4c9c-aab6-d1bf737c7646`. The probe recovered one receipt after the connector restarted, the explicit ACK cleared the mailbox, and a producer replay left it idle. The first deploy returned 404 before the edge route became ready and queued nothing. After the successful run, Cloudflare reported both `workers.dev` and preview URLs disabled, and the station route returned HTTP 404. The managed server and its approval gate were qualified against local workerd.
+The original transport-only fixture passed staging on 2026-12-04. The gateway was Cloudflare Worker version `8f9c0190-39bb-4c9c-aab6-d1bf737c7646`. The probe recovered one receipt after the connector restarted, the explicit ACK cleared the mailbox, and a producer replay left it idle. The first deploy returned 404 before the edge route became ready and queued nothing. After the successful run, Cloudflare reported both `workers.dev` and preview URLs disabled, and the station route returned HTTP 404. The managed server then passed over live HTTPS at server commit `cceecc2` and Worker version `956e3bfa-bb9f-421b-86b4-74d0e74fe034`. It held the request across server restart, ran only after local approval, acknowledged it, and suppressed replay. The staging Worker and previews were disabled again. The enrolled-station `system.status` invocation was verified against local workerd.
 
 ## First production design decision
 

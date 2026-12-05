@@ -13,6 +13,16 @@ const systemStatusOutput = z.object({
 
 type SystemStatus = z.infer<typeof systemStatusOutput>;
 
+export const readSystemStatus = (): SystemStatus => ({
+  implementationStatus: 'local-messaging',
+  nativeRoutes: {
+    claude: 'experimental-session-channel',
+    codex: 'native-queue',
+  },
+  runtimeOwnership: 'external',
+  service: 'dispatch-next',
+});
+
 export const systemStatus = trail('system.status', {
   description:
     'Report implemented local messaging routes without claiming native owner readiness',
@@ -32,15 +42,7 @@ export const systemStatus = trail('system.status', {
     },
   ],
   implementation: (): Result<SystemStatus, never> =>
-    Result.ok({
-      implementationStatus: 'local-messaging',
-      nativeRoutes: {
-        claude: 'experimental-session-channel',
-        codex: 'native-queue',
-      },
-      runtimeOwnership: 'external',
-      service: 'dispatch-next',
-    }),
+    Result.ok(readSystemStatus()),
   input: z.object({}).default({}),
   intent: 'read',
   output: systemStatusOutput,

@@ -4,11 +4,14 @@ import { lstatSync } from 'node:fs';
 
 import { invocationId } from '../src/hosted/gateway.js';
 import { hostedSocketPath, startDispatchServer } from '../src/hosted/server.js';
+import { identityStoreResource } from '../src/services/identity.js';
+import { validateIdentityId } from '../src/store/identity/ids.js';
 
 const [command, id, ...rest] = process.argv.slice(2);
 const {
   DISPATCH_HOSTED_GATEWAY: gateway,
   DISPATCH_HOSTED_STATE_DIR: directory,
+  DISPATCH_HOSTED_STATION_ID: station,
   DISPATCH_HOSTED_STATION_TOKEN: token,
 } = process.env;
 
@@ -25,7 +28,34 @@ try {
       );
     }
     process.umask(0o077);
-    const server = await startDispatchServer(directory, gateway, token);
+    if (station !== undefined) {
+      if (validateIdentityId(station, 'st').isErr()) {
+        throw new Error(
+          'DISPATCH_HOSTED_STATION_ID must be a canonical station ID'
+        );
+      }
+      const cwd = process.cwd();
+      const opened = await identityStoreResource.create({
+        config: undefined,
+        cwd,
+        env: process.env,
+        workspaceRoot: cwd,
+      });
+      const identity = opened.unwrap();
+      try {
+        if (!identity.hasStation(station)) {
+          throw new Error('The hosted station is not enrolled on this machine');
+        }
+      } finally {
+        identity.close();
+      }
+    }
+    const server = await startDispatchServer(
+      directory,
+      gateway,
+      token,
+      station
+    );
     const shutdown = Promise.withResolvers<null>();
     process.once('SIGINT', () => shutdown.resolve(null));
     process.once('SIGTERM', () => shutdown.resolve(null));

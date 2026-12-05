@@ -1,6 +1,7 @@
 import { chmodSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 
+import { readSystemStatus } from '../trails/system-status.js';
 import { createHostedGateway, invocationId } from './gateway.js';
 import { openInvocationLedger } from './ledger.js';
 
@@ -22,9 +23,10 @@ export const hostedSocketPath = (directory: string): string => {
 export const startDispatchServer = async (
   directory: string,
   origin: string,
-  token: string
+  token: string,
+  station = 'probe'
 ) => {
-  const gateway = createHostedGateway(origin, token);
+  const gateway = createHostedGateway(origin, token, station);
   if (!isAbsolute(directory)) {
     throw new Error('Use an absolute state directory');
   }
@@ -36,8 +38,13 @@ export const startDispatchServer = async (
 
   const ledger = openInvocationLedger(
     join(directory, 'hosted.sqlite'),
-    gateway.origin
+    gateway.scope
   );
+  const operation = station === 'probe' ? 'transport_probe' : 'system.status';
+  const execute = () =>
+    operation === 'transport_probe'
+      ? 'local_probe_completed'
+      : JSON.stringify(readSystemStatus());
   const stopped = new AbortController();
   let gatewayState = 'connecting';
   let server: Bun.Server<undefined> | undefined;
@@ -58,11 +65,25 @@ export const startDispatchServer = async (
       fetch(request) {
         const path = new URL(request.url).pathname;
         if (request.method === 'GET' && path === '/status') {
-          return Response.json({ gateway: gatewayState, ...ledger.status() });
+          const { executions, invocation } = ledger.status();
+          const result = invocation?.result;
+          return Response.json({
+            executions,
+            gateway: gatewayState,
+            invocation: invocation && {
+              ...invocation,
+              result:
+                result && operation === 'system.status'
+                  ? JSON.parse(result)
+                  : result,
+            },
+            operation,
+            station,
+          });
         }
         if (request.method === 'POST' && path.startsWith('/approve/')) {
           const id = invocationId.safeParse(path.slice('/approve/'.length));
-          if (id.success && ledger.approve(id.data)) {
+          if (id.success && ledger.approve(id.data, execute)) {
             return Response.json({ executed: id.data });
           }
           return Response.json(

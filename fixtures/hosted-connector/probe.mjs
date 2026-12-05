@@ -10,6 +10,11 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const stagingUrl = process.env.PROBE_STAGING_URL;
+const statusProbe = process.env.PROBE_SYSTEM_STATUS === '1';
+assert.ok(
+  !statusProbe || !stagingUrl,
+  'The enrolled-station proof uses local workerd'
+);
 const producerToken = stagingUrl ? process.env.PRODUCER_TOKEN : randomUUID();
 const stationToken = stagingUrl ? process.env.STATION_TOKEN : randomUUID();
 assert.ok(
@@ -17,18 +22,20 @@ assert.ok(
   'Set distinct PRODUCER_TOKEN and STATION_TOKEN for the staging probe'
 );
 const id = randomUUID();
-const stationPath = '/stations/probe';
 const scratch = await mkdtemp(join(tmpdir(), 'dispatch-cloud-probe-'));
 
 const dispatchBin = fileURLToPath(
   new URL('../../bin/server.ts', import.meta.url)
 );
 const stateDir = join(scratch, 'station');
+const dispatchCli = fileURLToPath(new URL('../../bin/cli.ts', import.meta.url));
 const dispatchEnv = {
   DISPATCH_HOSTED_STATE_DIR: stateDir,
+  DISPATCH_NEXT_DB: join(scratch, 'identity.sqlite'),
   PATH: process.env.PATH,
 };
 const execute = promisify(execFile);
+let station = 'probe';
 let worker;
 let server;
 const startWorker = async (port = 0) => {
@@ -41,6 +48,7 @@ const startWorker = async (port = 0) => {
     workers: [
       {
         bindings: {
+          PROBE_STATION_ID: station,
           PRODUCER_TOKEN: producerToken,
           STATION_TOKEN: stationToken,
         },
@@ -65,6 +73,7 @@ const startServer = (gateway) => {
     env: {
       ...dispatchEnv,
       DISPATCH_HOSTED_GATEWAY: gateway.href,
+      ...(statusProbe ? { DISPATCH_HOSTED_STATION_ID: station } : {}),
       DISPATCH_HOSTED_STATION_TOKEN: stationToken,
     },
     stdio: ['ignore', 'inherit', 'inherit'],
@@ -124,6 +133,29 @@ const json = (result, status) => {
 };
 
 try {
+  let expectedResult = 'local_probe_completed';
+  if (statusProbe) {
+    const enrolled = await execute(
+      'bun',
+      [
+        '--no-env-file',
+        dispatchCli,
+        'station',
+        'ensure',
+        '--name',
+        'hosted-proof',
+      ],
+      { env: dispatchEnv, timeout: 5000 }
+    );
+    station = JSON.parse(enrolled.stdout).id;
+    const status = await execute(
+      'bun',
+      ['--no-env-file', dispatchCli, 'system', 'status'],
+      { env: dispatchEnv, timeout: 5000 }
+    );
+    expectedResult = JSON.parse(status.stdout);
+  }
+  const stationPath = `/stations/${station}`;
   let gateway = stagingUrl ? new URL(stagingUrl) : await startWorker();
   if (stagingUrl) {
     assert.ok(
@@ -138,6 +170,27 @@ try {
         !gateway.hash,
       'Expected the dedicated staging workers.dev HTTPS origin'
     );
+  }
+  if (statusProbe) {
+    await assert.rejects(
+      execute('bun', ['--no-env-file', dispatchBin, 'serve'], {
+        env: {
+          ...dispatchEnv,
+          DISPATCH_HOSTED_GATEWAY: gateway.href,
+          DISPATCH_HOSTED_STATION_ID: 'st_00000000000000000000000000',
+          DISPATCH_HOSTED_STATION_TOKEN: stationToken,
+        },
+        timeout: 5000,
+      }),
+      /station is not enrolled/
+    );
+    const differentStation = await request(
+      gateway,
+      '/stations/st_00000000000000000000000000',
+      'GET',
+      stationToken
+    );
+    assert.equal(differentStation.status, 404);
   }
   const unauthorized = await request(gateway, stationPath, 'GET');
   assert.equal(unauthorized.status, 401);
@@ -167,6 +220,11 @@ try {
   startServer(gateway);
   const waiting = await awaitStatus((status) => status.invocation?.id === id);
   assert.equal(waiting.executions, 0);
+  assert.equal(waiting.station, station);
+  assert.equal(
+    waiting.operation,
+    statusProbe ? 'system.status' : 'transport_probe'
+  );
   assert.deepEqual(waiting.invocation, { acknowledged: 0, id, result: null });
   await assert.rejects(
     local('approve', randomUUID()),
@@ -214,7 +272,7 @@ try {
   assert.deepEqual(complete.invocation, {
     acknowledged: 1,
     id,
-    result: 'local_probe_completed',
+    result: expectedResult,
   });
   assert.equal(complete.executions, 1);
   await assert.rejects(
@@ -230,7 +288,7 @@ try {
   );
   assert.equal(afterReplay.invocation, null);
   console.log(
-    `PASS (${stagingUrl ? 'Cloudflare staging' : 'local workerd restart'}): Dispatch pulled a pending invocation automatically, required exact local approval, executed once, persisted the ACK and suppressed producer replay`
+    `PASS (${stagingUrl ? 'Cloudflare staging' : 'local workerd restart'}): Dispatch pulled one ${statusProbe ? 'enrolled-station system.status' : 'transport'} invocation, required exact local approval, executed once, persisted the ACK and suppressed producer replay`
   );
 } finally {
   try {
