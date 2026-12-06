@@ -60,6 +60,10 @@ export class ConversationRepository {
     this.stations = new StationRepository(database, dependencies);
   }
 
+  hasStation(id: string): boolean {
+    return this.stations.exists(id);
+  }
+
   ensureStation(input: {
     id?: string;
     name: string;

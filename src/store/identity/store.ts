@@ -53,6 +53,10 @@ export class IdentityStore {
     return this.database;
   }
 
+  hasStation(id: string): boolean {
+    return this.conversations.hasStation(id);
+  }
+
   ensureStation(input: {
     id?: string;
     name: string;

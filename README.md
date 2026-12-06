@@ -71,6 +71,8 @@ remains CLI-only. Start MCP with:
 bun bin/mcp.ts
 ```
 
+Use the [hosted invocation guide](fixtures/hosted-connector/README.md) to start the Dispatch server, inspect pending invocations, and approve the synthetic probe locally.
+
 Run the complete non-mutating check suite with:
 
 ```bash

@@ -1,0 +1,14 @@
+{
+  "name": "dispatch-transport-probe",
+  "main": "./gateway.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "PROBE_MAILBOX", "class_name": "ProbeMailbox" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProbeMailbox"] }],
+  "secrets": {
+    "required": ["PRODUCER_TOKEN", "STATION_TOKEN"],
+  },
+}
