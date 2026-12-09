@@ -5,6 +5,7 @@ import { setTimeout } from 'node:timers/promises';
 
 import * as Trails from '@ontrails/core';
 
+import type { DispatchLifecycleEvent } from '../daemon/worker-daemon.js';
 import {
   canonicalHookSourceKey,
   importHookFile,
@@ -12,6 +13,7 @@ import {
 import type { IdentityStore } from '../store/identity/store.js';
 import { ObservationStore } from '../store/observations/store.js';
 import type { ObservationCompletionState } from '../store/observations/types.js';
+import { waitForLifecycleEvents } from './lifecycle-event-wait.js';
 import {
   inspectTerminalScreen,
   readBoundedLastAssistantTurn,
@@ -27,11 +29,14 @@ export type EventWaitTargetState = ObservationCompletionState;
 
 export type EventWaitRequest = Readonly<{
   afterCompletionSeq?: number;
-  agentId: string;
+  afterEventId?: string;
+  agentId?: string;
   children?: 'all' | 'any';
   hookStateDir?: string;
+  hostId?: string;
   includeScreen?: boolean;
   includeTranscript?: boolean;
+  limit?: number;
   pollIntervalMs?: number;
   timeoutMs?: number;
   until: readonly EventWaitTargetState[];
@@ -52,8 +57,10 @@ export type EventWaitTargetSnapshot = Readonly<{
 export type EventWaitResult = Readonly<{
   children: readonly EventWaitTargetSnapshot[];
   elapsedMs: number;
+  events?: readonly DispatchLifecycleEvent[];
   matched: boolean;
-  mode: 'children_all' | 'children_any' | 'single';
+  mode: 'children_all' | 'children_any' | 'lifecycle' | 'single';
+  nextEventId?: string;
   target: EventWaitTargetSnapshot;
   timedOut: boolean;
   until: readonly EventWaitTargetState[];
@@ -245,6 +252,52 @@ const attachOptionalDiagnostics = (
   };
 };
 
+const waitForGlobalLifecycleResult = async (
+  identity: IdentityStore,
+  obs: ObservationStore,
+  request: EventWaitRequest,
+  pollMs: number,
+  timeoutMs: number
+): Promise<Trails.Result<EventWaitResult, Trails.TrailsError>> => {
+  const waited = await waitForLifecycleEvents(
+    identity,
+    obs,
+    {
+      afterEventId: request.afterEventId,
+      hostId: request.hostId,
+      limit: request.limit,
+      pollIntervalMs: pollMs,
+      timeoutMs,
+    },
+    (hostId) => importTodaysHooksForWait(obs, hostId, request.hookStateDir)
+  );
+  if (waited.isErr()) {
+    return waited;
+  }
+  const { elapsedMs, events, nextEventId } = waited.value;
+  const matched = events.length > 0;
+  const latestEvent = events.at(-1);
+  return Trails.Result.ok({
+    children: [],
+    elapsedMs,
+    events,
+    matched,
+    mode: 'lifecycle',
+    nextEventId,
+    target: {
+      blockId: latestEvent?.blockId ?? null,
+      completionSeq: latestEvent?.completionSeq ?? 0,
+      conversationId: latestEvent?.conversationId ?? '',
+      lastSeenCompletionSeq: latestEvent?.completionSeq ?? 0,
+      matched,
+      sessionId: null,
+      state: 'unknown',
+    },
+    timedOut: !matched,
+    until: [...request.until],
+  });
+};
+
 /**
  * Waits up to a bounded check-in timeout for an agent (or its owned children
  * when `children` is `'all'` or `'any'`) to reach one of the requested exact
@@ -256,20 +309,7 @@ export const waitForAgentLifecycle = async (
   request: EventWaitRequest,
   observations?: ObservationStore
 ): Promise<Trails.Result<EventWaitResult, Trails.TrailsError>> => {
-  if (request.until.length === 0) {
-    return Trails.Result.err(
-      new Trails.ValidationError(
-        'At least one target state in until is required'
-      )
-    );
-  }
-  const conv = identity.getConversation(request.agentId);
-  if (conv.isErr()) {
-    return conv;
-  }
-
   const obs = observations ?? new ObservationStore(identity);
-  const untilSet = new Set<EventWaitTargetState>(request.until);
   const timeoutMs = Math.max(
     10,
     Math.min(300_000, request.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS)
@@ -278,6 +318,31 @@ export const waitForAgentLifecycle = async (
     10,
     Math.min(5000, request.pollIntervalMs ?? DEFAULT_WAIT_POLL_MS)
   );
+
+  if (request.agentId === undefined) {
+    return await waitForGlobalLifecycleResult(
+      identity,
+      obs,
+      request,
+      pollMs,
+      timeoutMs
+    );
+  }
+
+  if (request.until.length === 0) {
+    return Trails.Result.err(
+      new Trails.ValidationError(
+        'At least one target state in until is required'
+      )
+    );
+  }
+  const { agentId } = request;
+  const conv = identity.getConversation(agentId);
+  if (conv.isErr()) {
+    return conv;
+  }
+
+  const untilSet = new Set<EventWaitTargetState>(request.until);
   let mode: EventWaitResult['mode'] = 'single';
   if (request.children === 'all') {
     mode = 'children_all';
@@ -297,11 +362,11 @@ export const waitForAgentLifecycle = async (
     const target = snapshotConversation(
       identity,
       obs,
-      request.agentId,
+      agentId,
       untilSet,
       request.afterCompletionSeq
     );
-    const ownedChildren = listChildWorkers(identity, request.agentId);
+    const ownedChildren = listChildWorkers(identity, agentId);
     const children = ownedChildren.map((child) =>
       snapshotConversation(
         identity,

@@ -2396,8 +2396,12 @@
               "description": "Require completion_seq strictly greater than this value when matching done",
               "type": "number"
             },
+            "afterEventId": {
+              "description": "Lifecycle stream cursor (e.g. \"obs:12,reply:3\") when waiting across all workers without agentId",
+              "type": "string"
+            },
             "agentId": {
-              "description": "Exact canonical agent conversation ID (or parent ID with children)",
+              "description": "Exact canonical agent conversation ID (or parent ID with children); omit to stream global lifecycle events",
               "type": "string"
             },
             "children": {
@@ -2417,6 +2421,10 @@
               "default": false,
               "description": "Opt-in bounded read of the last assistant turn from transcript_path on return",
               "type": "boolean"
+            },
+            "limit": {
+              "description": "Maximum lifecycle events returned in global lifecycle mode",
+              "type": "number"
             },
             "pollIntervalMs": {
               "default": 150,
@@ -2450,9 +2458,6 @@
               "type": "array"
             }
           },
-          "required": [
-            "agentId"
-          ],
           "type": "object"
         },
         "intent": "read",
@@ -2543,6 +2548,103 @@
             "elapsedMs": {
               "type": "number"
             },
+            "events": {
+              "items": {
+                "properties": {
+                  "blockId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "completionSeq": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "conversationId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "correlationId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "detail": {},
+                  "eventId": {
+                    "type": "string"
+                  },
+                  "hostId": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "message.delivered",
+                      "session.blocked",
+                      "session.exited",
+                      "session.replied",
+                      "session.started",
+                      "session.turn_stopped",
+                      "session.working"
+                    ],
+                    "type": "string"
+                  },
+                  "occurredAt": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "antigravity",
+                          "claude",
+                          "codex"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "blockId",
+                  "completionSeq",
+                  "conversationId",
+                  "correlationId",
+                  "detail",
+                  "eventId",
+                  "hostId",
+                  "kind",
+                  "occurredAt",
+                  "provider"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
             "matched": {
               "type": "boolean"
             },
@@ -2550,8 +2652,12 @@
               "enum": [
                 "children_all",
                 "children_any",
+                "lifecycle",
                 "single"
               ],
+              "type": "string"
+            },
+            "nextEventId": {
               "type": "string"
             },
             "target": {
@@ -9260,8 +9366,12 @@
                 "description": "Require completion_seq strictly greater than this value when matching done",
                 "type": "number"
               },
+              "afterEventId": {
+                "description": "Lifecycle stream cursor (e.g. \"obs:12,reply:3\") when waiting across all workers without agentId",
+                "type": "string"
+              },
               "agentId": {
-                "description": "Exact canonical agent conversation ID (or parent ID with children)",
+                "description": "Exact canonical agent conversation ID (or parent ID with children); omit to stream global lifecycle events",
                 "type": "string"
               },
               "children": {
@@ -9281,6 +9391,10 @@
                 "default": false,
                 "description": "Opt-in bounded read of the last assistant turn from transcript_path on return",
                 "type": "boolean"
+              },
+              "limit": {
+                "description": "Maximum lifecycle events returned in global lifecycle mode",
+                "type": "number"
               },
               "pollIntervalMs": {
                 "default": 150,
@@ -9314,9 +9428,6 @@
                 "type": "array"
               }
             },
-            "required": [
-              "agentId"
-            ],
             "type": "object"
           },
           "intent": "read",
@@ -9407,6 +9518,103 @@
               "elapsedMs": {
                 "type": "number"
               },
+              "events": {
+                "items": {
+                  "properties": {
+                    "blockId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "completionSeq": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "conversationId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "correlationId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "detail": {},
+                    "eventId": {
+                      "type": "string"
+                    },
+                    "hostId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "message.delivered",
+                        "session.blocked",
+                        "session.exited",
+                        "session.replied",
+                        "session.started",
+                        "session.turn_stopped",
+                        "session.working"
+                      ],
+                      "type": "string"
+                    },
+                    "occurredAt": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "antigravity",
+                            "claude",
+                            "codex"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "blockId",
+                    "completionSeq",
+                    "conversationId",
+                    "correlationId",
+                    "detail",
+                    "eventId",
+                    "hostId",
+                    "kind",
+                    "occurredAt",
+                    "provider"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "matched": {
                 "type": "boolean"
               },
@@ -9414,8 +9622,12 @@
                 "enum": [
                   "children_all",
                   "children_any",
+                  "lifecycle",
                   "single"
                 ],
+                "type": "string"
+              },
+              "nextEventId": {
                 "type": "string"
               },
               "target": {
@@ -12928,6 +13140,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "69b2bcd229b8c8965d25aff3e7c3dcf1c3a86e120581aaa0439b0b856f5b2c82",
+  "topoGraphHash": "3f1df512a03525427b45f1e8c4f8f25680b7e313419e1ee8c2815dfd3a55795e",
   "version": 5
 }

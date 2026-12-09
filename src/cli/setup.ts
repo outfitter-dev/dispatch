@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { ensureServerConfig } from './config.js';
+import { runSetupClaudeCommand } from './setup-claude.js';
 
 export const LAUNCHD_LABEL = 'dev.outfitter.dispatch.server';
 
@@ -68,7 +69,7 @@ const printSetupUsage = (): void => {
       '',
       'Targets:',
       '  codex    Install Dispatch hook capture for Codex (and Claude) via install-hooks',
-      '  claude   Configure Claude Code MCP channel entry (see --scope, --dry-run)',
+      '  claude   Register the opt-in `dispatch-channel` MCP server (--scope local|user, --remote, --observe-only)',
       '  rex      Print the Amber plugin spec and verify rex/amber availability',
       '  service  Generate or install a macOS launchd LaunchAgent for `dispatch server start`',
       '',
@@ -180,23 +181,6 @@ const runSetupService = (
   return 0;
 };
 
-const runSetupClaude = (dryRun: boolean, json: boolean): number => {
-  const configSnippet = {
-    mcpServers: {
-      'dispatch-channel': {
-        args: ['channel'],
-        command: 'dispatch',
-      },
-    },
-  };
-  process.stdout.write(
-    json
-      ? `${JSON.stringify({ configSnippet, dryRun, target: 'claude' })}\n`
-      : `Add to .mcp.json:\n${JSON.stringify(configSnippet, null, 2)}\n`
-  );
-  return 0;
-};
-
 export const runSetupCommand = (
   args: readonly string[],
   env: NodeJS.ProcessEnv = process.env
@@ -205,6 +189,9 @@ export const runSetupCommand = (
   if (target === undefined || args.includes('-h') || args.includes('--help')) {
     printSetupUsage();
     return 0;
+  }
+  if (target === 'claude') {
+    return runSetupClaudeCommand(rest, env);
   }
   const dryRun = rest.includes('--dry-run');
   const json = rest.includes('--json');
@@ -216,9 +203,6 @@ export const runSetupCommand = (
   }
   if (target === 'service') {
     return runSetupService(rest, dryRun, json, env);
-  }
-  if (target === 'claude') {
-    return runSetupClaude(dryRun, json);
   }
   if (!existsSync(target)) {
     process.stderr.write(`Unknown setup target "${target}".\n`);
