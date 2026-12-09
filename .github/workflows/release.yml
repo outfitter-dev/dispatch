@@ -12,16 +12,20 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
-    name: Build and publish release archives
-    runs-on: ubuntu-latest
+  prepare:
+    name: Verify tag and source
+    runs-on: ubuntu-24.04
+    outputs:
+      revision: ${{ steps.meta.outputs.revision }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
@@ -43,24 +47,113 @@ jobs:
             echo "Tag version ($version) does not match package.json version ($pkg_version)" >&2
             exit 1
           fi
+          revision="$(git rev-parse HEAD)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
       - run: bun install --frozen-lockfile
       - run: bun run verify
 
-      - name: Build platform release archives
-        run: bun run release:archive -- --version "${{ steps.meta.outputs.version }}" --out-dir dist/release
+  package:
+    name: Build & verify archive (${{ matrix.target }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            runner: macos-15
+          - target: darwin-x64
+            runner: macos-15-intel
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: linux-x64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
 
-      - name: Create or update GitHub Release
+      - name: Build and cold-verify native platform archive
+        run: |
+          bun run release:archive -- \
+            --target "${{ matrix.target }}" \
+            --version "${{ needs.prepare.outputs.version }}" \
+            --revision "${{ needs.prepare.outputs.revision }}" \
+            --out-dir dist/release
+
+      - name: Upload platform archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-archive-${{ matrix.target }}
+          path: dist/release/dispatch-v${{ needs.prepare.outputs.version }}-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish immutable GitHub Release
+    needs: [prepare, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform archive artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-archive-*
+          merge-multiple: true
+          path: dist/release
+
+      - name: Generate combined SHA256SUMS
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          cd dist/release
+          for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
+            file="dispatch-v${VERSION}-${target}.tar.gz"
+            if [[ ! -f "$file" ]]; then
+              echo "Missing expected release archive: $file" >&2
+              exit 1
+            fi
+          done
+          sha256sum \
+            "dispatch-v${VERSION}-darwin-arm64.tar.gz" \
+            "dispatch-v${VERSION}-darwin-x64.tar.gz" \
+            "dispatch-v${VERSION}-linux-arm64.tar.gz" \
+            "dispatch-v${VERSION}-linux-x64.tar.gz" \
+            > "dispatch-${TAG}-SHA256SUMS"
+          cat "dispatch-${TAG}-SHA256SUMS"
+
+      - name: Publish immutable GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.meta.outputs.tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/release/* --clobber
+          if gh release view "$TAG" --json assets >/tmp/existing-release.json 2>/dev/null; then
+            existing_count="$(jq '.assets | length' /tmp/existing-release.json)"
+            if [[ "$existing_count" -gt 0 ]]; then
+              echo "Release $TAG already has $existing_count published asset(s). Published release archives are immutable for Homebrew checksum pinning; cut a new version tag instead." >&2
+              exit 1
+            fi
+            gh release upload "$TAG" \
+              "dist/release/dispatch-v${VERSION}-darwin-arm64.tar.gz" \
+              "dist/release/dispatch-v${VERSION}-darwin-x64.tar.gz" \
+              "dist/release/dispatch-v${VERSION}-linux-arm64.tar.gz" \
+              "dist/release/dispatch-v${VERSION}-linux-x64.tar.gz" \
+              "dist/release/dispatch-${TAG}-SHA256SUMS"
           else
-            gh release create "$TAG" dist/release/* \
+            gh release create "$TAG" --verify-tag \
+              "dist/release/dispatch-v${VERSION}-darwin-arm64.tar.gz" \
+              "dist/release/dispatch-v${VERSION}-darwin-x64.tar.gz" \
+              "dist/release/dispatch-v${VERSION}-linux-arm64.tar.gz" \
+              "dist/release/dispatch-v${VERSION}-linux-x64.tar.gz" \
+              "dist/release/dispatch-${TAG}-SHA256SUMS" \
               --title "Dispatch $TAG" \
               --generate-notes
           fi

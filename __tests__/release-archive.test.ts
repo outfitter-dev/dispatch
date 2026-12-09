@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { buildReleaseArchives } from '../scripts/build-release-archive.js';
+import {
+  buildReleaseArchives,
+  currentHostTarget,
+} from '../scripts/build-release-archive.js';
+import type { ReleaseTarget } from '../scripts/build-release-archive.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const tempDirs: string[] = [];
@@ -19,28 +23,47 @@ afterEach(() => {
 });
 
 describe('Release archive packaging (DIS-164)', () => {
-  test('builds self-contained Homebrew tarball, verifies symlinked dispatch CLI, and emits SHA256SUMS', () => {
+  test('builds native + cross-platform tarballs with target-specific OXC bindings, release metadata, and extracted CLI/hook smoke verification', () => {
     const outDir = mkdtempSync(join(tmpdir(), 'dispatch-release-test-'));
     tempDirs.push(outDir);
+
+    const hostTarget = currentHostTarget() ?? 'darwin-arm64';
+    const crossTarget: ReleaseTarget =
+      hostTarget === 'linux-x64' ? 'darwin-arm64' : 'linux-x64';
+    const expectedCrossBinding =
+      crossTarget === 'darwin-arm64'
+        ? '@oxc-parser/binding-darwin-arm64'
+        : '@oxc-parser/binding-linux-x64-gnu';
 
     const result = buildReleaseArchives({
       outDir,
       repoRoot,
-      targets: ['darwin-arm64'],
+      targets: [hostTarget, crossTarget],
     });
 
     expect(result.version).toMatch(/^\d+\.\d+\.\d+/);
-    expect(result.archives).toHaveLength(1);
-    const [archive] = result.archives;
-    expect(archive).toBeDefined();
-    if (archive !== undefined) {
-      expect(archive.filename).toBe(
-        `dispatch-v${result.version}-darwin-arm64.tar.gz`
-      );
+    expect(result.revision).toMatch(/^[0-9a-f]{40}$/);
+    expect(result.archives).toHaveLength(2);
+
+    const checksums = readFileSync(result.checksumsPath, 'utf-8');
+    for (const archive of result.archives) {
       expect(existsSync(archive.path)).toBe(true);
       expect(archive.sha256).toMatch(/^[0-9a-f]{64}$/);
-      const checksums = readFileSync(result.checksumsPath, 'utf-8');
       expect(checksums).toContain(`${archive.sha256}  ${archive.filename}`);
     }
-  }, 30_000);
+
+    const crossArchive = result.archives.find(
+      (entry) => entry.target === crossTarget
+    );
+    expect(crossArchive).toBeDefined();
+    if (crossArchive !== undefined) {
+      const listing = Bun.spawnSync(['tar', '-tzf', crossArchive.path], {
+        stdout: 'pipe',
+      });
+      expect(listing.exitCode).toBe(0);
+      const entries = listing.stdout.toString();
+      expect(entries).toContain('release-metadata.json');
+      expect(entries).toContain(`node_modules/${expectedCrossBinding}/`);
+    }
+  }, 60_000);
 });

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -45,7 +45,26 @@ const resolveGnuTimeout = (): string => {
   throw new Error('GNU coreutils gtimeout or timeout is required');
 };
 
+const readReleaseMetadataRevision = (): string | undefined => {
+  const metadataPath = join(repositoryRoot, 'release-metadata.json');
+  if (!existsSync(metadataPath)) {
+    return undefined;
+  }
+  const parsed = JSON.parse(readFileSync(metadataPath, 'utf-8')) as {
+    revision?: unknown;
+  };
+  return typeof parsed.revision === 'string' && parsed.revision.trim() !== ''
+    ? parsed.revision.trim()
+    : undefined;
+};
+
 const sourceRevision = (): string => {
+  if (!existsSync(join(repositoryRoot, '.git'))) {
+    const releaseRevision = readReleaseMetadataRevision();
+    if (releaseRevision !== undefined) {
+      return releaseRevision;
+    }
+  }
   const revision = commandOutput(['git', 'rev-parse', 'HEAD']);
   const status = commandOutput([
     'git',
