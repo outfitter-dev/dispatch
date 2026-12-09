@@ -57,7 +57,7 @@ const activity = (
   } catch (error) {
     return Result.err(
       internalError(
-        'Could not inspect Antigravity activity in the owned Rex session',
+        'Could not inspect agent activity in the owned Rex session',
         error
       )
     );
@@ -80,20 +80,20 @@ const jump = (
     return result === null
       ? Result.err(
           new ConflictError(
-            'The Antigravity pane or process changed. Refresh the roster before jumping.'
+            'The agent pane or process changed. Refresh the roster before jumping.'
           )
         )
       : Result.ok(result);
   } catch (error) {
     return Result.err(
-      internalError('Could not verify the focused Antigravity pane', error)
+      internalError('Could not verify the focused agent pane', error)
     );
   }
 };
 
 export const runtimeWorkspaceActivity = trail('runtime.workspace.activity', {
   description:
-    'Read interactive Antigravity activity in one Dispatch-owned Rex session',
+    'Read Codex, Claude, and Antigravity OSC 7501 status and redacted OSC 7577 resume corroboration in one Dispatch-owned Rex session',
   implementation: activity,
   input: station,
   intent: 'read',
@@ -105,7 +105,7 @@ export const runtimeWorkspaceActivity = trail('runtime.workspace.activity', {
 
 export const runtimeWorkspaceJump = trail('runtime.workspace.jump', {
   description:
-    'Explicitly focus an exact live Antigravity pane in its owned Rex session',
+    'Explicitly focus an exact live agent pane in its owned Rex session',
   implementation: jump,
   input: jumpInput,
   intent: 'write',

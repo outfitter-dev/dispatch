@@ -4835,7 +4835,7 @@
             }
           ]
         },
-        "description": "Read interactive Antigravity activity in one Dispatch-owned Rex session",
+        "description": "Read Codex, Claude, and Antigravity OSC 7501 status and redacted OSC 7577 resume corroboration in one Dispatch-owned Rex session",
         "exampleCount": 0,
         "id": "runtime.workspace.activity",
         "input": {
@@ -4878,6 +4878,62 @@
                   "blockId": {
                     "type": "string"
                   },
+                  "children": {
+                    "items": {
+                      "properties": {
+                        "attention": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "auth",
+                                "permission",
+                                "question"
+                              ],
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "progress": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reportedAt": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": [
+                            "idle",
+                            "working",
+                            "done",
+                            "blocked",
+                            "error"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "attention",
+                        "id",
+                        "progress",
+                        "reportedAt",
+                        "state"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "processGeneration": {
                     "anyOf": [
                       {
@@ -4898,6 +4954,24 @@
                       }
                     ]
                   },
+                  "progress": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "provider": {
+                    "enum": [
+                      "antigravity",
+                      "claude",
+                      "codex"
+                    ],
+                    "type": "string"
+                  },
                   "reportedAt": {
                     "anyOf": [
                       {
@@ -4908,11 +4982,118 @@
                       }
                     ]
                   },
+                  "resume": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "authority": {
+                            "enum": [
+                              "trusted_rule",
+                              "unverified_evidence"
+                            ],
+                            "type": "string"
+                          },
+                          "chosen": {
+                            "type": "boolean"
+                          },
+                          "corroboratedNativeSessionId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "cwd": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "envVarNames": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "ownerName": {
+                            "type": "string"
+                          },
+                          "ownerPid": {
+                            "type": "number"
+                          },
+                          "program": {
+                            "type": "string"
+                          },
+                          "reportedAt": {
+                            "type": "string"
+                          },
+                          "rule": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "source": {
+                            "enum": [
+                              "detected",
+                              "reported",
+                              "unknown"
+                            ],
+                            "type": "string"
+                          },
+                          "trusted": {
+                            "type": "boolean"
+                          },
+                          "untrustedReason": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "authority",
+                          "chosen",
+                          "corroboratedNativeSessionId",
+                          "cwd",
+                          "envVarNames",
+                          "ownerName",
+                          "ownerPid",
+                          "program",
+                          "reportedAt",
+                          "rule",
+                          "source",
+                          "trusted",
+                          "untrustedReason"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "state": {
                     "enum": [
+                      "idle",
                       "working",
-                      "waiting_for_input",
-                      "ready",
+                      "done",
+                      "blocked",
                       "error",
                       "exited",
                       "unknown"
@@ -4927,9 +5108,13 @@
                   "blockId",
                   "windowId",
                   "attention",
+                  "children",
                   "processGeneration",
                   "processPid",
+                  "progress",
+                  "provider",
                   "reportedAt",
+                  "resume",
                   "state"
                 ],
                 "type": "object"
@@ -5067,7 +5252,7 @@
             }
           ]
         },
-        "description": "Explicitly focus an exact live Antigravity pane in its owned Rex session",
+        "description": "Explicitly focus an exact live agent pane in its owned Rex session",
         "exampleCount": 0,
         "id": "runtime.workspace.jump",
         "input": {
@@ -9625,7 +9810,7 @@
           "trailId": "runtime.antigravity.status"
         },
         {
-          "description": "Read interactive Antigravity activity in one Dispatch-owned Rex session",
+          "description": "Read Codex, Claude, and Antigravity OSC 7501 status and redacted OSC 7577 resume corroboration in one Dispatch-owned Rex session",
           "exportName": "runtimeWorkspaceActivity",
           "input": {
             "properties": {
@@ -9664,6 +9849,62 @@
                     "blockId": {
                       "type": "string"
                     },
+                    "children": {
+                      "items": {
+                        "properties": {
+                          "attention": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "auth",
+                                  "permission",
+                                  "question"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "progress": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "reportedAt": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "enum": [
+                              "idle",
+                              "working",
+                              "done",
+                              "blocked",
+                              "error"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "attention",
+                          "id",
+                          "progress",
+                          "reportedAt",
+                          "state"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "processGeneration": {
                       "anyOf": [
                         {
@@ -9684,6 +9925,24 @@
                         }
                       ]
                     },
+                    "progress": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "provider": {
+                      "enum": [
+                        "antigravity",
+                        "claude",
+                        "codex"
+                      ],
+                      "type": "string"
+                    },
                     "reportedAt": {
                       "anyOf": [
                         {
@@ -9694,11 +9953,118 @@
                         }
                       ]
                     },
+                    "resume": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "authority": {
+                              "enum": [
+                                "trusted_rule",
+                                "unverified_evidence"
+                              ],
+                              "type": "string"
+                            },
+                            "chosen": {
+                              "type": "boolean"
+                            },
+                            "corroboratedNativeSessionId": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "cwd": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "envVarNames": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "ownerName": {
+                              "type": "string"
+                            },
+                            "ownerPid": {
+                              "type": "number"
+                            },
+                            "program": {
+                              "type": "string"
+                            },
+                            "reportedAt": {
+                              "type": "string"
+                            },
+                            "rule": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "source": {
+                              "enum": [
+                                "detected",
+                                "reported",
+                                "unknown"
+                              ],
+                              "type": "string"
+                            },
+                            "trusted": {
+                              "type": "boolean"
+                            },
+                            "untrustedReason": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "authority",
+                            "chosen",
+                            "corroboratedNativeSessionId",
+                            "cwd",
+                            "envVarNames",
+                            "ownerName",
+                            "ownerPid",
+                            "program",
+                            "reportedAt",
+                            "rule",
+                            "source",
+                            "trusted",
+                            "untrustedReason"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "state": {
                       "enum": [
+                        "idle",
                         "working",
-                        "waiting_for_input",
-                        "ready",
+                        "done",
+                        "blocked",
                         "error",
                         "exited",
                         "unknown"
@@ -9713,9 +10079,13 @@
                     "blockId",
                     "windowId",
                     "attention",
+                    "children",
                     "processGeneration",
                     "processPid",
+                    "progress",
+                    "provider",
                     "reportedAt",
+                    "resume",
                     "state"
                   ],
                   "type": "object"
@@ -9809,7 +10179,7 @@
           "trailId": "runtime.workspace.ensure"
         },
         {
-          "description": "Explicitly focus an exact live Antigravity pane in its owned Rex session",
+          "description": "Explicitly focus an exact live agent pane in its owned Rex session",
           "exportName": "runtimeWorkspaceJump",
           "input": {
             "properties": {
@@ -10119,6 +10489,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "70e48bd23572fe1273f7f17d5defaab532e38d293261f769bcae1c4e07431c0d",
+  "topoGraphHash": "a0922af68ef6cf03254384983982776a83f8bf0f627ce673ea7896d734623c15",
   "version": 5
 }
