@@ -1,15 +1,22 @@
-import { realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { z } from 'zod';
 
+import { registerAgent } from '../admin/store.js';
 import { deliverCodexMessage } from '../delivery/codex.js';
+import { importHookFile } from '../ingress/hook-file.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import { InboxStore } from '../store/inbox/store.js';
-import type { ObservationStore } from '../store/observations/store.js';
+import { ObservationStore } from '../store/observations/store.js';
 import type { CodexReadinessSignal, CodexStartClient } from './codex-start.js';
 import { waitWithPolling } from './codex-start.js';
-import { readBoundedLastAssistantTurn } from './output-visibility.js';
+import {
+  inspectTerminalScreen,
+  readBoundedLastAssistantTurn,
+  readLatestActorReply,
+} from './output-visibility.js';
 import {
   projectRexResumeRecord,
   rexResumeRecordSchema,
@@ -228,21 +235,90 @@ const readProcessStartTime = (pid: number): string | null => {
   return value.length > 0 ? value : null;
 };
 
-export const buildActorMcpCodexArgs = (actorMcpBin: string): string[] => {
+export const buildActorMcpCodexArgs = (
+  actorMcpBin: string,
+  databasePath?: string | null
+): string[] => {
   const bunBin = process.execPath;
-  return [
+  const args = [
     '--no-alt-screen',
     '-c',
     `mcp_servers.dispatch_next.command=${JSON.stringify(bunBin)}`,
     '-c',
     `mcp_servers.dispatch_next.args=${JSON.stringify([actorMcpBin])}`,
   ];
+  if (databasePath && databasePath.length > 0) {
+    args.push(
+      '-c',
+      `mcp_servers.dispatch_next.env.DISPATCH_NEXT_DB=${JSON.stringify(databasePath)}`
+    );
+  }
+  return args;
+};
+
+const resolveDatabaseFilePath = (identity: IdentityStore): string | null => {
+  const rows = identity
+    .databaseConnection()
+    .query<{ file: string; name: string }, []>('PRAGMA database_list')
+    .all();
+  const mainDb = rows.find((row) => row.name === 'main');
+  if (mainDb !== undefined && mainDb.file.length > 0) {
+    return mainDb.file;
+  }
+  return process.env.DISPATCH_NEXT_DB ?? null;
+};
+
+const resolveHookStateDir = (): string => {
+  if (process.env.DISPATCH_HOOK_STATE_DIR) {
+    return process.env.DISPATCH_HOOK_STATE_DIR;
+  }
+  const stateRoot =
+    process.env.XDG_STATE_HOME ?? join(homedir(), '.local/state');
+  return join(stateRoot, 'dispatch-next/hooks');
+};
+
+const importTodaysCodexHooks = (
+  observations: ObservationStore,
+  stationId: string
+): void => {
+  const hookDir = resolveHookStateDir();
+  const day = new Date().toISOString().slice(0, 10);
+  const path = join(hookDir, `${day}.jsonl`);
+  if (!existsSync(path)) {
+    return;
+  }
+  importHookFile(observations, {
+    key: `cold-start:codex:${day}:${hookDir}`,
+    path,
+    profileKey: 'default',
+    provider: 'codex',
+    stationId,
+  });
+};
+
+const ensureColdStartSenderConversation = (
+  identity: IdentityStore,
+  stationId: string,
+  parentConversationId?: string
+): string | null => {
+  if (parentConversationId !== undefined) {
+    return parentConversationId;
+  }
+  const registered = registerAgent(identity, {
+    nativeSessionId: '00000000-0000-7000-8000-000000000001',
+    profileKey: 'dispatch-operator',
+    provider: 'codex',
+    stationId,
+  });
+  return registered.isOk() ? registered.value.canonicalConversationId : null;
 };
 
 const findRecentSessionStartInObservations = (
   identity: IdentityStore,
+  stationId: string,
   cwd: string,
-  sinceIso: string
+  sinceIso: string,
+  corroboratedNativeId: string | null
 ): CodexReadinessSignal | null => {
   const database = identity.databaseConnection();
   const table = database
@@ -257,38 +333,86 @@ const findRecentSessionStartInObservations = (
     .query<
       {
         captured_at: string;
+        conversation_id: string | null;
         metadata_json: string;
       },
-      [string]
+      [string, string]
     >(
-      `SELECT captured_at, metadata_json
-       FROM observation_events
-       WHERE kind = 'native' AND provider = 'codex' AND event_name = 'SessionStart'
-         AND captured_at >= ?
-       ORDER BY sequence DESC LIMIT 20`
+      `SELECT e.captured_at, e.conversation_id, e.metadata_json
+       FROM observation_events e
+       LEFT JOIN conversations c ON c.id = e.conversation_id
+       WHERE e.kind = 'native'
+         AND e.provider = 'codex'
+         AND e.event_name = 'SessionStart'
+         AND e.captured_at >= ?
+         AND (c.station_id IS NULL OR c.station_id = ?)
+       ORDER BY e.sequence DESC LIMIT 20`
     )
-    .all(sinceIso);
+    .all(sinceIso, stationId);
+
+  const candidates = new Map<string, CodexReadinessSignal>();
   for (const row of rows) {
     try {
       const meta = JSON.parse(row.metadata_json) as Record<string, unknown>;
-      if (
-        typeof meta.session_id === 'string' &&
-        (meta.cwd === undefined || meta.cwd === cwd)
-      ) {
-        return {
+      if (typeof meta.session_id !== 'string') {
+        continue;
+      }
+      if (meta.cwd !== undefined && meta.cwd !== cwd) {
+        continue;
+      }
+      const alreadyBound =
+        row.conversation_id !== null &&
+        database
+          .query<{ present: number }, [string]>(
+            `SELECT 1 AS present FROM runtime_bindings
+             WHERE conversation_id = ? AND ended_at IS NULL LIMIT 1`
+          )
+          .get(row.conversation_id) !== null;
+      if (alreadyBound && meta.session_id !== corroboratedNativeId) {
+        continue;
+      }
+      if (!candidates.has(meta.session_id)) {
+        candidates.set(meta.session_id, {
           nativeSessionId: meta.session_id,
           source: 'hook_session_start',
           transcriptPath:
             typeof meta.transcript_path === 'string'
               ? meta.transcript_path
               : null,
-        };
+        });
       }
     } catch {
       // Ignore malformed metadata rows.
     }
   }
-  return null;
+  if (corroboratedNativeId !== null) {
+    return candidates.get(corroboratedNativeId) ?? null;
+  }
+  // Fail closed when multiple unbound Codex SessionStart hooks match the same
+  // directory window without block-scoped OSC 7577 corroboration.
+  if (candidates.size !== 1) {
+    return null;
+  }
+  return [...candidates.values()][0] ?? null;
+};
+
+const hasTurnStopSince = (
+  identity: IdentityStore,
+  conversationId: string,
+  sinceIso: string
+): boolean => {
+  const row = identity
+    .databaseConnection()
+    .query<{ present: number }, [string, string]>(
+      `SELECT 1 AS present FROM observation_events
+       WHERE conversation_id = ?
+         AND kind = 'native'
+         AND event_name IN ('Stop', 'StopFailure')
+         AND captured_at >= ?
+       LIMIT 1`
+    )
+    .get(conversationId, sinceIso);
+  return row !== null;
 };
 
 export const createRexCodexStartClient = (
@@ -304,6 +428,9 @@ export const createRexCodexStartClient = (
   const actorMcpBin =
     options.actorMcpBin ??
     resolve(join(import.meta.dir, '../../bin/mcp-actor.ts'));
+  const observations =
+    options.observations ?? new ObservationStore(options.identity);
+  const resolvedDbPath = resolveDatabaseFilePath(options.identity);
 
   return {
     closeBlock: (blockId) => {
@@ -320,14 +447,27 @@ export const createRexCodexStartClient = (
         // Best-effort block close.
       }
     },
-    deliverPrompt: async ({ canonicalConversationId, prompt, stationId }) => {
+    deliverPrompt: async ({
+      canonicalConversationId,
+      parentConversationId,
+      prompt,
+      stationId,
+    }) => {
+      const senderActorId = ensureColdStartSenderConversation(
+        options.identity,
+        stationId,
+        parentConversationId
+      );
+      if (senderActorId === null) {
+        return false;
+      }
       const inbox = new InboxStore(options.identity);
       const sent = inbox.send({
         activation: 'request_delivery',
         body: prompt,
         idempotencyKey: `cold-start-prompt:${canonicalConversationId}`,
         recipientReference: canonicalConversationId,
-        senderActorId: canonicalConversationId,
+        senderActorId,
         stationId,
       });
       if (sent.isErr()) {
@@ -342,12 +482,53 @@ export const createRexCodexStartClient = (
       });
       return delivered.isOk() && delivered.value.status === 'accepted_pending';
     },
-    readOneshotOutput: ({ transcriptPath }) => {
-      if (!transcriptPath) {
-        return Promise.resolve(null);
-      }
-      const turn = readBoundedLastAssistantTurn(transcriptPath);
-      return Promise.resolve(turn.isOk() ? turn.value.text : null);
+    readOneshotOutput: ({
+      blockId,
+      canonicalConversationId,
+      transcriptPath,
+      waitMs,
+    }) => {
+      const startedAt = new Date().toISOString();
+      const conversation = options.identity.getConversation(
+        canonicalConversationId
+      );
+      const stationId = conversation.isOk()
+        ? conversation.value.stationId
+        : null;
+      return waitWithPolling(() => {
+        if (stationId !== null) {
+          importTodaysCodexHooks(observations, stationId);
+        }
+        const reply = readLatestActorReply(
+          options.identity,
+          canonicalConversationId
+        );
+        if (reply.isOk() && reply.value.text !== null) {
+          return reply.value.text;
+        }
+        const stopped = hasTurnStopSince(
+          options.identity,
+          canonicalConversationId,
+          startedAt
+        );
+        if (!stopped) {
+          return null;
+        }
+        if (transcriptPath) {
+          const turn = readBoundedLastAssistantTurn(transcriptPath);
+          if (turn.isOk() && turn.value.text !== null) {
+            return turn.value.text;
+          }
+        }
+        const screen = inspectTerminalScreen(options.server, blockId, {
+          authorizedBlockIds: new Set([blockId]),
+          invoke,
+        });
+        if (screen.isOk() && screen.value.text.trim().length > 0) {
+          return screen.value.text;
+        }
+        return null;
+      }, waitMs);
     },
     spawnColdCodex: (input) => {
       if (
@@ -360,13 +541,23 @@ export const createRexCodexStartClient = (
       if (executable === null) {
         return null;
       }
-      const command = [executable, ...buildActorMcpCodexArgs(actorMcpBin)];
+      const command = [
+        executable,
+        ...buildActorMcpCodexArgs(actorMcpBin, resolvedDbPath),
+      ];
       const scriptByPlacement = {
         detached: spawnDetachedScript,
         float: spawnFloatScript,
         window: spawnWindowScript,
       } as const;
       const script = scriptByPlacement[input.placement];
+      const paneEnv: Record<string, string> = {
+        DISPATCH_NEXT_LAUNCH_TOKEN: input.launchToken,
+        DISPATCH_NEXT_STATION_ID: input.stationId,
+      };
+      if (resolvedDbPath !== null) {
+        paneEnv.DISPATCH_NEXT_DB = resolvedDbPath;
+      }
       const raw = invoke([
         'do',
         '-e',
@@ -375,10 +566,7 @@ export const createRexCodexStartClient = (
         JSON.stringify({
           command,
           cwd: input.cwd,
-          env: {
-            DISPATCH_NEXT_LAUNCH_TOKEN: input.launchToken,
-            DISPATCH_NEXT_STATION_ID: input.stationId,
-          },
+          env: paneEnv,
           idempotency_key: `cold-${input.idempotencyKey}`,
           instance_id: input.workspace.instanceId,
           label: input.workspace.sessionLabel,
@@ -410,14 +598,9 @@ export const createRexCodexStartClient = (
     waitForReadiness: (input) => {
       const startedAt = new Date(Date.now() - 2000).toISOString();
       return waitWithPolling(() => {
-        const fromHooks = findRecentSessionStartInObservations(
-          options.identity,
-          input.cwd,
-          startedAt
-        );
-        if (fromHooks !== null) {
-          return fromHooks;
-        }
+        importTodaysCodexHooks(observations, input.workspace.stationId);
+        let corroboratedNativeId: string | null = null;
+        let isReadyStatus = false;
         try {
           const probe = probeSchema.parse(
             invoke([
@@ -429,24 +612,37 @@ export const createRexCodexStartClient = (
               '--json',
             ])
           );
-          if (!probe.live) {
-            return null;
-          }
-          const isReadyStatus = (probe.status_records ?? []).some(
-            (r) => r.state === 'idle' || r.state === 'done'
-          );
-          for (const rawRecord of probe.resume_records ?? []) {
-            const resumeRecord = projectRexResumeRecord(rawRecord);
-            if (resumeRecord.corroboratedNativeSessionId !== null) {
-              return {
-                nativeSessionId: resumeRecord.corroboratedNativeSessionId,
-                source: isReadyStatus ? 'osc_7501_and_resume' : 'resume_record',
-                transcriptPath: null,
-              };
+          if (probe.live) {
+            isReadyStatus = (probe.status_records ?? []).some(
+              (r) => r.state === 'idle' || r.state === 'done'
+            );
+            for (const rawRecord of probe.resume_records ?? []) {
+              const resumeRecord = projectRexResumeRecord(rawRecord);
+              if (resumeRecord.corroboratedNativeSessionId !== null) {
+                corroboratedNativeId = resumeRecord.corroboratedNativeSessionId;
+                break;
+              }
             }
           }
         } catch {
-          // Continue polling until deadline.
+          // Continue polling with hook observation check.
+        }
+        const fromHooks = findRecentSessionStartInObservations(
+          options.identity,
+          input.workspace.stationId,
+          input.cwd,
+          startedAt,
+          corroboratedNativeId
+        );
+        if (fromHooks !== null) {
+          return fromHooks;
+        }
+        if (corroboratedNativeId !== null) {
+          return {
+            nativeSessionId: corroboratedNativeId,
+            source: isReadyStatus ? 'osc_7501_and_resume' : 'resume_record',
+            transcriptPath: null,
+          };
         }
         return null;
       }, input.timeoutMs);

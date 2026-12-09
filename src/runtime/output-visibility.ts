@@ -281,7 +281,7 @@ export const readLatestActorReply = (
     const row = database
       .query<{ body: string; id: string }, [string]>(
         `SELECT id, body FROM inbox_messages
-         WHERE sender_actor_id = ?
+         WHERE sender_actor_id = ? AND recipient_actor_id <> sender_actor_id
          ORDER BY (reply_to_message_id IS NOT NULL) DESC, created_at DESC, rowid DESC
          LIMIT 1`
       )

@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -72,6 +72,7 @@ export type CodexStartClient = Readonly<{
   deliverPrompt?: (input: {
     canonicalConversationId: string;
     nativeSessionId: string;
+    parentConversationId?: string;
     prompt: string;
     stationId: string;
   }) => Promise<boolean>;
@@ -333,6 +334,25 @@ const registerAndAuthorizeReadyCodex = (
   const { generation } = authorized.value.binding;
   const { canonicalConversationId } = registered.value;
   const database = identity.databaseConnection();
+  const managedLaunchKey = `cold-start:${request.idempotencyKey}`;
+
+  const colliding = database
+    .query<{ conversation_id: string; generation: number }, [string, string]>(
+      `SELECT conversation_id, generation FROM managed_rex_launches
+       WHERE station_id = ? AND idempotency_key = ?`
+    )
+    .get(request.stationId, managedLaunchKey);
+  if (
+    colliding !== null &&
+    (colliding.conversation_id !== canonicalConversationId ||
+      colliding.generation !== generation)
+  ) {
+    return Trails.Result.err(
+      new Trails.ConflictError(
+        `Managed launch key ${managedLaunchKey} already belongs to another conversation or generation`
+      )
+    );
+  }
 
   database.run(
     `INSERT INTO managed_rex_launches (
@@ -341,7 +361,7 @@ const registerAndAuthorizeReadyCodex = (
     ON CONFLICT(station_id, idempotency_key) DO NOTHING`,
     [
       request.stationId,
-      request.idempotencyKey,
+      managedLaunchKey,
       canonicalConversationId,
       generation,
       JSON.stringify({
@@ -350,6 +370,7 @@ const registerAndAuthorizeReadyCodex = (
           canonicalConversationId,
           cwd: request.cwd,
           generation,
+          launchKind: 'cold_start',
           nativeSessionId: readiness.nativeSessionId,
           placement,
           profileKey: 'default',
@@ -390,12 +411,20 @@ const finishOneshotStart = async (
   input: Readonly<{
     canonicalConversationId: string;
     env: Readonly<Record<string, string | undefined>>;
+    generation: number;
     readiness: CodexReadinessSignal;
     request: CodexStartRequest;
     spawned: RexLaunchReceipt;
   }>
 ): Promise<string | null> => {
-  const { canonicalConversationId, env, readiness, request, spawned } = input;
+  const {
+    canonicalConversationId,
+    env,
+    generation,
+    readiness,
+    request,
+    spawned,
+  } = input;
   const waitMs = request.oneshotWaitMs ?? DEFAULT_ONESHOT_WAIT_MS;
   const output = client.readOneshotOutput
     ? await client.readOneshotOutput({
@@ -406,21 +435,29 @@ const finishOneshotStart = async (
         waitMs,
       })
     : null;
-  let artifactPath: string | null = null;
-  if (output !== null) {
-    const artifactDir =
-      request.oneshotArtifactDir ?? defaultArtifactDirectory(env);
-    artifactPath = persistOneshotArtifact(
-      artifactDir,
-      canonicalConversationId,
-      output
-    );
+  if (output === null) {
+    // Wait expired without completion evidence: leave the worker inspectable
+    // instead of prematurely destroying an unanswered run.
+    return null;
   }
+  const artifactDir =
+    request.oneshotArtifactDir ?? defaultArtifactDirectory(env);
+  const artifactPath = persistOneshotArtifact(
+    artifactDir,
+    canonicalConversationId,
+    output
+  );
   client.closeBlock?.(spawned.blockId);
   database.run(
     `UPDATE managed_rex_launches SET state = 'closed'
-     WHERE station_id = ? AND idempotency_key = ?`,
-    [request.stationId, request.idempotencyKey]
+     WHERE station_id = ? AND idempotency_key = ?
+       AND conversation_id = ? AND generation = ?`,
+    [
+      request.stationId,
+      `cold-start:${request.idempotencyKey}`,
+      canonicalConversationId,
+      generation,
+    ]
   );
   return artifactPath;
 };
@@ -459,14 +496,25 @@ const reserveOrReplayColdStart = (
     }
   }
 
+  const initialPromptDigest =
+    request.initialPrompt === undefined
+      ? null
+      : createHash('sha256')
+          .update(request.initialPrompt, 'utf-8')
+          .digest('hex');
+
   const intent = JSON.stringify({
     cwd: request.cwd,
     detectedEnvProvider,
+    initialPromptDigest,
     mode,
+    oneshotWaitMs: request.oneshotWaitMs ?? DEFAULT_ONESHOT_WAIT_MS,
     operatorReference,
     outliveParent,
     parentConversationId: request.parentConversationId ?? null,
     placement,
+    readinessTimeoutMs:
+      request.readinessTimeoutMs ?? DEFAULT_READINESS_TIMEOUT_MS,
     stationId: request.stationId,
   });
 
@@ -569,6 +617,7 @@ const finalizeReadyStart = async (
       ? await client.deliverPrompt({
           canonicalConversationId,
           nativeSessionId: readiness.nativeSessionId,
+          parentConversationId: request.parentConversationId,
           prompt: request.initialPrompt,
           stationId: request.stationId,
         })
@@ -579,6 +628,7 @@ const finalizeReadyStart = async (
       ? await finishOneshotStart(database, client, {
           canonicalConversationId,
           env,
+          generation,
           readiness,
           request,
           spawned,

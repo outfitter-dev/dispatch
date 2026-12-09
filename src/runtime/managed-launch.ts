@@ -28,6 +28,7 @@ export type ManagedLaunchTarget = Readonly<{
   canonicalConversationId: string;
   cwd: string;
   generation: number;
+  launchKind?: 'cold_start' | 'resume';
   nativeSessionId: string;
   placement?: RexLaunchPlacement;
   profileKey: string;
