@@ -165,9 +165,13 @@ const classify = (
     return { ...unknownObservation, state: 'missing' };
   }
   const [block] = matches;
+  // session.transfer_window moves a live window across sessions on the same
+  // server instance while keeping windowId, blockId, and the running process.
+  // Keep that launch live and classify its process across sessions, while still
+  // holding unexpected window moves or duplicate block observations as stale.
   if (
     matches.length !== 1 ||
-    block?.sessionId !== workspace.sessionId ||
+    block === undefined ||
     block.windowId !== runtime.windowId
   ) {
     return staleObservation;

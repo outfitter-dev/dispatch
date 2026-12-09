@@ -28,10 +28,16 @@ const inventoryScript = `
     revisions[sid], labels[sid] = view.revision, session.label
     for _, block in ipairs(call("session.list_blocks", { session_id = sid }).blocks or {}) do
       if block.block_id == rex.args.block_id then
-        local entry = { block_id = block.block_id, window_id = block.window_id, session_id = sid }
-        if sid == rex.args.session_id then
-          entry.process = call("com.superlogical.terminal.process", { session_id = sid, block_id = block.block_id, args = {} })
-        end
+        local entry = {
+          block_id = block.block_id,
+          process = call("com.superlogical.terminal.process", {
+            session_id = sid,
+            block_id = block.block_id,
+            args = {},
+          }),
+          session_id = sid,
+          window_id = block.window_id,
+        }
         blocks[#blocks + 1] = entry
       end
     end

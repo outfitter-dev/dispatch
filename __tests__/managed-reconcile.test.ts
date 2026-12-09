@@ -171,6 +171,48 @@ test('verified complete absence closes the lifecycle with an unverified exit', (
   }
 });
 
+test('window transfer to another session preserves running binding until real exit or cross-session absence', () => {
+  const f = fixture();
+  try {
+    const binding = f.identity
+      .currentBinding(f.request.canonicalConversationId)
+      .unwrap();
+    const transferred: ManagedRexSnapshot = {
+      ...f.snapshot,
+      blocks: [
+        {
+          ...f.block,
+          sessionId: 'session:review',
+        },
+      ],
+      sessions: [
+        ...f.snapshot.sessions,
+        { label: 'radio-test-review', sessionId: 'session:review' },
+      ],
+    };
+    expect(f.reconcile(transferred)).toMatchObject({
+      exitCode: null,
+      exitVerified: false,
+      lifecycleClosed: false,
+      state: 'running',
+    });
+    expect(f.state()).toBe('ready');
+    expect(
+      f.identity.currentBinding(f.request.canonicalConversationId).unwrap()
+    ).toEqual(binding);
+
+    expect(f.reconcile({ ...transferred, blocks: [] })).toMatchObject({
+      exitCode: null,
+      exitVerified: false,
+      lifecycleClosed: true,
+      state: 'missing',
+    });
+    expect(f.state()).toBe('closed');
+  } finally {
+    f.identity.close();
+  }
+});
+
 test('moved blocks, replaced instances, and changed process generations remain held', () => {
   const f = fixture();
   try {
