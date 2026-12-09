@@ -415,6 +415,83 @@ const hasTurnStopSince = (
   return row !== null;
 };
 
+export const isCodexInteractivePromptReady = (screenText: string): boolean => {
+  if (
+    /Hooks need review|Trust all and continue|Do you trust|Accessing workspace/i.test(
+      screenText
+    )
+  ) {
+    return false;
+  }
+  return /[›>]\s*Ask Codex/i.test(screenText);
+};
+
+const submitPromptViaRexStdin = (
+  server: string,
+  sessionId: string,
+  blockId: string,
+  promptText: string
+): boolean => {
+  const rexBin = Bun.which('rex');
+  if (rexBin === null) {
+    return false;
+  }
+  // Pass prompt via stdin (never argv) so private prompts stay out of ps/cmdline
+  // and large prompts avoid Linux MAX_ARG_STRLEN limits. Wrap in bracketed paste
+  // (neutralizing any embedded paste-end sequence) so multi-line prompts insert
+  // atomically before pressing Enter.
+  const sanitized = promptText.replaceAll('\u001B[201~', '');
+  const payload = new TextEncoder().encode(
+    `\u001B[200~${sanitized}\u001B[201~`
+  );
+  const sendRes = Bun.spawnSync(
+    [
+      rexBin,
+      '-S',
+      server,
+      '--autostart=false',
+      '--timeout',
+      '10s',
+      'send',
+      '-s',
+      sessionId,
+      '-b',
+      blockId,
+    ],
+    {
+      stderr: 'pipe',
+      stdin: payload,
+      stdout: 'pipe',
+      timeout: 11_000,
+    }
+  );
+  if (!sendRes.success) {
+    return false;
+  }
+  const enterRes = Bun.spawnSync(
+    [
+      rexBin,
+      '-S',
+      server,
+      '--autostart=false',
+      '--timeout',
+      '10s',
+      'send-key',
+      '-s',
+      sessionId,
+      '-b',
+      blockId,
+      'enter',
+    ],
+    {
+      stderr: 'pipe',
+      stdout: 'pipe',
+      timeout: 11_000,
+    }
+  );
+  return enterRes.success;
+};
+
 export const createRexCodexStartClient = (
   options: Readonly<{
     actorMcpBin?: string;
@@ -485,10 +562,11 @@ export const createRexCodexStartClient = (
     readOneshotOutput: ({
       blockId,
       canonicalConversationId,
+      sinceIso,
       transcriptPath,
       waitMs,
     }) => {
-      const startedAt = new Date().toISOString();
+      const startedAt = sinceIso ?? new Date().toISOString();
       const conversation = options.identity.getConversation(
         canonicalConversationId
       );
@@ -539,18 +617,9 @@ export const createRexCodexStartClient = (
       if (executable === null) {
         return null;
       }
-      const hasInitialPrompt =
-        typeof input.initialPrompt === 'string' &&
-        input.initialPrompt.trim().length > 0;
       const command = [
         executable,
         ...buildActorMcpCodexArgs(actorMcpBin, resolvedDbPath),
-        // Codex v0.175+ defers SessionStart until the first prompt is submitted,
-        // so pass the opening prompt directly on argv to unblock readiness gating
-        // while keeping the interactive TUI open for subsequent turns.
-        ...(hasInitialPrompt && input.initialPrompt !== undefined
-          ? ['--', input.initialPrompt]
-          : []),
       ];
       const scriptByPlacement = {
         detached: spawnDetachedScript,
@@ -595,7 +664,6 @@ export const createRexCodexStartClient = (
       }
       return {
         blockId: spawned.block_id,
-        ...(hasInitialPrompt ? { initialPromptDeliveredAtLaunch: true } : {}),
         layerId: spawned.layer_id ?? null,
         placement: input.placement,
         processGeneration: generation,
@@ -605,6 +673,13 @@ export const createRexCodexStartClient = (
     },
     waitForReadiness: (input) => {
       const startedAt = new Date(Date.now() - 2000).toISOString();
+      let promptSubmittedAt: string | undefined;
+      const pendingPrompt =
+        typeof input.initialPrompt === 'string' &&
+        input.initialPrompt.trim().length > 0
+          ? input.initialPrompt
+          : undefined;
+
       return waitWithPolling(() => {
         importTodaysCodexHooks(observations, input.workspace.hostId);
         let corroboratedNativeId: string | null = null;
@@ -643,14 +718,46 @@ export const createRexCodexStartClient = (
           corroboratedNativeId
         );
         if (fromHooks !== null) {
-          return fromHooks;
+          return promptSubmittedAt === undefined
+            ? fromHooks
+            : { ...fromHooks, initialPromptSubmittedAt: promptSubmittedAt };
         }
         if (corroboratedNativeId !== null) {
           return {
+            ...(promptSubmittedAt === undefined
+              ? {}
+              : { initialPromptSubmittedAt: promptSubmittedAt }),
             nativeSessionId: corroboratedNativeId,
             source: isReadyStatus ? 'osc_7501_and_resume' : 'resume_record',
             transcriptPath: null,
           };
+        }
+        // Codex v0.175+ defers SessionStart until the first prompt is submitted.
+        // Once the interactive prompt is confirmed live (and not blocked on hook/trust
+        // review dialogs), deliver the opening prompt over Rex stdin to trigger
+        // SessionStart without exposing the prompt on process argv.
+        if (pendingPrompt !== undefined && promptSubmittedAt === undefined) {
+          const screen = inspectTerminalScreen(options.server, input.blockId, {
+            authorizedBlockIds: new Set([input.blockId]),
+            invoke,
+          });
+          if (
+            screen.isOk() &&
+            isCodexInteractivePromptReady(screen.value.text)
+          ) {
+            const submittedAt = new Date().toISOString();
+            if (
+              submitPromptViaRexStdin(
+                options.server,
+                input.workspace.sessionId,
+                input.blockId,
+                pendingPrompt
+              )
+            ) {
+              promptSubmittedAt = submittedAt;
+              input.onInitialPromptSubmitted?.(submittedAt);
+            }
+          }
         }
         return null;
       }, input.timeoutMs);

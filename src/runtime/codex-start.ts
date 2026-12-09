@@ -41,6 +41,7 @@ export type CodexStartRequest = Readonly<{
 }>;
 
 export type CodexReadinessSignal = Readonly<{
+  initialPromptSubmittedAt?: string;
   nativeSessionId: string;
   source: 'hook_session_start' | 'osc_7501_and_resume' | 'resume_record';
   transcriptPath?: string | null;
@@ -81,26 +82,25 @@ export type CodexStartClient = Readonly<{
     blockId: string;
     canonicalConversationId: string;
     nativeSessionId: string;
+    sinceIso?: string;
     transcriptPath: string | null;
     waitMs: number;
   }) => Promise<string | null>;
   spawnColdCodex: (input: {
     cwd: string;
     idempotencyKey: string;
-    initialPrompt?: string;
     launchToken: string;
     mode: CodexStartMode;
     placement: RexLaunchPlacement;
     hostId: string;
     workspace: OwnedWorkspace;
-  }) =>
-    | (RexLaunchReceipt &
-        Readonly<{ initialPromptDeliveredAtLaunch?: boolean }>)
-    | null;
+  }) => RexLaunchReceipt | null;
   waitForReadiness: (input: {
     blockId: string;
     cwd: string;
+    initialPrompt?: string;
     launchToken: string;
+    onInitialPromptSubmitted?: (submittedAt: string) => void;
     processPid: number;
     timeoutMs: number;
     workspace: OwnedWorkspace;
@@ -289,8 +289,7 @@ const registerAndAuthorizeReadyCodex = (
     placement: RexLaunchPlacement;
     readiness: CodexReadinessSignal;
     request: CodexStartRequest;
-    spawned: RexLaunchReceipt &
-      Readonly<{ initialPromptDeliveredAtLaunch?: boolean }>;
+    spawned: RexLaunchReceipt;
   }>
 ): Trails.Result<
   Readonly<{ canonicalConversationId: string; generation: number }>,
@@ -420,8 +419,7 @@ const finishOneshotStart = async (
     generation: number;
     readiness: CodexReadinessSignal;
     request: CodexStartRequest;
-    spawned: RexLaunchReceipt &
-      Readonly<{ initialPromptDeliveredAtLaunch?: boolean }>;
+    spawned: RexLaunchReceipt;
   }>
 ): Promise<string | null> => {
   const {
@@ -438,6 +436,9 @@ const finishOneshotStart = async (
         blockId: spawned.blockId,
         canonicalConversationId,
         nativeSessionId: readiness.nativeSessionId,
+        ...(readiness.initialPromptSubmittedAt === undefined
+          ? {}
+          : { sinceIso: readiness.initialPromptSubmittedAt }),
         transcriptPath: readiness.transcriptPath ?? null,
         waitMs,
       })
@@ -582,8 +583,7 @@ const finalizeReadyStart = async (
     placement: RexLaunchPlacement;
     readiness: CodexReadinessSignal;
     request: CodexStartRequest;
-    spawned: RexLaunchReceipt &
-      Readonly<{ initialPromptDeliveredAtLaunch?: boolean }>;
+    spawned: RexLaunchReceipt;
   }>
 ): Promise<Trails.Result<CodexStartReceipt, Trails.TrailsError>> => {
   const {
@@ -628,7 +628,7 @@ const finalizeReadyStart = async (
     typeof request.initialPrompt === 'string' &&
     request.initialPrompt.trim().length > 0;
   let firstMessageSent = false;
-  if (hasInitialPrompt && spawned.initialPromptDeliveredAtLaunch === true) {
+  if (hasInitialPrompt && readiness.initialPromptSubmittedAt !== undefined) {
     firstMessageSent = true;
   } else if (request.initialPrompt && client.deliverPrompt) {
     firstMessageSent = await client.deliverPrompt({
@@ -726,9 +726,6 @@ export const startColdCodexAgent = async (
       cwd: request.cwd,
       hostId: request.hostId,
       idempotencyKey: request.idempotencyKey,
-      ...(request.initialPrompt === undefined
-        ? {}
-        : { initialPrompt: request.initialPrompt }),
       launchToken,
       mode,
       placement,
@@ -762,21 +759,29 @@ export const startColdCodexAgent = async (
       ]
     );
 
+    let initialPromptSubmittedAt: string | null = null;
     const readiness = await client.waitForReadiness({
       blockId: spawned.blockId,
       cwd: request.cwd,
+      ...(request.initialPrompt === undefined
+        ? {}
+        : { initialPrompt: request.initialPrompt }),
       launchToken,
+      onInitialPromptSubmitted: (submittedAt) => {
+        initialPromptSubmittedAt = submittedAt;
+      },
       processPid: spawned.processPid,
       timeoutMs: readinessTimeoutMs,
       workspace: request.workspace,
     });
 
     if (readiness === null) {
+      const promptWasSubmitted = initialPromptSubmittedAt !== null;
       database.run(
         `UPDATE managed_codex_starts
-         SET readiness = 'timed_out', first_message_sent = 0
+         SET readiness = 'timed_out', first_message_sent = ?
          WHERE host_id = ? AND idempotency_key = ?`,
-        [request.hostId, request.idempotencyKey]
+        [promptWasSubmitted ? 1 : 0, request.hostId, request.idempotencyKey]
       );
       return Trails.Result.ok({
         artifactPath: null,
@@ -784,7 +789,7 @@ export const startColdCodexAgent = async (
         canonicalConversationId: null,
         created: true,
         cwd: request.cwd,
-        firstMessageSent: false,
+        firstMessageSent: promptWasSubmitted,
         generation: null,
         hostId: request.hostId,
         launchToken,
@@ -801,6 +806,12 @@ export const startColdCodexAgent = async (
       });
     }
 
+    const effectiveReadiness: CodexReadinessSignal =
+      readiness.initialPromptSubmittedAt === undefined &&
+      initialPromptSubmittedAt !== null
+        ? { ...readiness, initialPromptSubmittedAt }
+        : readiness;
+
     return await finalizeReadyStart(identity, client, {
       env,
       launchToken,
@@ -808,7 +819,7 @@ export const startColdCodexAgent = async (
       operatorReference: validOperator.value,
       outliveParent,
       placement,
-      readiness,
+      readiness: effectiveReadiness,
       request,
       spawned,
     });
