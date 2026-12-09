@@ -627,4 +627,66 @@ describe('global hook installation', () => {
     );
     expect(ownedCommands(codex)).toHaveLength(codexEventCount);
   });
+
+  test('prunes retired Dispatch-owned Codex handlers on upgrade while preserving unrelated hooks', () => {
+    const paths = setup();
+    const codexPath = join(paths.homeDirectory, '.codex/hooks.json');
+    const wrapperPath = join(
+      paths.homeDirectory,
+      '.local/share/dispatch-next/hooks/hook-capture-wrapper.sh'
+    );
+    const staleDispatchHandler = (event: string) => ({
+      hooks: [
+        {
+          ...(event === 'SessionEnd' ? {} : { async: true }),
+          command: `/bin/sh '${wrapperPath}' /old/bun /old/hook-capture.js codex /old/timeout >/dev/null 2>&1 || :`,
+          statusMessage: 'Dispatch Next metadata capture',
+          timeout: 2,
+          type: 'command',
+        },
+      ],
+    });
+    const unrelatedSessionEnd = {
+      hooks: [
+        {
+          command: 'rex hook session-end --agent codex',
+          timeout: 5,
+          type: 'command',
+        },
+      ],
+    };
+
+    // Seed legacy 7-event Codex installation with stale /old/bun paths.
+    writeFileSync(
+      codexPath,
+      JSON.stringify(
+        {
+          hooks: {
+            Interrupt: [staleDispatchHandler('Interrupt')],
+            PostToolUse: [staleDispatchHandler('PostToolUse')],
+            PreToolUse: [staleDispatchHandler('PreToolUse')],
+            SessionEnd: [
+              unrelatedSessionEnd,
+              staleDispatchHandler('SessionEnd'),
+            ],
+            SessionStart: [staleDispatchHandler('SessionStart')],
+            Stop: [staleDispatchHandler('Stop')],
+            UserPromptSubmit: [staleDispatchHandler('UserPromptSubmit')],
+          },
+        },
+        null,
+        2
+      )
+    );
+
+    install(paths, new Date('2026-12-09T01:00:00.000Z'));
+
+    const codex = readJsonObject(codexPath);
+    const commands = ownedCommands(codex);
+    expect(commands).toHaveLength(codexEventCount);
+    expect(commands.every((cmd) => !cmd.includes('/old/bun'))).toBe(true);
+    expect(commands.every((cmd) => cmd.includes(paths.runtimePath))).toBe(true);
+    expect(codex.hooks).not.toHaveProperty('Interrupt');
+    expect(codex.hooks).toHaveProperty('SessionEnd', [unrelatedSessionEnd]);
+  });
 });
