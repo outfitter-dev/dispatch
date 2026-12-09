@@ -391,6 +391,26 @@ export const startWorkerDaemon = (
     return { errors, files: files.length, ingested };
   };
 
+  const maybeRunArmedTeardown = async (
+    conversationId: string,
+    blockServer: string | undefined
+  ): Promise<void> => {
+    const stopTargetServer = blockServer ?? resolveRexServer();
+    const stopClient =
+      options.stopClient ??
+      (stopTargetServer === null
+        ? null
+        : createRexAgentStopClient(stopTargetServer));
+    if (stopClient !== null) {
+      await executeArmedTeardownIfPending(
+        options.identity,
+        conversationId,
+        stopClient,
+        observations
+      );
+    }
+  };
+
   const emitNewObservationEvents = async (): Promise<number> => {
     const rows = database
       .query<ObservationRow, [number]>(
@@ -406,12 +426,10 @@ export const startWorkerDaemon = (
       lastObservedSequence = row.sequence;
       const detail = parseDetailJson(row.metadata_json);
       const kind = mapObservationToLifecycleKind(row.event_name);
-      if (kind === null) {
-        continue;
-      }
       if (
-        kind === 'session.blocked' &&
-        !isBlockingNotificationType(detail.notification_type)
+        kind === null ||
+        (kind === 'session.blocked' &&
+          !isBlockingNotificationType(detail.notification_type))
       ) {
         continue;
       }
@@ -447,20 +465,7 @@ export const startWorkerDaemon = (
       emitted += 1;
 
       if (row.conversation_id !== null && kind === 'session.turn_stopped') {
-        const stopTargetServer = block?.server ?? resolveRexServer();
-        const stopClient =
-          options.stopClient ??
-          (stopTargetServer === null
-            ? null
-            : createRexAgentStopClient(stopTargetServer));
-        if (stopClient !== null) {
-          await executeArmedTeardownIfPending(
-            options.identity,
-            row.conversation_id,
-            stopClient,
-            observations
-          );
-        }
+        await maybeRunArmedTeardown(row.conversation_id, block?.server);
       }
 
       if (

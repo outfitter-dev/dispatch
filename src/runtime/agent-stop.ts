@@ -35,6 +35,7 @@ export const migrateAgentStopTables = (database: Database): void => {
       station_id TEXT NOT NULL REFERENCES stations(id),
       provider TEXT NOT NULL,
       native_session_id TEXT NOT NULL,
+      binding_generation INTEGER NOT NULL DEFAULT 0 CHECK(binding_generation >= 0),
       block_id TEXT,
       reason TEXT NOT NULL,
       tombstoned_at TEXT NOT NULL
@@ -46,6 +47,8 @@ export const migrateAgentStopTables = (database: Database): void => {
   `);
 };
 
+export type LiveProcessProbeStatus = 'absent' | 'inconclusive' | 'present';
+
 export type LiveProcessSnapshot = Readonly<{
   blockId: string;
   found: boolean;
@@ -54,6 +57,7 @@ export type LiveProcessSnapshot = Readonly<{
   processGeneration: string | null;
   processPid: number | null;
   sessionId: string | null;
+  status?: LiveProcessProbeStatus;
 }>;
 
 export type AgentStopClient = Readonly<{
@@ -108,6 +112,7 @@ export type StopAgentReceipt = Readonly<{
 }>;
 
 export type SessionTombstoneRecord = Readonly<{
+  bindingGeneration: number;
   blockId: string | null;
   conversationId: string;
   nativeSessionId: string;
@@ -148,6 +153,7 @@ interface ArmRow {
 }
 
 interface TombstoneRow {
+  binding_generation: number;
   block_id: string | null;
   conversation_id: string;
   native_session_id: string;
@@ -173,6 +179,7 @@ const toArmRecord = (row: ArmRow): TeardownArmRecord => ({
 });
 
 const toTombstoneRecord = (row: TombstoneRow): SessionTombstoneRecord => ({
+  bindingGeneration: row.binding_generation,
   blockId: row.block_id,
   conversationId: row.conversation_id,
   nativeSessionId: row.native_session_id,
@@ -215,12 +222,19 @@ export const checkSessionTombstone = (
   return row === null ? null : toTombstoneRecord(row);
 };
 
+/**
+ * Evaluates whether a `UserPromptSubmit` hook targets a retired/parked pane.
+ * Fenced to the retired runtime incarnation (`blockId` + `bindingGeneration`)
+ * so an exact-ID resumed worker in a new pane is allowed while the old stale
+ * pane remains refused.
+ */
 export const evaluateUserPromptTombstone = (
   identity: IdentityStore,
   input: Readonly<{
     hookEventName: string;
     nativeSessionId: string;
     provider: string;
+    rexBlockId?: string | null;
   }>
 ):
   | Readonly<{ allowed: true }>
@@ -240,14 +254,44 @@ export const evaluateUserPromptTombstone = (
   if (tombstone === null) {
     return { allowed: true };
   }
-  return {
+  const refuse = (): Readonly<{
+    allowed: false;
+    hookOutput: Readonly<{ continue: false; stopReason: string }>;
+    tombstone: SessionTombstoneRecord;
+  }> => ({
     allowed: false,
     hookOutput: {
       continue: false,
       stopReason: `Dispatch session ${tombstone.conversationId} is parked/retired (${tombstone.reason}); resume or start a fresh worker instead of typing in this stale pane.`,
     },
     tombstone,
-  };
+  });
+
+  // Always refuse input coming directly from the retired Rex pane.
+  if (
+    input.rexBlockId &&
+    tombstone.blockId !== null &&
+    input.rexBlockId === tombstone.blockId
+  ) {
+    return refuse();
+  }
+
+  // If a newer active runtime binding exists (resumed in a new incarnation),
+  // allow prompts on the resumed runtime.
+  const binding = identity.currentBinding(tombstone.conversationId);
+  if (
+    binding.isOk() &&
+    binding.value !== null &&
+    binding.value.endedAt === null &&
+    binding.value.generation > tombstone.bindingGeneration &&
+    (!input.rexBlockId ||
+      binding.value.rexBlockId === null ||
+      binding.value.rexBlockId === input.rexBlockId)
+  ) {
+    return { allowed: true };
+  }
+
+  return refuse();
 };
 
 const countUnresolvedInboxItems = (
@@ -277,18 +321,59 @@ const countUnresolvedInboxItems = (
   return row?.count ?? 0;
 };
 
-const isActiveTurn = (
+type BoundaryCheck =
+  | Readonly<{ safe: true }>
+  | Readonly<{ reason: string; safe: false }>;
+
+/**
+ * Requires affirmative, fresh safe-boundary evidence whenever observation
+ * history exists for a conversation. Stale, degraded, working, blocked, or
+ * unknown projections hold graceful teardown (or arm if requested).
+ */
+const checkConversationSafeBoundary = (
   observations: ObservationStore,
   conversationId: string
-): boolean => {
+): BoundaryCheck => {
   const proj = observations.getProjection(conversationId);
   if (proj.isErr()) {
+    // No observations recorded yet (e.g., idle worker registered directly).
+    if (proj.error instanceof Trails.NotFoundError) {
+      return { safe: true };
+    }
+    return { reason: 'observation_unavailable', safe: false };
+  }
+  const { value } = proj;
+  if (value.health === 'degraded' || value.freshness.stale) {
+    return { reason: 'stale_or_degraded_observation', safe: false };
+  }
+  if (
+    value.completion.state === 'idle' ||
+    value.completion.state === 'done' ||
+    value.completion.state === 'exited' ||
+    (value.activity.state === 'boundary' &&
+      value.completion.state !== 'blocked')
+  ) {
+    return { safe: true };
+  }
+  return { reason: `unsafe_state:${value.completion.state}`, safe: false };
+};
+
+const isConfirmedAbsentOrExited = (
+  snap: LiveProcessSnapshot | null,
+  expectedInstanceId: string
+): boolean => {
+  if (snap === null || snap.instanceId !== expectedInstanceId) {
     return false;
   }
-  return (
-    proj.value.activity.state === 'working' ||
-    proj.value.completion.state === 'working'
-  );
+  const status: LiveProcessProbeStatus =
+    snap.status ?? (snap.found ? 'present' : 'absent');
+  if (status === 'inconclusive') {
+    return false;
+  }
+  if (status === 'absent' && !snap.found) {
+    return true;
+  }
+  return status === 'present' && snap.processExited;
 };
 
 const waitForConfirmedAbsence = async (
@@ -305,7 +390,7 @@ const waitForConfirmedAbsence = async (
       blockId: input.blockId,
       expectedInstanceId: input.expectedInstanceId,
     });
-    if (snap !== null && (!snap.found || snap.processExited)) {
+    if (isConfirmedAbsentOrExited(snap, input.expectedInstanceId)) {
       return true;
     }
     await setTimeout(75);
@@ -314,12 +399,13 @@ const waitForConfirmedAbsence = async (
     blockId: input.blockId,
     expectedInstanceId: input.expectedInstanceId,
   });
-  return finalSnap !== null && (!finalSnap.found || finalSnap.processExited);
+  return isConfirmedAbsentOrExited(finalSnap, input.expectedInstanceId);
 };
 
 const recordTombstoneAndCloseBinding = (
   identity: IdentityStore,
   input: {
+    bindingGeneration: number;
     blockId: string;
     conversationId: string;
     nativeSessionId: string;
@@ -336,9 +422,10 @@ const recordTombstoneAndCloseBinding = (
       database.run(
         `INSERT INTO managed_session_tombstones(
            conversation_id, station_id, provider, native_session_id,
-           block_id, reason, tombstoned_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?)
+           binding_generation, block_id, reason, tombstoned_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(conversation_id) DO UPDATE SET
+           binding_generation = excluded.binding_generation,
            block_id = excluded.block_id,
            reason = excluded.reason,
            tombstoned_at = excluded.tombstoned_at`,
@@ -347,6 +434,7 @@ const recordTombstoneAndCloseBinding = (
           input.stationId,
           input.provider,
           input.nativeSessionId,
+          input.bindingGeneration,
           input.blockId,
           input.reason,
           now,
@@ -355,8 +443,8 @@ const recordTombstoneAndCloseBinding = (
       database.run(
         `UPDATE runtime_bindings
          SET ended_at = ?
-         WHERE conversation_id = ? AND ended_at IS NULL`,
-        [now, input.conversationId]
+         WHERE conversation_id = ? AND generation = ? AND ended_at IS NULL`,
+        [now, input.conversationId, input.bindingGeneration]
       );
       const launchesTable = database
         .query<{ name: string }, []>(
@@ -366,22 +454,9 @@ const recordTombstoneAndCloseBinding = (
       if (launchesTable !== null) {
         database.run(
           `UPDATE managed_rex_launches
-           SET state = 'closed', updated_at = ?
-           WHERE conversation_id = ? AND state <> 'closed'`,
-          [now, input.conversationId]
-        );
-      }
-      const startsTable = database
-        .query<{ name: string }, []>(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'managed_codex_starts'"
-        )
-        .get();
-      if (startsTable !== null) {
-        database.run(
-          `UPDATE managed_codex_starts
-           SET state = 'closed', updated_at = ?
-           WHERE canonical_conversation_id = ? AND state <> 'closed'`,
-          [now, input.conversationId]
+           SET state = 'closed'
+           WHERE conversation_id = ? AND generation = ? AND state <> 'closed'`,
+          [input.conversationId, input.bindingGeneration]
         );
       }
       database.run(
@@ -394,11 +469,52 @@ const recordTombstoneAndCloseBinding = (
     .immediate();
 };
 
+const checkChildrenGracefulSafety = (
+  identity: IdentityStore,
+  observations: ObservationStore,
+  parentConversationId: string
+): BoundaryCheck => {
+  const database = identity.databaseConnection();
+  const children = listChildrenToTeardown(identity, parentConversationId);
+  for (const child of children) {
+    const binding = identity.currentBinding(child.childConversationId);
+    if (
+      binding.isErr() ||
+      binding.value === null ||
+      binding.value.endedAt !== null
+    ) {
+      continue;
+    }
+    const unresolved = countUnresolvedInboxItems(
+      database,
+      child.childConversationId
+    );
+    if (unresolved > 0) {
+      return {
+        reason: `child:${child.childConversationId}:unresolved_inbox(${unresolved})`,
+        safe: false,
+      };
+    }
+    const boundary = checkConversationSafeBoundary(
+      observations,
+      child.childConversationId
+    );
+    if (!boundary.safe) {
+      return {
+        reason: `child:${child.childConversationId}:${boundary.reason}`,
+        safe: false,
+      };
+    }
+  }
+  return { safe: true };
+};
+
 const teardownNonOutlivingChildren = async (
   identity: IdentityStore,
   parentConversationId: string,
   expectedInstanceId: string,
-  client: AgentStopClient
+  client: AgentStopClient,
+  force: boolean
 ): Promise<ChildTeardownOutcome[]> => {
   const children = listChildrenToTeardown(identity, parentConversationId);
   const outcomes: ChildTeardownOutcome[] = [];
@@ -407,6 +523,7 @@ const teardownNonOutlivingChildren = async (
     if (
       binding.isErr() ||
       binding.value === null ||
+      binding.value.endedAt !== null ||
       binding.value.rexBlockId === null
     ) {
       outcomes.push({
@@ -416,13 +533,34 @@ const teardownNonOutlivingChildren = async (
       continue;
     }
     const blockId = binding.value.rexBlockId;
-    const snap = client.inspectTarget({ blockId, expectedInstanceId });
-    if (snap === null || !snap.found || snap.sessionId === null) {
+    const childInstanceId = binding.value.rexInstanceId ?? expectedInstanceId;
+    if (childInstanceId !== expectedInstanceId) {
+      outcomes.push({
+        action: 'failed',
+        childConversationId: child.childConversationId,
+        reason: 'child_on_different_rex_instance',
+      });
+      continue;
+    }
+    const snap = client.inspectTarget({
+      blockId,
+      expectedInstanceId: childInstanceId,
+    });
+    if (snap === null || snap.status === 'inconclusive') {
+      outcomes.push({
+        action: 'failed',
+        childConversationId: child.childConversationId,
+        reason: 'inconclusive_probe',
+      });
+      continue;
+    }
+    if (isConfirmedAbsentOrExited(snap, childInstanceId)) {
       recordTombstoneAndCloseBinding(identity, {
+        bindingGeneration: binding.value.generation,
         blockId,
         conversationId: child.childConversationId,
         nativeSessionId: binding.value.nativeConversationId,
-        provider: 'codex',
+        provider: binding.value.provider,
         reason: 'parent_teardown',
         stationId: child.stationId,
       });
@@ -432,25 +570,40 @@ const teardownNonOutlivingChildren = async (
       });
       continue;
     }
-    const closed = client.forceCloseBlock({
-      blockId,
-      expectedInstanceId,
-      sessionId: snap.sessionId,
-    });
-    const absent = closed
+    if (snap.sessionId === null) {
+      outcomes.push({
+        action: 'failed',
+        childConversationId: child.childConversationId,
+        reason: 'missing_child_session_id',
+      });
+      continue;
+    }
+    const triggered = force
+      ? client.forceCloseBlock({
+          blockId,
+          expectedInstanceId: childInstanceId,
+          sessionId: snap.sessionId,
+        })
+      : client.sendGracefulExit({
+          blockId,
+          expectedInstanceId: childInstanceId,
+          sessionId: snap.sessionId,
+        }).sent;
+    const absent = triggered
       ? await waitForConfirmedAbsence(client, {
           blockId,
-          expectedInstanceId,
+          expectedInstanceId: childInstanceId,
           timeoutMs: 2000,
         })
       : false;
     if (absent) {
       recordTombstoneAndCloseBinding(identity, {
+        bindingGeneration: binding.value.generation,
         blockId,
         conversationId: child.childConversationId,
         nativeSessionId: binding.value.nativeConversationId,
-        provider: 'codex',
-        reason: 'parent_teardown',
+        provider: binding.value.provider,
+        reason: force ? 'parent_forced_teardown' : 'parent_graceful_teardown',
         stationId: child.stationId,
       });
       outcomes.push({
@@ -474,6 +627,7 @@ const verifyExactBindingAndLiveProcess = (
   client: AgentStopClient
 ): Trails.Result<
   {
+    bindingGeneration: number;
     liveSessionId: string;
     nativeSessionId: string;
     provider: Provider;
@@ -519,7 +673,14 @@ const verifyExactBindingAndLiveProcess = (
     blockId: request.expectedBlockId,
     expectedInstanceId: request.expectedInstanceId,
   });
-  if (live === null || !live.found || live.sessionId === null) {
+  if (live === null || live.status === 'inconclusive') {
+    return Trails.Result.err(
+      new Trails.ConflictError(
+        `Could not conclusively verify live Rex block ${request.expectedBlockId} on instance ${request.expectedInstanceId}`
+      )
+    );
+  }
+  if (!live.found || live.sessionId === null) {
     return Trails.Result.err(
       new Trails.NotFoundError(
         `Live Rex block ${request.expectedBlockId} was not found on instance ${request.expectedInstanceId}`
@@ -531,8 +692,6 @@ const verifyExactBindingAndLiveProcess = (
       new Trails.ConflictError('Rex server instance ID mismatch')
     );
   }
-  // Allow a transferred window session (same server instance + block + process)
-  // while still verifying exact PID and process generation!
   if (
     live.processPid !== request.expectedProcessPid ||
     live.processGeneration !== request.expectedProcessGeneration
@@ -544,6 +703,7 @@ const verifyExactBindingAndLiveProcess = (
     );
   }
   return Trails.Result.ok({
+    bindingGeneration: binding.value.generation,
     liveSessionId: live.sessionId,
     nativeSessionId: binding.value.nativeConversationId,
     provider: conv.value.provider,
@@ -628,7 +788,8 @@ export const stopManagedAgent = async (
     if (verified.isErr()) {
       return verified;
     }
-    const { liveSessionId, nativeSessionId, provider } = verified.value;
+    const { bindingGeneration, liveSessionId, nativeSessionId, provider } =
+      verified.value;
     const force = request.force === true;
 
     if (!force) {
@@ -643,7 +804,22 @@ export const stopManagedAgent = async (
           )
         );
       }
-      if (isActiveTurn(obs, request.conversationId)) {
+      const boundary = checkConversationSafeBoundary(
+        obs,
+        request.conversationId
+      );
+      const childrenBoundary = checkChildrenGracefulSafety(
+        identity,
+        obs,
+        request.conversationId
+      );
+      if (!boundary.safe || !childrenBoundary.safe) {
+        let blocker = 'unsafe_boundary';
+        if (!boundary.safe) {
+          blocker = boundary.reason;
+        } else if (!childrenBoundary.safe) {
+          blocker = childrenBoundary.reason;
+        }
         if (request.armAtTurnEnd === true) {
           persistTeardownArm(database, request, opRef.value, timeoutMs);
           return Trails.Result.ok({
@@ -661,7 +837,7 @@ export const stopManagedAgent = async (
         }
         return Trails.Result.err(
           new Trails.ConflictError(
-            `Cannot stop ${request.conversationId} mid-turn (pass armAtTurnEnd: true to arm Stop-hook teardown or force: true to force close)`
+            `Cannot stop ${request.conversationId} gracefully (${blocker}); pass armAtTurnEnd: true to arm Stop-hook teardown or force: true to force close`
           )
         );
       }
@@ -706,12 +882,13 @@ export const stopManagedAgent = async (
     if (!confirmedAbsent) {
       return Trails.Result.err(
         new Trails.ConflictError(
-          `Rex block ${request.expectedBlockId} is still present after ${timeoutMs}ms (use --force for stuck sessions)`
+          `Rex block ${request.expectedBlockId} is still present or unverified after ${timeoutMs}ms (use --force for stuck sessions)`
         )
       );
     }
 
     recordTombstoneAndCloseBinding(identity, {
+      bindingGeneration,
       blockId: request.expectedBlockId,
       conversationId: request.conversationId,
       nativeSessionId,
@@ -724,7 +901,8 @@ export const stopManagedAgent = async (
       identity,
       request.conversationId,
       request.expectedInstanceId,
-      client
+      client,
+      force
     );
 
     return Trails.Result.ok({

@@ -123,6 +123,7 @@ export class AttemptRepository {
         }
         if (
           binding.value === null ||
+          binding.value.endedAt !== null ||
           binding.value.authority !== 'manage' ||
           binding.value.generation !== message.recipientBindingGeneration ||
           binding.value.nativeConversationId !==
@@ -202,6 +203,7 @@ export class AttemptRepository {
         }
         if (
           binding.value === null ||
+          binding.value.endedAt !== null ||
           binding.value.authority !== 'manage' ||
           binding.value.generation !== attempt.value.bindingGeneration ||
           binding.value.provider !== attempt.value.provider ||

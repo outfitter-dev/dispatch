@@ -21,6 +21,7 @@ const inspectStopTargetScript = `
       process_generation = nil,
       process_pid = nil,
       session_id = nil,
+      status = "inconclusive",
     }
   end
 
@@ -38,12 +39,47 @@ const inspectStopTargetScript = `
 
   if not found_sid then
     local listed, list_err = rex.call("session.list")
-    if list_err then error(tostring(list_err)) end
+    if list_err then
+      return {
+        block_id = block_id,
+        found = false,
+        instance_id = status.instance_id,
+        process_exited = false,
+        process_generation = nil,
+        process_pid = nil,
+        session_id = nil,
+        status = "inconclusive",
+      }
+    end
     for _, session in ipairs(listed.sessions or {}) do
       local sid = session.session_id
-      rex.call("session.attach", { session_id = sid })
-      local blocks_res = rex.call("session.list_blocks", { session_id = sid })
-      for _, block in ipairs(blocks_res and blocks_res.blocks or {}) do
+      local _, attach_err = rex.call("session.attach", { session_id = sid })
+      if attach_err then
+        return {
+          block_id = block_id,
+          found = false,
+          instance_id = status.instance_id,
+          process_exited = false,
+          process_generation = nil,
+          process_pid = nil,
+          session_id = nil,
+          status = "inconclusive",
+        }
+      end
+      local blocks_res, blocks_err = rex.call("session.list_blocks", { session_id = sid })
+      if blocks_err or not blocks_res then
+        return {
+          block_id = block_id,
+          found = false,
+          instance_id = status.instance_id,
+          process_exited = false,
+          process_generation = nil,
+          process_pid = nil,
+          session_id = nil,
+          status = "inconclusive",
+        }
+      end
+      for _, block in ipairs(blocks_res.blocks or {}) do
         if block.block_id == block_id then
           found_sid = sid
           break
@@ -62,20 +98,36 @@ const inspectStopTargetScript = `
       process_generation = nil,
       process_pid = nil,
       session_id = nil,
+      status = "absent",
     }
   end
 
-  rex.call("session.attach", { session_id = found_sid })
-  local proc = rex.call("com.superlogical.terminal.process", {
+  local _, attach_err = rex.call("session.attach", { session_id = found_sid })
+  if attach_err then
+    return {
+      block_id = block_id,
+      found = false,
+      instance_id = status.instance_id,
+      process_exited = false,
+      process_generation = nil,
+      process_pid = nil,
+      session_id = nil,
+      status = "inconclusive",
+    }
+  end
+  local proc, proc_err = rex.call("com.superlogical.terminal.process", {
+    args = {},
     block_id = block_id,
     session_id = found_sid,
   })
   local pid = nil
   local gen = nil
   local exited = false
-  if proc then
-    exited = proc.exited == true
-    if proc.pid then
+  if not proc_err and proc then
+    exited = proc.exited == true or (proc.child == nil and proc.last_exit ~= nil)
+    if proc.child and proc.child.pid then
+      pid = proc.child.pid
+    elseif proc.pid then
       pid = proc.pid
     elseif proc.foreground and proc.foreground.pid then
       pid = proc.foreground.pid
@@ -86,8 +138,6 @@ const inspectStopTargetScript = `
       gen = tostring(proc.generation)
     elseif proc.started_at ~= nil then
       gen = tostring(proc.started_at)
-    elseif pid ~= nil then
-      gen = tostring(pid)
     end
   end
 
@@ -99,6 +149,7 @@ const inspectStopTargetScript = `
     process_generation = gen,
     process_pid = pid,
     session_id = found_sid,
+    status = "present",
   }
 `;
 
@@ -124,9 +175,22 @@ const inspectResponseSchema = z.object({
   process_generation: z.string().nullish(),
   process_pid: z.number().int().positive().nullish(),
   session_id: z.string().nullish(),
+  status: z.enum(['absent', 'inconclusive', 'present']),
 });
 
 const closeResponseSchema = z.object({ closed: z.boolean() });
+
+const readProcessStartTime = (pid: number): string | null => {
+  const result = Bun.spawnSync(
+    ['/bin/ps', '-ww', '-p', String(pid), '-o', 'lstart='],
+    { maxBuffer: 4096, stderr: 'pipe', stdout: 'pipe', timeout: 1000 }
+  );
+  if (!result.success) {
+    return null;
+  }
+  const value = result.stdout.toString().trim();
+  return value.length > 0 ? value : null;
+};
 
 export type RunRexCli = (args: readonly string[]) => { status: number | null };
 
@@ -144,11 +208,13 @@ export const createRexAgentStopClient = (
   options: Readonly<{
     capabilities?: RexCapabilities;
     invoke?: (args: string[]) => unknown;
+    readStartTime?: (pid: number) => string | null;
     runCli?: RunRexCli;
   }> = {}
 ): AgentStopClient => {
   const invoke = options.invoke ?? createRexInvoker(server);
   const runCli = options.runCli ?? defaultRunRexCli;
+  const readStartTime = options.readStartTime ?? readProcessStartTime;
   let cachedCaps = options.capabilities;
 
   const getCaps = (): RexCapabilities => {
@@ -195,14 +261,21 @@ export const createRexAgentStopClient = (
           '--json',
         ]);
         const parsed = inspectResponseSchema.parse(raw);
+        const pid = parsed.process_pid ?? null;
+        // Derive process start time via `/bin/ps` matching managed launch
+        // generation format. Never fall back to raw PID as generation.
+        const derivedGeneration =
+          parsed.process_generation ??
+          (pid !== null && !parsed.process_exited ? readStartTime(pid) : null);
         return {
           blockId: parsed.block_id,
           found: parsed.found,
           instanceId: parsed.instance_id,
           processExited: parsed.process_exited,
-          processGeneration: parsed.process_generation ?? null,
-          processPid: parsed.process_pid ?? null,
+          processGeneration: derivedGeneration,
+          processPid: pid,
           sessionId: parsed.session_id ?? null,
+          status: parsed.status,
         };
       } catch {
         return null;

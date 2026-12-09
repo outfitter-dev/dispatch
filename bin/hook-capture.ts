@@ -53,6 +53,7 @@ const enforceUserPromptTombstone = (
         hookEventName,
         nativeSessionId: sessionId,
         provider: source,
+        rexBlockId: process.env.REX_BLOCK,
       });
       if (!verdict.allowed) {
         process.stdout.write(`${JSON.stringify(verdict.hookOutput)}\n`);
