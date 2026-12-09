@@ -42,7 +42,7 @@ All Rex commands used the explicit local server endpoint and explicitly named
 the isolated session:
 
 ```sh
-rex_endpoint='unix:///Users/mg/Library/Application%20Support/rex/server.sock'
+rex_endpoint='unix:///Users/operator/Library/Application%20Support/rex/server.sock'
 rex -S "$rex_endpoint" ... -s radio-test ...
 ```
 
@@ -71,7 +71,7 @@ existed:
 
 ```text
 Rex session: session:01a17a09-1198-7aec-b38d-fe8fbfdadc7e (radio-test)
-Probe cwd:   /Users/mg/grid/artifacts/dispatch-next/DIS-98
+Probe cwd:   /Users/operator/grid/artifacts/dispatch-next/DIS-98
 ```
 
 The session was inspected before agent launch. It contained only the shell block
@@ -123,10 +123,10 @@ Launch, in the exact `radio-test` session:
 ```sh
 rex -S "$rex_endpoint" run \
   -s radio-test \
-  -c /Users/mg/grid/artifacts/dispatch-next/DIS-98 \
+  -c /Users/operator/grid/artifacts/dispatch-next/DIS-98 \
   --label dis98-codex --focus=false --json -- \
   codex --no-alt-screen --sandbox read-only --ask-for-approval on-request \
-  -C /Users/mg/grid/artifacts/dispatch-next/DIS-98 \
+  -C /Users/operator/grid/artifacts/dispatch-next/DIS-98 \
   'DIS-98 synthetic probe. Do not call tools. Reply exactly DIS98_CODEX_READY, then wait for further messages.'
 ```
 
@@ -164,7 +164,7 @@ Launch, in the exact `radio-test` session:
 ```sh
 rex -S "$rex_endpoint" run \
   -s radio-test \
-  -c /Users/mg/grid/artifacts/dispatch-next/DIS-98 \
+  -c /Users/operator/grid/artifacts/dispatch-next/DIS-98 \
   --label dis98-claude --focus=false --json -- \
   claude --safe-mode --restricted --permission-mode manual --tools '' \
   --session-id 1456f31e-6d8b-4d41-a956-968dfb2ae000 \
@@ -176,7 +176,7 @@ Observed evidence:
 
 1. The exact Rex block displayed `DIS98_CLAUDE_READY` and returned to the idle
    input prompt.
-2. `claude agents --json --cwd /Users/mg/grid/artifacts/dispatch-next/DIS-98`
+2. `claude agents --json --cwd /Users/operator/grid/artifacts/dispatch-next/DIS-98`
    reported the exact UUID/name, `kind: interactive`, `status: idle`, matching
    cwd, and PID 53004.
 3. Rex's exact block process reported PID 53004 and the installed Claude binary.

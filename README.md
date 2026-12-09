@@ -1,95 +1,114 @@
-# Dispatch Next
+# Dispatch
 
-Dispatch Next is the working successor project for Dispatch, anchored in Rex
-and built as a Trails dogfood application with Bun and TypeScript. It connects
-native agent sessions through stable identity, inspectable events, attention,
-durable addressed messages, and provider-specific local delivery routes.
+Local and remote agent control plane backed by [Rex](https://www.superlogical.com/rex), built with Bun, TypeScript, SQLite, and [Trails](https://github.com/outfitter-dev/trails).
 
-Previously bootstrapped as Rex Radio. The working repository name is
-`dispatch-next`; the final product and CLI names remain open.
+Dispatch gives every Codex, Claude, and ACP agent session stable identity, durable lifecycle observation, explicit attention triage, addressed inbox correspondence with verified delivery receipts, a live TUI and floating Rex dashboard, a bearer-authenticated Streamable HTTP MCP operator surface, signed Standard Webhooks, and a first-class [Amber](https://github.com/rawnly/amber) Rex plugin.
 
-Status: runnable Trails foundation, an internal SQLite identity store, durable
-local observation, and read-only agent/event inspection through CLI and MCP.
-The identity store persists scoped native conversation mappings, aliases, fork
-lineage, and runtime-binding generations. The CLI can import bounded native
-metadata into a durable event journal and conservative projections. Codex native
-queue delivery and the experimental Claude session channel are implemented;
-native runtime ownership remains external and every target still requires fresh
-preflight before delivery.
+> Looking for the archived Python v0.13 implementation? See [`outfitter-dev/dispatch-legacy`](https://github.com/outfitter-dev/dispatch-legacy).
 
-The [bounded local exchange proof](docs/project/proofs/2026-10-27-local-exchange.md)
-records native Claude/Codex recipient read, ACK, and reply evidence, duplicate
-fencing, synthetic unknown-outcome handling, and isolated cleanup. A repeatable
-[opt-in operator fixture](fixtures/local-exchange/README.md) accompanies it.
+## Install
 
-## Direction
+### Homebrew (macOS & Linux)
 
-- Bun and TypeScript, with SQLite as the local source of truth.
-- Native Claude/Codex adapters for identity, lifecycle evidence, and delivery.
-- Shared CLI/MCP operations and a small fleet, timeline, and attention console.
-- Durable inboxes with delivery evidence separate from acknowledgment and work.
-- Independent stations across machines after the local path is proven.
+```bash
+brew install outfitter-dev/tap/dispatch
+dispatch --version
+dispatch doctor
+```
 
-Rex owns terminal hosting; native harnesses own their conversations. Dispatch Next adds
-coordination without treating pane discovery as permission to control a session.
+If you previously installed legacy Python `outfitter-dispatch` via `uv`, remove it so Homebrew `dispatch` is first on `PATH`:
 
-## Project notes
+```bash
+uv tool uninstall outfitter-dispatch
+```
 
-Start with [the project documentation](docs/project/README.md) for the current
-direction, decisions, research, open questions, and qualified proofs. Keep those notes
-current as implementation changes the evidence.
+### Rex Plugin via Amber
 
-Read [AGENTS.md](AGENTS.md) before working here. All Rex test execution must use
-the explicitly targeted **`radio-test`** session to protect existing user work.
+Add Dispatch to your `~/.config/rex/init.lua` inside `amber.setup({ plugins = { ... } })`:
+
+```lua
+{ "outfitter-dev/dispatch", main = "dispatch", opts = {} }
+```
+
+Then install and verify:
+
+```bash
+amber install
+rex config check
+```
+
+See [rex/README.md](rex/README.md) for all 7 registered `dispatch_*` palette actions and options.
+
+## Quick Start
+
+### 1. Start a worker host server
+
+On a worker machine (e.g. a Mac mini running Codex sessions):
+
+```bash
+dispatch server start
+# or run in the background:
+dispatch up
+dispatch server status
+dispatch down
+```
+
+`dispatch server start` persists a `0600` config and bearer token in `~/.config/dispatch/config.json`, runs the continuous hook-ingesting worker daemon, and serves the bearer-authenticated Streamable HTTP operator MCP on `127.0.0.1:7820` (pass `--tunnel` to also start `rex forward`).
+
+### 2. Open the live TUI and Attention Queue
+
+```bash
+dispatch tui
+```
+
+Toggle the floating Rex Dashboard from the CLI or Rex command palette (`dispatch_toggle_float` / `dispatch_attention_queue`):
+
+```bash
+dispatch dashboard --server unix:///path/to/rex.sock --session-id <session>
+```
+
+### 3. Launch agents and wire Claude Code channels
+
+```bash
+# Install Codex/Claude hook capture
+dispatch setup codex
+
+# Register the Claude Code lifecycle channel (local or remote over Rex tunnel)
+dispatch setup claude --scope local
+dispatch setup claude --remote http://127.0.0.1:7820/mcp --token "$TOKEN"
+
+# Launch a channel-wired Claude session (passes --dangerously-load-development-channels automatically)
+dispatch new claude
+dispatch new claude --observe-only
+
+# Cold-start a managed Codex worker
+dispatch new codex --name reviewer --cwd /path/to/repo --text "Review the branch"
+```
+
+### 4. Flat operator commands & structured Trails groups
+
+```bash
+dispatch list
+dispatch get <agent-id>
+dispatch send ...
+dispatch stop ...
+dispatch tail ...
+dispatch watch ...
+dispatch attach ...
+dispatch focus ...
+dispatch mcp
+dispatch doctor
+```
+
+Run `dispatch --help` or `dispatch <command> --help` for full options.
 
 ## Development
 
-The foundation is qualified with Bun 1.4.2 and exact `@ontrails/*` 0.5.0
-packages. Install from the committed lockfile:
-
 ```bash
 bun install --frozen-lockfile
-```
-
-The CLI exposes four public read contracts:
-
-```bash
-bun bin/cli.ts system status
-bun bin/cli.ts agent list --limit 20
-bun bin/cli.ts agent show --id rs_...
-bun bin/cli.ts event list --agent-id rs_... --limit 100
-```
-
-`system.status` reports `implementationStatus: "local-messaging"`, the two
-implemented native routes, and `runtimeOwnership: "external"`. This reports
-route implementation, not current native-owner readiness. Agent inspection
-likewise reports `readiness: "requires-preflight"` even for a stored managed
-binding. The stdio MCP surface exposes the same four reads; observation import
-remains CLI-only. Start MCP with:
-
-```bash
-bun bin/mcp.ts
-```
-
-Use the [hosted invocation guide](fixtures/hosted-connector/README.md) to start the Dispatch server, inspect pending invocations, and approve the synthetic probe locally.
-
-Run the complete non-mutating check suite with:
-
-```bash
 bun run verify
 ```
 
-When trail contracts or overlays change, regenerate and validate the committed
-topology artifact:
+## License
 
-```bash
-bun run compile --permit '{"actors":[],"id":"local-dev","scopes":["topo:write"]}'
-bun run validate
-```
-
-`compile` is intentionally separate because it updates `trails.lock`. CI installs
-with the lockfile frozen and runs the same typecheck, lint, format, topology,
-build, test, and Warden checks as `verify`.
-
-Use `gh stack` for dependent pull requests, rooted on `main`. The initial
-documentation branch demonstrates the workflow; see AGENTS.md for conventions.
+[MIT](LICENSE)

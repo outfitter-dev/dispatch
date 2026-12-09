@@ -1,7 +1,13 @@
 {
-  "name": "dispatch-next",
-  "version": "0.1.0",
-  "private": true,
+  "name": "dispatch",
+  "version": "0.14.0",
+  "description": "Local and remote agent control plane backed by Rex (CLI, TUI, MCP, and Amber plugin)",
+  "homepage": "https://github.com/outfitter-dev/dispatch",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/outfitter-dev/dispatch.git"
+  },
   "bin": {
     "dispatch": "./bin/cli.ts",
     "dispatch-next": "./bin/cli.ts"
@@ -10,9 +16,10 @@
   "scripts": {
     "build": "tsc -b",
     "compile": "trails compile",
-    "format:check": "bunx ultracite check src bin __tests__ fixtures .github package.json tsconfig.json tsconfig.tests.json oxlint.config.ts .oxfmtrc.jsonc",
-    "format:fix": "bunx ultracite fix src bin __tests__ fixtures .github package.json tsconfig.json tsconfig.tests.json oxlint.config.ts .oxfmtrc.jsonc",
-    "lint": "oxlint ./src ./bin ./__tests__ ./fixtures",
+    "format:check": "bunx ultracite check src bin scripts __tests__ fixtures .github package.json tsconfig.json tsconfig.tests.json oxlint.config.ts .oxfmtrc.jsonc",
+    "format:fix": "bunx ultracite fix src bin scripts __tests__ fixtures .github package.json tsconfig.json tsconfig.tests.json oxlint.config.ts .oxfmtrc.jsonc",
+    "lint": "oxlint ./src ./bin ./scripts ./__tests__ ./fixtures",
+    "release:archive": "bun scripts/build-release-archive.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json",
     "validate": "trails validate",

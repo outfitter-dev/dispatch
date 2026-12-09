@@ -129,7 +129,7 @@ new definition through `/hooks` again. The installer never grants trust.
 On the verified Studio host, the installed copy is independent of the working
 checkout:
 
-- Runtime: `/Users/mg/.bun/bin/bun`, invoked with `--no-env-file`.
+- Runtime: `/Users/operator/.bun/bin/bun`, invoked with `--no-env-file`.
 - Timeout: `/opt/homebrew/bin/gtimeout`, pinned as an explicit wrapper argument.
 - Wrapper: `~/.local/share/dispatch-next/hooks/hook-capture-wrapper.sh`.
 - Bundled collector: `~/.local/share/dispatch-next/hooks/hook-capture.js`.
