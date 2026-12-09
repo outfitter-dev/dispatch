@@ -155,15 +155,23 @@ const escapeLuaString = (value: string): string =>
     .replaceAll('\n', '\\n')
     .replaceAll('\r', '\\r');
 
-/** Returns the absolute path to the bundled opt-in `fixtures/rex-palette/init.lua`. */
+/** Returns the absolute path to the canonical Amber plugin `rex/lua/dispatch/init.lua`. */
+export const bundledRexAmberPluginPath = (): string =>
+  fileURLToPath(new URL('../../rex/lua/dispatch/init.lua', import.meta.url));
+
+/** Reads the canonical Amber plugin `rex/lua/dispatch/init.lua` file. */
+export const loadBundledRexAmberPluginLua = (): string =>
+  readFileSync(bundledRexAmberPluginPath(), 'utf-8');
+
+/** Returns the absolute path to the backward-compat `fixtures/rex-palette/init.lua` shim. */
 export const bundledRexPaletteLuaPath = (): string =>
   fileURLToPath(
     new URL('../../fixtures/rex-palette/init.lua', import.meta.url)
   );
 
-/** Reads the bundled opt-in `fixtures/rex-palette/init.lua` file. */
+/** Reads the canonical Rex palette Lua module (`rex/lua/dispatch/init.lua`). */
 export const loadBundledRexPaletteLua = (): string =>
-  readFileSync(bundledRexPaletteLuaPath(), 'utf-8');
+  loadBundledRexAmberPluginLua();
 
 /** Looks up a palette action spec by either its `dispatch.*` catalog ID or `dispatch_*` Rex action name. */
 export const findRexPaletteAction = (

@@ -1,12 +1,30 @@
-# Opt-in Rex Command Palette Actions (`DIS-151`)
+# Opt-in Rex Command Palette Actions (`DIS-151` / `DIS-163`)
 
-`fixtures/rex-palette/init.lua` defines seven Dispatch Next custom actions for Rex 1.0.1's command palette using Rex's official Lua API (`rex.action`, `rex.ui.pick`, `rex.ui.input`, `rex.exec.session` with `rex.exec` fallback, `rex.session`, `rex.block`, and `rex.client`).
+> **Amber Plugin Recommended**: The canonical Dispatch Rex plugin now lives at [`rex/lua/dispatch/init.lua`](../../rex/lua/dispatch/init.lua) (see [`rex/README.md`](../../rex/README.md)). `fixtures/rex-palette/init.lua` is kept as a lightweight backward-compatibility shim for existing `dofile(...)` setups.
 
-Dispatch **never** edits `~/.config/rex/init.lua` automatically. To enable these actions, wire them into your own `~/.config/rex/init.lua` with `dofile(...)`.
+Dispatch **never** edits `~/.config/rex/init.lua` automatically.
 
-## Opt-in Setup
+## Recommended: Amber Setup
 
-Add the following snippet to `~/.config/rex/init.lua` (adjust paths to your local checkout):
+Add Dispatch to `amber.setup({ plugins = { ... } })` in `~/.config/rex/init.lua`:
+
+```lua
+{ "outfitter-dev/dispatch", main = "dispatch", opts = {} }
+```
+
+Then run:
+
+```sh
+amber install
+rex config check
+rex config reload
+```
+
+See [`rex/README.md`](../../rex/README.md) for all `opts` fields, defaults, local checkout config, and the full 7-action catalog.
+
+## Legacy `dofile(...)` Setup (Backward-Compatible Shim)
+
+`fixtures/rex-palette/init.lua` delegates directly to `rex/lua/dispatch/init.lua` with `_G.DISPATCH_REX_PALETTE`:
 
 ```lua
 DISPATCH_REX_PALETTE = {
@@ -17,6 +35,7 @@ DISPATCH_REX_PALETTE = {
   -- Required for `dispatch_message` (explicit local sender, never inferred from recipient):
   actor_id = "rs_01...",
   -- Optional explicit overrides:
+  -- dispatch_bin = "dispatch",
   -- db_path = "/absolute/path/to/dispatch.sqlite",
   -- server = "unix:///absolute/path/to/rex.sock",
   -- operator_reference = "rex-palette",
@@ -51,7 +70,7 @@ You can also generate this snippet programmatically via `renderRexPaletteSnippet
 | `dispatch.spawn` | `dispatch_spawn` | Dispatch: Spawn Codex Worker | `rex.ui.input` (task + cwd) |
 | `dispatch.message` | `dispatch_message` | Dispatch: Send Message to Worker | `rex.ui.pick` + `rex.ui.input` |
 | `dispatch.stop` | `dispatch_stop` | Dispatch: Stop Worker | `rex.ui.pick` (worker + teardown mode) |
-| `dispatch.attention_queue` | `dispatch_attention_queue` | Dispatch: Attention Queue | None (toggles floating Attention Queue TUI) |
+| `dispatch.attention_queue` | `dispatch_attention_queue` | Dispatch: Attention Queue | None (toggles floating Attention Queue TUI via `dispatch dashboard`) |
 
 ## Broadcast Prompt Semantics
 
