@@ -56,7 +56,7 @@ export interface SourceRow {
   profile_key: string;
   provider: Provider;
   source_key: string;
-  station_id: string;
+  host_id: string;
 }
 
 export interface SourceGenerationRow {
@@ -108,12 +108,12 @@ export const eventFromRow = (row: EventRow): ObservationEvent => ({
 
 export const sourceFromRow = (row: SourceRow): ObservationSource => ({
   createdAt: row.created_at,
+  hostId: row.host_id,
   id: row.id,
   key: row.source_key,
   path: row.path,
   profileKey: row.profile_key,
   provider: row.provider,
-  stationId: row.station_id,
 });
 
 export const sourceGenerationFromRow = (

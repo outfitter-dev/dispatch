@@ -4,14 +4,14 @@ const createTable = (
   name: string,
   ifNotExists: boolean
 ) => `CREATE TABLE ${ifNotExists ? 'IF NOT EXISTS ' : ''}${name} (
-  station_id TEXT NOT NULL REFERENCES stations(id),
+  host_id TEXT NOT NULL REFERENCES hosts(id),
   idempotency_key TEXT NOT NULL,
   conversation_id TEXT NOT NULL REFERENCES conversations(id),
   generation INTEGER NOT NULL CHECK(generation > 0),
   intent TEXT NOT NULL,
   receipt TEXT,
   state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending', 'ready', 'closed')),
-  PRIMARY KEY(station_id, idempotency_key),
+  PRIMARY KEY(host_id, idempotency_key),
   CHECK(state <> 'ready' OR receipt IS NOT NULL)
 ) STRICT`;
 
@@ -46,7 +46,7 @@ export const migrateManagedLaunches = (database: Database): void => {
         } else if (rebuild) {
           database.run(createTable('managed_rex_launches_replacement', false));
           database.run(`INSERT INTO managed_rex_launches_replacement
-          SELECT station_id, idempotency_key, conversation_id, generation, intent, receipt, state
+          SELECT host_id, idempotency_key, conversation_id, generation, intent, receipt, state
           FROM managed_rex_launches`);
           database.run('DROP TABLE managed_rex_launches');
           database.run(

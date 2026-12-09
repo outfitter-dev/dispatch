@@ -15,14 +15,14 @@ import { identityStoreResource } from '../services/identity.js';
 import { normalizeAlias } from '../store/identity/ids.js';
 
 const namedActor = z.object({
+  hostId: z
+    .string()
+    .regex(/^(ho|st)_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+    .describe('Exact Dispatch host ID'),
   name: z
     .string()
     .refine((value) => normalizeAlias(value).isOk())
-    .describe('Name within this Dispatch station'),
-  stationId: z
-    .string()
-    .regex(/^st_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
-    .describe('Exact Dispatch station ID'),
+    .describe('Name within this Dispatch host'),
 });
 const enrollment = namedActor.extend({
   cwd: z.string(),
@@ -120,7 +120,7 @@ export const runtimeAntigravityLaunch = Trails.trail(
       } catch {
         return Result.err(
           new Trails.InternalError(
-            'Could not persist the Antigravity enrollment. Check the Dispatch station and local database.'
+            'Could not persist the Antigravity enrollment. Check the Dispatch host and local database.'
           )
         );
       }
@@ -145,7 +145,7 @@ export const runtimeAntigravityStatus = Trails.trail(
         Trails.TrailsError
       > = readAntigravity(
         identityStoreResource.from(context),
-        input.stationId,
+        input.hostId,
         input.name
       );
       return result;

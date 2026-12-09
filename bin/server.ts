@@ -20,8 +20,10 @@ const {
   DISPATCH_DRAFT_WAIT_MS: draftWaitRaw,
   DISPATCH_HOSTED_GATEWAY: gateway,
   DISPATCH_HOSTED_STATE_DIR: directory,
-  DISPATCH_HOSTED_STATION_ID: station,
-  DISPATCH_HOSTED_STATION_TOKEN: token,
+  DISPATCH_HOSTED_HOST_ID: hostEnv,
+  DISPATCH_HOSTED_STATION_ID: legacyStationEnv,
+  DISPATCH_HOSTED_HOST_TOKEN: tokenEnv,
+  DISPATCH_HOSTED_STATION_TOKEN: legacyTokenEnv,
   DISPATCH_MCP_ALLOW_PLAINTEXT_NON_LOOPBACK: mcpAllowPlaintextRaw,
   DISPATCH_MCP_ALLOWED_HOSTS: mcpAllowedHostsRaw,
   DISPATCH_MCP_BEARER_TOKEN: mcpBearerToken,
@@ -31,11 +33,16 @@ const {
   DISPATCH_MCP_TLS_KEY: mcpTlsKeyPath,
   DISPATCH_POLL_MS: pollMsRaw,
   DISPATCH_REX_SERVER: rexServer,
-  DISPATCH_STATION_NAME: stationName,
+  DISPATCH_HOST_NAME: hostNameEnv,
+  DISPATCH_STATION_NAME: legacyStationNameEnv,
   DISPATCH_WEBHOOK_ALLOW_PRIVATE: webhookAllowPrivate,
   DISPATCH_WEBHOOK_SECRET: webhookSecret,
   DISPATCH_WEBHOOK_URL: webhookUrl,
 } = process.env;
+
+const host = hostEnv ?? legacyStationEnv;
+const token = tokenEnv ?? legacyTokenEnv;
+const hostName = hostNameEnv ?? legacyStationNameEnv;
 
 const parseCsvList = (raw: string | undefined): string[] | undefined => {
   if (raw === undefined || raw.trim().length === 0) {
@@ -76,8 +83,8 @@ try {
     const identity = opened.unwrap();
     let mcpServer: OperatorMcpHttpServerHandle | null = null;
     try {
-      const ensuredStation = identity
-        .ensureStation({ name: stationName ?? 'local' })
+      const ensuredHost = identity
+        .ensureHost({ name: hostName ?? 'local' })
         .unwrap();
       if (command === 'mcp-http' || mcpBearerToken !== undefined) {
         if (!mcpBearerToken) {
@@ -127,10 +134,10 @@ try {
                 approvedList === undefined ? undefined : new Set(approvedList),
               draftQuietWindowMs: parseOptionalNonNegativeInt(draftWaitRaw),
               hookStateDir: defaultHookStateDir(process.env),
+              hostId: ensuredHost.id,
               identity,
               pollIntervalMs: parseOptionalNonNegativeInt(pollMsRaw),
               rexServer,
-              stationId: ensuredStation.id,
               webhookEmitter,
             })
           : null;
@@ -157,15 +164,13 @@ try {
   } else if (command === 'serve' && id === undefined) {
     if (!gateway || !token) {
       throw new Error(
-        'Set DISPATCH_HOSTED_GATEWAY and DISPATCH_HOSTED_STATION_TOKEN'
+        'Set DISPATCH_HOSTED_GATEWAY and DISPATCH_HOSTED_HOST_TOKEN'
       );
     }
     process.umask(0o077);
-    if (station !== undefined) {
-      if (validateIdentityId(station, 'st').isErr()) {
-        throw new Error(
-          'DISPATCH_HOSTED_STATION_ID must be a canonical station ID'
-        );
+    if (host !== undefined) {
+      if (validateIdentityId(host, 'ho').isErr()) {
+        throw new Error('DISPATCH_HOSTED_HOST_ID must be a canonical host ID');
       }
       const cwd = process.cwd();
       const opened = await identityStoreResource.create({
@@ -176,19 +181,14 @@ try {
       });
       const identity = opened.unwrap();
       try {
-        if (!identity.hasStation(station)) {
-          throw new Error('The hosted station is not enrolled on this machine');
+        if (!identity.hasHost(host)) {
+          throw new Error('The hosted host is not enrolled on this machine');
         }
       } finally {
         identity.close();
       }
     }
-    const server = await startDispatchServer(
-      directory,
-      gateway,
-      token,
-      station
-    );
+    const server = await startDispatchServer(directory, gateway, token, host);
     const shutdown = Promise.withResolvers<null>();
     process.once('SIGINT', () => shutdown.resolve(null));
     process.once('SIGTERM', () => shutdown.resolve(null));

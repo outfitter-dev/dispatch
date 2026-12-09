@@ -37,7 +37,7 @@ export type WebhookEnvelope = Readonly<{
   occurredAt: string;
   provider: string | null;
   schemaVersion: 1;
-  stationId: string;
+  hostId: string;
 }>;
 
 export type WebhookTargetConfig = Readonly<{
@@ -298,12 +298,9 @@ export const validateWebhookSecret = (
   return Trails.Result.ok(rawBytes);
 };
 
-export const stableWebhookId = (
-  eventId: string,
-  stationId?: string
-): string => {
+export const stableWebhookId = (eventId: string, hostId?: string): string => {
   const canonical =
-    stationId === undefined ? eventId : JSON.stringify([stationId, eventId]);
+    hostId === undefined ? eventId : JSON.stringify([hostId, eventId]);
   const hash = createHash('sha256').update(canonical, 'utf-8').digest('hex');
   return `msg_${hash.slice(0, 24)}`;
 };
@@ -382,11 +379,11 @@ export const buildWebhookEnvelope = (
   correlationId: event.correlationId,
   detail: event.detail,
   eventId: event.eventId,
+  hostId: event.hostId,
   kind: event.kind,
   occurredAt: event.occurredAt,
   provider: event.provider,
   schemaVersion: 1,
-  stationId: event.stationId,
 });
 
 const toDeliveryRecord = (row: DeliveryDbRow): WebhookDeliveryRecord => ({
@@ -561,7 +558,7 @@ export const createLifecycleWebhookEmitter = (
     if (!NORMALIZED_WEBHOOK_EVENT_KINDS.has(event.kind)) {
       return 0;
     }
-    const webhookId = stableWebhookId(event.eventId, event.stationId);
+    const webhookId = stableWebhookId(event.eventId, event.hostId);
     const payloadJson = JSON.stringify(buildWebhookEnvelope(event));
     const nowIso = clock().toISOString();
     let inserted = 0;

@@ -48,28 +48,28 @@ type ActorFixture = Readonly<{
   inboxStore: InboxStore;
   recipientId: string;
   senderId: string;
-  stationId: string;
+  hostId: string;
 }>;
 
 const prepareActorDatabase = (database: string): ActorFixture => {
   const identityStore = openIdentityStore(database).unwrap();
-  const station = identityStore.ensureStation({ name: 'Studio' }).unwrap();
+  const host = identityStore.ensureHost({ name: 'Studio' }).unwrap();
   const sender = identityStore
     .registerConversation({
       alias: 'sender',
+      hostId: host.id,
       nativeConversationId: senderNativeId,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     })
     .unwrap().conversation;
   const recipient = identityStore
     .registerConversation({
       alias: 'recipient',
+      hostId: host.id,
       nativeConversationId: recipientNativeId,
       profileKey: 'default',
       provider: 'claude',
-      stationId: station.id,
     })
     .unwrap().conversation;
   for (const actor of [
@@ -81,19 +81,19 @@ const prepareActorDatabase = (database: string): ActorFixture => {
         authority: 'manage',
         conversationId: actor.conversation.id,
         expectedGeneration: 0,
+        hostId: host.id,
         nativeConversationId: actor.nativeConversationId,
         profileKey: 'default',
         provider: actor.conversation.provider,
-        stationId: station.id,
       })
       .unwrap();
   }
   return {
+    hostId: host.id,
     identityStore,
     inboxStore: new InboxStore(identityStore),
     recipientId: recipient.id,
     senderId: sender.id,
-    stationId: station.id,
   };
 };
 
@@ -353,11 +353,11 @@ describe('Claude MCP channel surface', () => {
         authority: 'manage',
         conversationId: context.recipientId,
         expectedGeneration: 1,
+        hostId: context.hostId,
         nativeConversationId: recipientNativeId,
         profileKey: 'default',
         provider: 'claude',
         rexBlockId: 'replacement',
-        stationId: context.stationId,
       })
       .unwrap();
     const staleHealth = await unixFetch(socketPath, '/v1/health');
@@ -568,11 +568,11 @@ describe('Claude MCP channel surface', () => {
       .send({
         activation: 'request_delivery',
         body: 'Publish only this durable request.',
+        hostId: context.hostId,
         idempotencyKey: 'authorized-channel-message',
         recipientProvider: 'claude',
         recipientReference: context.recipientId,
         senderActorId: context.senderId,
-        stationId: context.stationId,
       })
       .unwrap();
     const attempt = context.inboxStore
@@ -797,10 +797,10 @@ describe('Claude MCP channel surface', () => {
     const message = context.inboxStore
       .send({
         body: 'Please review the channel composition.',
+        hostId: context.hostId,
         idempotencyKey: 'channel-process-message',
         recipientReference: context.recipientId,
         senderActorId: context.senderId,
-        stationId: context.stationId,
       })
       .unwrap();
     context.identityStore.close();

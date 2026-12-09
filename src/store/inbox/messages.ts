@@ -32,7 +32,7 @@ interface NativeKeyRow {
   native_conversation_id: string;
   profile_key: string;
   provider: 'claude' | 'codex';
-  station_id: string;
+  host_id: string;
 }
 
 const verifyExpectedBindingGeneration = (
@@ -131,11 +131,11 @@ export class MessageRepository {
         const reply = this.sendInTransaction({
           activation: input.activation,
           body: input.body,
+          hostId: original.value.hostId,
           idempotencyKey: input.idempotencyKey,
           recipientReference: original.value.senderActorId,
           replyTo: original.value.id,
           senderActorId: input.recipientActorId,
-          stationId: original.value.stationId,
         });
         if (reply.isErr()) {
           return reply;
@@ -251,20 +251,20 @@ export class MessageRepository {
     if (sender.isErr()) {
       return sender;
     }
-    if (sender.value.stationId !== input.stationId) {
+    if (sender.value.hostId !== input.hostId) {
       return Trails.Result.err(
-        new Trails.ConflictError('Sender does not belong to station')
+        new Trails.ConflictError('Sender does not belong to host')
       );
     }
     const activation = input.activation ?? 'inbox_only';
     const digest = payloadDigest({
       activation,
       body: body.value,
+      hostId: input.hostId,
       recipientProvider: input.recipientProvider ?? null,
       recipientReference: input.recipientReference,
       replyTo: input.replyTo ?? null,
       senderActorId: sender.value.id,
-      stationId: input.stationId,
     });
     const scope = admissionScope(input);
     const existing = this.findAdmission(scope, key.value);
@@ -276,16 +276,16 @@ export class MessageRepository {
           );
     }
     const recipient = this.identityStore.resolveConversation({
+      hostId: input.hostId,
       provider: input.recipientProvider,
       reference: input.recipientReference,
-      stationId: input.stationId,
     });
     if (recipient.isErr()) {
       return recipient;
     }
-    if (recipient.value.stationId !== input.stationId) {
+    if (recipient.value.hostId !== input.hostId) {
       return Trails.Result.err(
-        new Trails.ConflictError('Recipient does not belong to station')
+        new Trails.ConflictError('Recipient does not belong to host')
       );
     }
     const correlation = this.validateReplyCorrelation(
@@ -314,6 +314,7 @@ export class MessageRepository {
       activation,
       body: body.value,
       createdAt: this.dependencies.clock(),
+      hostId: input.hostId,
       id: this.dependencies.messageIdGenerator(),
       idempotencyKey: key.value,
       recipientActorId: recipient.value.id,
@@ -324,7 +325,6 @@ export class MessageRepository {
       recipientProvider: nativeKey.provider,
       replyTo: input.replyTo ?? null,
       senderActorId: sender.value.id,
-      stationId: input.stationId,
     };
     this.insertMessage(message, scope, digest);
     return Trails.Result.ok(message);
@@ -356,17 +356,17 @@ export class MessageRepository {
   private nativeKey(conversationId: string): NativeKey | null {
     const row = this.database
       .query<NativeKeyRow, [string]>(
-        `SELECT station_id, provider, profile_key, native_conversation_id
+        `SELECT host_id, provider, profile_key, native_conversation_id
          FROM native_keys WHERE conversation_id = ?`
       )
       .get(conversationId);
     return row === null
       ? null
       : {
+          hostId: row.host_id,
           nativeConversationId: row.native_conversation_id,
           profileKey: row.profile_key,
           provider: row.provider,
-          stationId: row.station_id,
         };
   }
 
@@ -397,7 +397,7 @@ export class MessageRepository {
   ): void {
     this.database.run(
       `INSERT INTO inbox_messages(
-        id, station_id, sender_actor_id, recipient_actor_id,
+        id, host_id, sender_actor_id, recipient_actor_id,
         recipient_provider, recipient_profile_key,
         recipient_native_conversation_id, recipient_binding_generation,
         recipient_authority, body, reply_to_message_id, activation,
@@ -405,7 +405,7 @@ export class MessageRepository {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         message.id,
-        message.stationId,
+        message.hostId,
         message.senderActorId,
         message.recipientActorId,
         message.recipientProvider,

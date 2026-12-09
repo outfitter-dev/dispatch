@@ -26,12 +26,12 @@ const temporaryDatabase = (): string => {
 };
 
 const identifiers = (): Record<IdentityIdKind, string[]> => ({
+  ho: ['ho_00000000000000000000000001'],
   rs: [
     'rs_00000000000000000000000001',
     'rs_00000000000000000000000002',
     'rs_00000000000000000000000003',
   ],
-  st: ['st_00000000000000000000000001'],
 });
 
 const identityDependencies = (
@@ -48,11 +48,11 @@ const identityDependencies = (
   },
 });
 
-const nativeKey = (stationId: string): NativeKey => ({
+const nativeKey = (hostId: string): NativeKey => ({
+  hostId,
   nativeConversationId: 'native-session',
   profileKey: 'default',
   provider: 'codex',
-  stationId,
 });
 
 const envelope = (
@@ -92,19 +92,19 @@ const setup = () => {
     path,
     identityDependencies(identifiers(), clock)
   ).unwrap();
-  const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+  const host = identity.ensureHost({ name: 'Studio' }).unwrap();
   const observations = new ObservationStore(identity, {
     clock,
     staleAfterMs: 60_000,
   });
   return {
+    host,
     identity,
     observations,
     path,
     setNow: (value: string) => {
       now = value;
     },
-    station,
   };
 };
 
@@ -116,7 +116,7 @@ afterEach(() => {
 
 describe('observation journal and projection', () => {
   test('auto-registers scoped native sessions without a Rex binding and keeps Stop as a boundary', () => {
-    const { identity, observations, station } = setup();
+    const { identity, observations, host } = setup();
 
     observations
       .recordNativeObservation({
@@ -124,7 +124,7 @@ describe('observation journal and projection', () => {
           content: 'must not be retained',
           cwd: '/worktree',
         }),
-        nativeKey: nativeKey(station.id),
+        nativeKey: nativeKey(host.id),
       })
       .unwrap();
     const stop = observations
@@ -133,7 +133,7 @@ describe('observation journal and projection', () => {
           response_body: 'private response',
           turn_id: 'turn-1',
         }),
-        nativeKey: nativeKey(station.id),
+        nativeKey: nativeKey(host.id),
       })
       .unwrap();
 
@@ -161,14 +161,14 @@ describe('observation journal and projection', () => {
   });
 
   test('deduplicates an exact source replay but preserves identical Stops at different offsets', () => {
-    const { identity, observations, station } = setup();
+    const { identity, observations, host } = setup();
     const source = observations
       .ensureSource({
+        hostId: host.id,
         key: 'codex-daily',
         path: '/capture/2026-10-26.jsonl',
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       })
       .unwrap();
     observations
@@ -231,17 +231,17 @@ describe('observation journal and projection', () => {
   });
 
   test('journals late observations without regressing a newer dimension', () => {
-    const { identity, observations, station } = setup();
+    const { identity, observations, host } = setup();
     const working = observations
       .recordNativeObservation({
         envelope: envelope('UserPromptSubmit', '2026-10-26T22:00:20.000Z'),
-        nativeKey: nativeKey(station.id),
+        nativeKey: nativeKey(host.id),
       })
       .unwrap();
     observations
       .recordNativeObservation({
         envelope: envelope('Stop', '2026-10-26T22:00:10.000Z'),
-        nativeKey: nativeKey(station.id),
+        nativeKey: nativeKey(host.id),
       })
       .unwrap();
     const [conversation] = identity.listConversations().unwrap();
@@ -264,9 +264,9 @@ describe('observation journal and projection', () => {
   });
 
   test('canonicalizes timestamps before ordering late and equal-instant evidence', () => {
-    const { identity, observations, setNow, station } = setup();
+    const { identity, observations, setNow, host } = setup();
     setNow('2026-10-26T22:00:20Z');
-    const key = nativeKey(station.id);
+    const key = nativeKey(host.id);
     const working = observations
       .recordNativeObservation({
         envelope: envelope('PreToolUse', '2026-10-26T22:00:10.50Z'),
@@ -337,14 +337,14 @@ describe('observation journal and projection', () => {
   });
 
   test('rejects unsupported sub-millisecond and clock precision atomically', () => {
-    const { identity, observations, setNow, station } = setup();
+    const { identity, observations, setNow, host } = setup();
     const source = observations
       .ensureSource({
+        hostId: host.id,
         key: 'codex-precision',
         path: '/capture/precision.jsonl',
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       })
       .unwrap();
     observations
@@ -413,9 +413,9 @@ describe('observation journal and projection', () => {
   });
 
   test('keeps activity, presence, attention, and task as separate dimensions', () => {
-    const { identity, observations, station } = setup();
+    const { identity, observations, host } = setup();
     const claudeKey: NativeKey = {
-      ...nativeKey(station.id),
+      ...nativeKey(host.id),
       nativeConversationId: 'claude-session',
       provider: 'claude',
     };
@@ -447,7 +447,7 @@ describe('observation journal and projection', () => {
     const interrupted = observations
       .recordNativeObservation({
         envelope: envelope('Interrupt', '2026-10-26T22:00:02.000Z'),
-        nativeKey: nativeKey(station.id),
+        nativeKey: nativeKey(host.id),
       })
       .unwrap();
     expect(interrupted.conversationId).not.toBeNull();
@@ -465,9 +465,9 @@ describe('observation journal and projection', () => {
   });
 
   test('does not refresh stale native dimensions from an unrelated notification', () => {
-    const { identity, observations, station } = setup();
+    const { identity, observations, host } = setup();
     const key: NativeKey = {
-      ...nativeKey(station.id),
+      ...nativeKey(host.id),
       provider: 'claude',
     };
     const claudeEnvelope = (
@@ -522,9 +522,9 @@ describe('observation journal and projection', () => {
   });
 
   test('invalidates older activity and attention at newer native lifecycle transitions', () => {
-    const { identity, observations, station } = setup();
+    const { identity, observations, host } = setup();
     const key: NativeKey = {
-      ...nativeKey(station.id),
+      ...nativeKey(host.id),
       provider: 'claude',
     };
     const claudeEnvelope = (
@@ -602,9 +602,9 @@ describe('observation journal and projection', () => {
   });
 
   test('orders late lifecycle evidence by captured time and sequence ties', () => {
-    const { identity, observations, station } = setup();
+    const { identity, observations, host } = setup();
     const key: NativeKey = {
-      ...nativeKey(station.id),
+      ...nativeKey(host.id),
       nativeConversationId: 'late-session',
     };
     const lateEnvelope = (
@@ -670,14 +670,14 @@ describe('observation journal and projection', () => {
   });
 
   test('rolls identity, event, projection, receipt, and cursor back on a cursor fault', () => {
-    const { identity, observations, station } = setup();
+    const { identity, observations, host } = setup();
     const source = observations
       .ensureSource({
+        hostId: host.id,
         key: 'codex-daily',
         path: '/capture/current.jsonl',
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       })
       .unwrap();
     observations
@@ -739,15 +739,15 @@ describe('observation journal and projection', () => {
 
 describe('observation uncertainty and reads', () => {
   test('recovers same-source historical gaps without clearing another source gap', () => {
-    const { identity, observations, path, station } = setup();
+    const { identity, observations, path, host } = setup();
     const makeSource = (key: string) =>
       observations
         .ensureSource({
+          hostId: host.id,
           key,
           path: `/capture/${key}.jsonl`,
           profileKey: 'default',
           provider: 'codex',
-          stationId: station.id,
         })
         .unwrap();
     const firstSource = makeSource('first-source');
@@ -879,14 +879,14 @@ describe('observation uncertainty and reads', () => {
   });
 
   test('recovers from a source replacement when the new generation yields valid evidence', () => {
-    const { identity, observations, station } = setup();
+    const { identity, observations, host } = setup();
     const source = observations
       .ensureSource({
+        hostId: host.id,
         key: 'rotating-source',
         path: '/capture/rotating.jsonl',
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       })
       .unwrap();
     observations
@@ -944,11 +944,11 @@ describe('observation uncertainty and reads', () => {
   });
 
   test('preserves last facts across gaps and reports stale state as unknown, not disconnected', () => {
-    const { identity, observations, path, station } = setup();
+    const { identity, observations, path, host } = setup();
     const start = observations
       .recordNativeObservation({
         envelope: envelope('SessionStart', '2026-10-26T22:00:00.000Z'),
-        nativeKey: nativeKey(station.id),
+        nativeKey: nativeKey(host.id),
       })
       .unwrap();
     expect(start.conversationId).not.toBeNull();
@@ -972,7 +972,7 @@ describe('observation uncertainty and reads', () => {
     observations
       .recordNativeObservation({
         envelope: envelope('PreToolUse', '2026-10-26T22:00:05.000Z'),
-        nativeKey: nativeKey(station.id),
+        nativeKey: nativeKey(host.id),
       })
       .unwrap();
     expect(
@@ -982,7 +982,7 @@ describe('observation uncertainty and reads', () => {
     observations
       .recordNativeObservation({
         envelope: envelope('PreToolUse', '2026-10-26T22:00:20.000Z'),
-        nativeKey: nativeKey(station.id),
+        nativeKey: nativeKey(host.id),
       })
       .unwrap();
     expect(
@@ -1026,14 +1026,14 @@ describe('observation uncertainty and reads', () => {
   });
 
   test('records source replacement as a gap without consuming the new generation cursor and survives reopen', () => {
-    const { identity, observations, path, station } = setup();
+    const { identity, observations, path, host } = setup();
     const source = observations
       .ensureSource({
+        hostId: host.id,
         key: 'codex-daily',
         path: '/capture/current.jsonl',
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       })
       .unwrap();
     observations
@@ -1107,23 +1107,23 @@ describe('observation uncertainty and reads', () => {
   });
 
   test('holds a stable through-sequence snapshot across timeline pages', () => {
-    const { identity, observations, station } = setup();
+    const { identity, observations, host } = setup();
     const first = observations
       .recordNativeObservation({
         envelope: envelope('SessionStart', '2026-10-26T22:00:00.000Z'),
-        nativeKey: nativeKey(station.id),
+        nativeKey: nativeKey(host.id),
       })
       .unwrap();
     observations
       .recordNativeObservation({
         envelope: envelope('PreToolUse', '2026-10-26T22:00:01.000Z'),
-        nativeKey: nativeKey(station.id),
+        nativeKey: nativeKey(host.id),
       })
       .unwrap();
     observations
       .recordNativeObservation({
         envelope: envelope('PostToolUse', '2026-10-26T22:00:02.000Z'),
-        nativeKey: nativeKey(station.id),
+        nativeKey: nativeKey(host.id),
       })
       .unwrap();
     expect(first.conversationId).not.toBeNull();
@@ -1139,7 +1139,7 @@ describe('observation uncertainty and reads', () => {
     observations
       .recordNativeObservation({
         envelope: envelope('Stop', '2026-10-26T22:00:03.000Z'),
-        nativeKey: nativeKey(station.id),
+        nativeKey: nativeKey(host.id),
       })
       .unwrap();
     const pageTwo = observations
@@ -1169,14 +1169,14 @@ describe('observation uncertainty and reads', () => {
   });
 
   test('does not attribute source gaps from before a conversation was first observed', () => {
-    const { identity, observations, station } = setup();
+    const { identity, observations, host } = setup();
     const source = observations
       .ensureSource({
+        hostId: host.id,
         key: 'codex-daily',
         path: '/capture/current.jsonl',
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       })
       .unwrap();
     observations
@@ -1273,8 +1273,8 @@ describe('observation uncertainty and reads', () => {
   });
 
   test('validates unbound Rex evidence and fences observe-only bindings', () => {
-    const { identity, observations, station } = setup();
-    const key = nativeKey(station.id);
+    const { identity, observations, host } = setup();
+    const key = nativeKey(host.id);
     const { conversation } = identity.registerConversation(key).unwrap();
     const rexInput = {
       corroborated: false,
@@ -1336,8 +1336,8 @@ describe('observation uncertainty and reads', () => {
   });
 
   test('advances projection sequence for Rex evidence without refreshing native state', () => {
-    const { identity, observations, setNow, station } = setup();
-    const key = nativeKey(station.id);
+    const { identity, observations, setNow, host } = setup();
+    const key = nativeKey(host.id);
     const native = observations
       .recordNativeObservation({
         envelope: envelope('SessionStart', '2026-10-26T22:00:00.000Z'),

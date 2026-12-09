@@ -42,13 +42,13 @@ const temporaryDatabase = (): string => {
 
 const identityDependencies = (): IdentityStoreDependencies => {
   const ids: Record<IdentityIdKind, string[]> = {
+    ho: ['ho_00000000000000000000000001', 'ho_10000000000000000000000000'],
     rs: [
       'rs_00000000000000000000000001',
       'rs_00000000000000000000000002',
       'rs_00000000000000000000000003',
       'rs_10000000000000000000000000',
     ],
-    st: ['st_00000000000000000000000001', 'st_10000000000000000000000000'],
   };
   return {
     clock: () => '2026-10-26T21:00:00.000Z',
@@ -87,32 +87,32 @@ const inboxDependencies = (): InboxStoreDependencies => {
 const setup = () => {
   const path = temporaryDatabase();
   const identity = openIdentityStore(path, identityDependencies()).unwrap();
-  const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+  const host = identity.ensureHost({ name: 'Studio' }).unwrap();
   const sender = identity
     .registerConversation({
       alias: 'sender',
+      hostId: host.id,
       nativeConversationId: 'native-sender',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     })
     .unwrap().conversation;
   const recipient = identity
     .registerConversation({
       alias: 'recipient',
+      hostId: host.id,
       nativeConversationId: 'native-recipient',
       profileKey: 'default',
       provider: 'claude',
-      stationId: station.id,
     })
     .unwrap().conversation;
   const other = identity
     .registerConversation({
       alias: 'other',
+      hostId: host.id,
       nativeConversationId: 'native-other',
       profileKey: 'default',
       provider: 'claude',
-      stationId: station.id,
     })
     .unwrap().conversation;
   identity
@@ -120,15 +120,15 @@ const setup = () => {
       authority: 'manage',
       conversationId: recipient.id,
       expectedGeneration: 0,
+      hostId: host.id,
       nativeConversationId: 'native-recipient',
       profileKey: 'default',
       provider: 'claude',
       rexBlockId: 'block-1',
-      stationId: station.id,
     })
     .unwrap();
   const inbox = createInboxStore(identity, inboxDependencies()).unwrap();
-  return { identity, inbox, other, path, recipient, sender, station };
+  return { host, identity, inbox, other, path, recipient, sender };
 };
 
 const deliveryMessage = (
@@ -139,11 +139,11 @@ const deliveryMessage = (
     .send({
       activation: 'request_delivery',
       body: 'Please review the diff.',
+      hostId: context.host.id,
       idempotencyKey,
       recipientProvider: 'claude',
       recipientReference: 'recipient',
       senderActorId: context.sender.id,
-      stationId: context.station.id,
     })
     .unwrap();
 
@@ -170,7 +170,7 @@ describe('inbox store', () => {
       )
       .all()
       .map((row) => row.version);
-    expect(versions).toEqual([1, 3, 4, 6, 7]);
+    expect(versions).toEqual([1, 3, 4, 6, 7, 9]);
     identity.close();
   });
 
@@ -178,18 +178,18 @@ describe('inbox store', () => {
     const context = setup();
     const input: SendMessageInput = {
       body: 'hello',
+      hostId: context.host.id,
       idempotencyKey: 'stable-send',
       recipientProvider: 'claude',
       recipientReference: 'recipient',
       senderActorId: context.sender.id,
-      stationId: context.station.id,
     };
     const first = context.inbox.send(input).unwrap();
     const database = context.identity.databaseConnection();
     database.run(
       `UPDATE aliases SET conversation_id = ?
-       WHERE station_id = ? AND provider = 'claude' AND alias_norm = 'recipient'`,
-      [context.other.id, context.station.id]
+       WHERE host_id = ? AND provider = 'claude' AND alias_norm = 'recipient'`,
+      [context.other.id, context.host.id]
     );
     expect(context.inbox.send(input).unwrap()).toEqual(first);
     expect(
@@ -210,17 +210,17 @@ describe('inbox store', () => {
     context.identity.close();
   });
 
-  test('rejects foreign-station canonical IDs and prefixes before admission', () => {
+  test('rejects foreign-host canonical IDs and prefixes before admission', () => {
     const context = setup();
-    const foreignStation = context.identity
-      .ensureStation({ name: 'Remote' })
+    const foreignHost = context.identity
+      .ensureHost({ name: 'Remote' })
       .unwrap();
     const foreign = context.identity
       .registerConversation({
+        hostId: foreignHost.id,
         nativeConversationId: 'native-foreign',
         profileKey: 'default',
         provider: 'claude',
-        stationId: foreignStation.id,
       })
       .unwrap().conversation;
 
@@ -232,11 +232,11 @@ describe('inbox store', () => {
       },
     ]) {
       const result = context.inbox.send({
-        body: 'Must remain station-local.',
+        body: 'Must remain host-local.',
+        hostId: context.host.id,
         idempotencyKey: target.idempotencyKey,
         recipientReference: target.reference,
         senderActorId: context.sender.id,
-        stationId: context.station.id,
       });
       expect(errorOf(result)).toBeInstanceOf(ConflictError);
     }
@@ -259,15 +259,15 @@ describe('inbox store', () => {
 
     const local = context.inbox
       .send({
-        body: 'Same-station delivery remains valid.',
+        body: 'Same-host delivery remains valid.',
+        hostId: context.host.id,
         idempotencyKey: 'local-canonical',
         recipientReference: context.recipient.id,
         senderActorId: context.sender.id,
-        stationId: context.station.id,
       })
       .unwrap();
     expect(local.recipientActorId).toBe(context.recipient.id);
-    expect(local.stationId).toBe(context.station.id);
+    expect(local.hostId).toBe(context.host.id);
     context.identity.close();
   });
 
@@ -336,11 +336,11 @@ describe('inbox store', () => {
     const original = deliveryMessage(context);
     const bypassInput = {
       body: 'Unproven reply',
+      hostId: context.host.id,
       idempotencyKey: 'reply-bypass',
       recipientReference: context.sender.id,
       replyTo: original.id,
       senderActorId: context.recipient.id,
-      stationId: context.station.id,
     };
 
     expect(errorOf(context.inbox.send(bypassInput))).toBeInstanceOf(
@@ -359,11 +359,11 @@ describe('inbox store', () => {
         authority: 'manage',
         conversationId: context.recipient.id,
         expectedGeneration: 1,
+        hostId: context.host.id,
         nativeConversationId: 'native-recipient',
         profileKey: 'default',
         provider: 'claude',
         rexBlockId: 'block-2',
-        stationId: context.station.id,
       })
       .unwrap();
     expect(
@@ -379,10 +379,10 @@ describe('inbox store', () => {
       .send({
         activation: 'request_delivery',
         body: 'Current target',
+        hostId: context.host.id,
         idempotencyKey: 'send-current',
         recipientReference: 'recipient',
         senderActorId: context.sender.id,
-        stationId: context.station.id,
       })
       .unwrap();
     const reserved = context.inbox
@@ -425,11 +425,11 @@ describe('inbox store', () => {
         authority: 'observe',
         conversationId: context.recipient.id,
         expectedGeneration: 1,
+        hostId: context.host.id,
         nativeConversationId: 'native-recipient',
         profileKey: 'default',
         provider: 'claude',
         rexBlockId: 'block-2',
-        stationId: context.station.id,
       })
       .unwrap();
 
@@ -602,22 +602,22 @@ describe('inbox store', () => {
   test('preserves uncertain submission through restart and requires explicit reconciliation', () => {
     const path = temporaryDatabase();
     const identity = openIdentityStore(path, identityDependencies()).unwrap();
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
     const sender = identity
       .registerConversation({
+        hostId: host.id,
         nativeConversationId: 'sender',
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       })
       .unwrap().conversation;
     const recipient = identity
       .registerConversation({
         alias: 'recipient',
+        hostId: host.id,
         nativeConversationId: 'recipient',
         profileKey: 'default',
         provider: 'claude',
-        stationId: station.id,
       })
       .unwrap().conversation;
     identity
@@ -625,10 +625,10 @@ describe('inbox store', () => {
         authority: 'manage',
         conversationId: recipient.id,
         expectedGeneration: 0,
+        hostId: host.id,
         nativeConversationId: 'recipient',
         profileKey: 'default',
         provider: 'claude',
-        stationId: station.id,
       })
       .unwrap();
     const dependencies = inboxDependencies();
@@ -637,10 +637,10 @@ describe('inbox store', () => {
       .send({
         activation: 'request_delivery',
         body: 'deliver once',
+        hostId: host.id,
         idempotencyKey: 'message',
         recipientReference: 'recipient',
         senderActorId: sender.id,
-        stationId: station.id,
       })
       .unwrap();
     const attempt = first
@@ -764,10 +764,10 @@ describe('inbox store', () => {
       .send({
         activation: 'request_delivery',
         body: 'Second delivery',
+        hostId: context.host.id,
         idempotencyKey: 'send-2',
         recipientReference: 'recipient',
         senderActorId: context.sender.id,
-        stationId: context.station.id,
       })
       .unwrap();
     const firstAttempt = context.inbox

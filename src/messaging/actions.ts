@@ -50,11 +50,11 @@ export const sendMessage = (
   services.inboxStore.send({
     activation: input.activation,
     body: input.body,
+    hostId: actor.conversation.hostId,
     idempotencyKey: input.idempotencyKey,
     recipientProvider: input.recipientProvider,
     recipientReference: input.recipientReference,
     senderActorId: actor.actorId,
-    stationId: actor.conversation.stationId,
   });
 
 export const listInbox = (

@@ -19,7 +19,7 @@ const bindingMatches = (
   binding.nativeConversationId === input.nativeKey.nativeConversationId &&
   binding.profileKey === input.nativeKey.profileKey &&
   binding.provider === input.nativeKey.provider &&
-  binding.stationId === input.nativeKey.stationId &&
+  binding.hostId === input.nativeKey.hostId &&
   binding.processPid === input.processPid &&
   binding.rexBlockId === input.rexBlockId &&
   binding.rexInstanceId === input.rexInstanceId &&
@@ -158,11 +158,11 @@ export class RexObservationRepository {
       this.database
         .query<{ conversation_id: string }, [string, Provider, string, string]>(
           `SELECT conversation_id FROM native_keys
-           WHERE station_id = ? AND provider = ? AND profile_key = ?
+           WHERE host_id = ? AND provider = ? AND profile_key = ?
              AND native_conversation_id = ?`
         )
         .get(
-          nativeKey.stationId,
+          nativeKey.hostId,
           nativeKey.provider,
           nativeKey.profileKey.trim(),
           nativeKey.nativeConversationId.trim()

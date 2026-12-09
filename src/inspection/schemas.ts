@@ -89,6 +89,7 @@ export const agentReadModelSchema = z.object({
     inspection: z.literal(true),
   }),
   createdAt: z.string(),
+  hostId: z.string(),
   id: z.string(),
   nativeKeys: z.array(
     z.object({
@@ -103,7 +104,6 @@ export const agentReadModelSchema = z.object({
   provider: z.enum(['antigravity', 'claude', 'codex']),
   runtimeBinding: runtimeBindingSchema.nullable(),
   runtimeBindingAvailability: z.enum(['absent', 'persisted-unverified']),
-  stationId: z.string(),
 });
 
 export const agentListOutputSchema = z.object({

@@ -49,7 +49,7 @@ export class ActorService {
       binding.value.nativeConversationId !== actor.nativeConversationId ||
       binding.value.profileKey !== actor.profileKey ||
       binding.value.provider !== actor.provider ||
-      binding.value.stationId !== conversation.value.stationId
+      binding.value.hostId !== conversation.value.hostId
     ) {
       return Trails.Result.err(
         new Trails.PermissionError('Actor binding is stale or unauthorized')

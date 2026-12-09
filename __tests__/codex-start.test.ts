@@ -68,10 +68,10 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
     const { identity, workspace } = setupWorkspace();
     try {
       const parent = registerAgent(identity, {
+        hostId: workspace.hostId,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad800',
         profileKey: 'default',
         provider: 'codex',
-        stationId: workspace.stationId,
       }).unwrap();
 
       const deliveredPrompts: string[] = [];
@@ -80,6 +80,7 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
         {
           confirm: true,
           cwd: '/tmp/disposable',
+          hostId: workspace.hostId,
           idempotencyKey: 'cold-start-1',
           initialPrompt: 'Inspect the failing test.',
           mode: 'interactive',
@@ -88,7 +89,6 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
           parentConversationId: parent.canonicalConversationId,
           placement: 'detached',
           readinessTimeoutMs: 500,
-          stationId: workspace.stationId,
           workspace,
         },
         {
@@ -179,6 +179,7 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
         {
           confirm: true,
           cwd: '/tmp/disposable',
+          hostId: workspace.hostId,
           idempotencyKey: 'cold-start-1',
           initialPrompt: 'Inspect the failing test.',
           mode: 'interactive',
@@ -187,7 +188,6 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
           parentConversationId: parent.canonicalConversationId,
           placement: 'detached',
           readinessTimeoutMs: 500,
-          stationId: workspace.stationId,
           workspace,
         },
         {
@@ -216,12 +216,12 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
         {
           confirm: true,
           cwd: '/tmp/disposable',
+          hostId: workspace.hostId,
           idempotencyKey: 'cold-start-stall',
           initialPrompt: 'Do not send this while stalled on trust prompt',
           operatorReference: 'test:stall',
           placement: 'float',
           readinessTimeoutMs: 25,
-          stationId: workspace.stationId,
           workspace,
         },
         {
@@ -260,10 +260,10 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
     const artifactDir = mkdtempSync(join(tmpdir(), 'dispatch-oneshot-'));
     try {
       const parent = registerAgent(identity, {
+        hostId: workspace.hostId,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad810',
         profileKey: 'default',
         provider: 'codex',
-        stationId: workspace.stationId,
       }).unwrap();
 
       const closedBlocks: string[] = [];
@@ -272,6 +272,7 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
         {
           confirm: true,
           cwd: '/tmp/disposable',
+          hostId: workspace.hostId,
           idempotencyKey: 'cold-oneshot-1',
           initialPrompt: 'Summarize the diff.',
           mode: 'oneshot',
@@ -282,7 +283,6 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
           parentConversationId: parent.canonicalConversationId,
           placement: 'detached',
           readinessTimeoutMs: 200,
-          stationId: workspace.stationId,
           workspace,
         },
         {

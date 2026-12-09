@@ -72,10 +72,10 @@ describe('operator attempt evidence', () => {
       .send({
         activation: 'request_delivery',
         body: 'deliver me',
+        hostId: context.hostId,
         idempotencyKey: 'delivery-message',
         recipientReference: 'recipient',
         senderActorId: context.senderId,
-        stationId: context.stationId,
       })
       .unwrap();
     const attempt = context.services.inboxStore

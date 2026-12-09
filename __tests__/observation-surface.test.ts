@@ -113,7 +113,7 @@ describe('observation import surface', () => {
     }
   });
 
-  test('rejects relative paths before creating a station and reports missing files precisely', async () => {
+  test('rejects relative paths before creating a host and reports missing files precisely', async () => {
     const identity = openIdentityStore(':memory:').unwrap();
     try {
       const options = { resources: { 'store.identity': identity } };
@@ -130,9 +130,7 @@ describe('observation import surface', () => {
       expect(
         identity
           .databaseConnection()
-          .query<{ count: number }, []>(
-            'SELECT count(*) AS count FROM stations'
-          )
+          .query<{ count: number }, []>('SELECT count(*) AS count FROM hosts')
           .get()?.count
       ).toBe(0);
       const missing = await run(

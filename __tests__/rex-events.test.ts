@@ -289,10 +289,10 @@ describe('Rex event stream parser and consumer', () => {
         }
       ).unwrap();
       const registration = registerAgent(identity, {
+        hostId: workspace.hostId,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad651',
         profileKey: 'default',
         provider: 'codex',
-        stationId: workspace.stationId,
       }).unwrap();
       const runtime = {
         blockId: 'block:worker',
@@ -388,6 +388,7 @@ describe('Rex event stream parser and consumer', () => {
             return currentSnapshot;
           },
         },
+        hostId: workspace.hostId,
         identity,
         onReconciled: (trigger, results) => {
           const [first] = results;
@@ -408,7 +409,6 @@ describe('Rex event stream parser and consumer', () => {
           fakeProcessFromChunks([
             `${blockClosedSource}\n${blockCreatedDest}\n${blockClosedDest}\n`,
           ]),
-        stationId: workspace.stationId,
       });
 
       await handle.done;

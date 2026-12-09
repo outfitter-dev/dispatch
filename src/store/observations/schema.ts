@@ -4,7 +4,7 @@ const migrationTwo = `
 CREATE TABLE observation_sources (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   source_key TEXT NOT NULL UNIQUE,
-  station_id TEXT NOT NULL REFERENCES stations(id),
+  host_id TEXT NOT NULL REFERENCES hosts(id),
   provider TEXT NOT NULL CHECK(provider IN ('claude', 'codex')),
   profile_key TEXT NOT NULL,
   path TEXT NOT NULL,

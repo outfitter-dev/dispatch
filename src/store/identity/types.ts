@@ -6,7 +6,7 @@ import type {
 export type Provider = 'antigravity' | 'claude' | 'codex';
 export type RuntimeAuthority = 'manage' | 'observe';
 
-export type Station = Readonly<{
+export type Host = Readonly<{
   createdAt: string;
   id: string;
   name: string;
@@ -17,14 +17,14 @@ export type Conversation = Readonly<{
   id: string;
   parentId: string | null;
   provider: Provider;
-  stationId: string;
+  hostId: string;
 }>;
 
 export type NativeKey = Readonly<{
   nativeConversationId: string;
   profileKey: string;
   provider: Provider;
-  stationId: string;
+  hostId: string;
 }>;
 
 /** A persisted routing association; current status does not prove liveness. */
@@ -42,10 +42,10 @@ export type RuntimeBinding = Readonly<{
   rexInstanceId: string | null;
   rexServer: string | null;
   rexSessionId: string | null;
-  stationId: string;
+  hostId: string;
 }>;
 
-export type IdentityIdKind = 'rs' | 'st';
+export type IdentityIdKind = 'ho' | 'rs';
 
 export type IdentityStoreDependencies = Readonly<{
   clock: () => string;
@@ -83,5 +83,5 @@ export type RuntimeBindingInput = RuntimeLocation &
 export type ResolveConversationInput = Readonly<{
   provider?: Provider;
   reference: string;
-  stationId: string;
+  hostId: string;
 }>;

@@ -29,6 +29,10 @@ const input = z.object({
     .int()
     .nonnegative()
     .describe('Current binding generation for compare-and-set fencing'),
+  hostId: z
+    .string()
+    .regex(/^(ho|st)_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+    .describe('Exact host with an existing Dispatch-owned Rex workspace'),
   idempotencyKey: z
     .string()
     .trim()
@@ -60,10 +64,6 @@ const input = z.object({
   provider: z
     .enum(['claude', 'codex'])
     .describe('Native harness that owns this conversation'),
-  stationId: z
-    .string()
-    .regex(/^st_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
-    .describe('Exact station with an existing Dispatch-owned Rex workspace'),
 });
 
 const implementation = (
@@ -72,7 +72,7 @@ const implementation = (
 ): Trails.Result<ManagedLaunchReceipt, Trails.TrailsError> => {
   try {
     const identity = identityStoreResource.from(context);
-    const workspace = getOwnedRexWorkspace(identity, request.stationId);
+    const workspace = getOwnedRexWorkspace(identity, request.hostId);
     if (workspace.isErr()) {
       return workspace;
     }
@@ -90,7 +90,7 @@ const implementation = (
 
 export const runtimeAgentLaunch = Trails.trail('runtime.agent.launch', {
   description:
-    'Resume one exact registered native conversation in its station’s owned Rex workspace',
+    'Resume one exact registered native conversation in its host’s owned Rex workspace',
   idempotent: true,
   implementation,
   input,
@@ -101,6 +101,7 @@ export const runtimeAgentLaunch = Trails.trail('runtime.agent.launch', {
     created: z.boolean(),
     cwd: z.string(),
     generation: z.number().int().positive(),
+    hostId: z.string(),
     nativeSessionId: z.string(),
     profileKey: z.string(),
     provider: z.enum(['claude', 'codex']),
@@ -112,15 +113,14 @@ export const runtimeAgentLaunch = Trails.trail('runtime.agent.launch', {
       processPid: z.number().int().positive(),
       windowId: z.string().nullable(),
     }),
-    stationId: z.string(),
     workspace: z.object({
+      hostId: z.string(),
       instanceId: z.string(),
       server: z.string(),
       sessionId: z.string(),
       sessionLabel: z.string(),
       starterBlockId: z.string(),
       starterWindowId: z.string(),
-      stationId: z.string(),
     }),
   }),
   permit: 'public',

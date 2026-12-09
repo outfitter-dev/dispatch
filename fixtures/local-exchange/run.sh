@@ -48,7 +48,7 @@ load_inputs() {
   status="$(git -C "$product_root" status --porcelain)"
   [[ -z "$status" ]] || die 'productRoot must be clean' 65
 
-  station_name="$(jq -er '.stationName | strings | select(length > 0)' "$inputs_path")"
+  host_name="$(jq -er '.hostName | strings | select(length > 0)' "$inputs_path")"
   rex_path="$(jq -er '.rex.executable | select(startswith("/"))' "$inputs_path")"
   rex_server="$(jq -er '.rex.server | strings | select(length > 0)' "$inputs_path")"
   rex_server_label="$(jq -er '.rex.serverLabel | strings | select(length > 0)' "$inputs_path")"
@@ -106,13 +106,13 @@ bootstrap() {
   run_root_identity="$(directory_identity "$run_root")"
   export DISPATCH_NEXT_DB="$run_root/dispatch.db"
 
-  station_json="$(run_cli station ensure --name "$station_name")"
-  station_id="$(jq -er '.id' <<<"$station_json")"
-  claude_registration="$(run_cli agent register --station-id "$station_id" --provider claude --profile-key default --native-session-id "$claude_uuid" --alias "$claude_alias")"
-  codex_registration="$(run_cli agent register --station-id "$station_id" --provider codex --profile-key default --native-session-id "$codex_uuid" --alias "$codex_alias")"
+  host_json="$(run_cli host ensure --name "$host_name")"
+  host_id="$(jq -er '.id' <<<"$host_json")"
+  claude_registration="$(run_cli agent register --host-id "$host_id" --provider claude --profile-key default --native-session-id "$claude_uuid" --alias "$claude_alias")"
+  codex_registration="$(run_cli agent register --host-id "$host_id" --provider codex --profile-key default --native-session-id "$codex_uuid" --alias "$codex_alias")"
 
-  jq -n --arg productRoot "$product_root" --arg expectedCommit "$expected_commit" --arg database "$DISPATCH_NEXT_DB" --arg runRoot "$run_root" --arg runRootIdentity "$run_root_identity" --arg rexServer "$rex_server" --arg rexServerLabel "$rex_server_label" --arg rexInstanceId "$rex_instance_id" --arg rexSessionId "$rex_session_id" --arg rexSessionName 'radio-test' --argjson station "$station_json" --argjson claude "$claude_registration" --argjson codex "$codex_registration" \
-    '{productRoot:$productRoot,expectedCommit:$expectedCommit,database:$database,runRoot:$runRoot,runRootIdentity:$runRootIdentity,rex:{server:$rexServer,serverLabel:$rexServerLabel,instanceId:$rexInstanceId,sessionId:$rexSessionId,sessionName:$rexSessionName},station:$station,claude:{registration:$claude},codex:{registration:$codex}}' >"$run_root/bootstrap.json"
+  jq -n --arg productRoot "$product_root" --arg expectedCommit "$expected_commit" --arg database "$DISPATCH_NEXT_DB" --arg runRoot "$run_root" --arg runRootIdentity "$run_root_identity" --arg rexServer "$rex_server" --arg rexServerLabel "$rex_server_label" --arg rexInstanceId "$rex_instance_id" --arg rexSessionId "$rex_session_id" --arg rexSessionName 'radio-test' --argjson host "$host_json" --argjson claude "$claude_registration" --argjson codex "$codex_registration" \
+    '{productRoot:$productRoot,expectedCommit:$expectedCommit,database:$database,runRoot:$runRoot,runRootIdentity:$runRootIdentity,rex:{server:$rexServer,serverLabel:$rexServerLabel,instanceId:$rexInstanceId,sessionId:$rexSessionId,sessionName:$rexSessionName},host:$host,claude:{registration:$claude},codex:{registration:$codex}}' >"$run_root/bootstrap.json"
 
   cp "$script_dir/claude-settings.template.json" "$run_root/claude-settings.json"
   cp "$script_dir/claude-launch.sh" "$script_dir/codex-launch.sh" "$run_root/"
@@ -170,7 +170,7 @@ authorize() {
     render_claude_mcp "$actor_id" "$binding_generation" "$socket" "$run_root/claude-mcp.json"
   fi
 
-  run_cli agent authorize --canonical-conversation-id "$actor_id" --station-id "$(jq -er '.station.id' "$run_root/bootstrap.json")" --provider "$provider" --profile-key default --native-session-id "$native_id" --expected-generation "$expected_generation" --operator-reference "dis105:fixture:${provider}:generation:${binding_generation}" --process-pid "$process_pid" --rex-block-id "$block_id" --rex-instance-id "$rex_instance_id" --rex-server "$rex_server_label" --rex-session-id "$rex_session_id" --confirm >"$run_root/authorization-${provider}-generation-${binding_generation}.json"
+  run_cli agent authorize --canonical-conversation-id "$actor_id" --host-id "$(jq -er '.host.id' "$run_root/bootstrap.json")" --provider "$provider" --profile-key default --native-session-id "$native_id" --expected-generation "$expected_generation" --operator-reference "dis105:fixture:${provider}:generation:${binding_generation}" --process-pid "$process_pid" --rex-block-id "$block_id" --rex-instance-id "$rex_instance_id" --rex-server "$rex_server_label" --rex-session-id "$rex_session_id" --confirm >"$run_root/authorization-${provider}-generation-${binding_generation}.json"
   chmod 600 "$run_root/authorization-${provider}-generation-${binding_generation}.json"
   : >"$run_root/launch-${provider}.go"
   chmod 600 "$run_root/launch-${provider}.go"

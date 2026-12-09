@@ -9,12 +9,12 @@ import type {
 
 const identities = (): IdentityStoreDependencies => {
   const ids: Record<IdentityIdKind, string[]> = {
+    ho: ['ho_00000000000000000000000001'],
     rs: [
       'rs_00000000000000000000000001',
       'rs_00000000000000000000000002',
       'rs_00000000000000000000000003',
     ],
-    st: ['st_00000000000000000000000001'],
   };
   return {
     clock: () => '2026-10-26T22:00:00.000Z',
@@ -34,26 +34,26 @@ export const setupMessaging = (
   readonly recipientId: string;
   readonly senderId: string;
   readonly services: InboxServices;
-  readonly stationId: string;
+  readonly hostId: string;
 } => {
   const identityStore = openIdentityStore(path, identities()).unwrap();
-  const station = identityStore.ensureStation({ name: 'Studio' }).unwrap();
+  const host = identityStore.ensureHost({ name: 'Studio' }).unwrap();
   const sender = identityStore
     .registerConversation({
       alias: 'sender',
+      hostId: host.id,
       nativeConversationId: 'native-sender',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     })
     .unwrap().conversation;
   const recipient = identityStore
     .registerConversation({
       alias: 'recipient',
+      hostId: host.id,
       nativeConversationId: 'native-recipient',
       profileKey: 'default',
       provider: 'claude',
-      stationId: station.id,
     })
     .unwrap().conversation;
   for (const actor of [
@@ -65,10 +65,10 @@ export const setupMessaging = (
         authority: 'manage',
         conversationId: actor.conversation.id,
         expectedGeneration: 0,
+        hostId: host.id,
         nativeConversationId: actor.nativeConversationId,
         profileKey: 'default',
         provider: actor.conversation.provider,
-        stationId: station.id,
       })
       .unwrap();
   }
@@ -85,10 +85,10 @@ export const setupMessaging = (
     },
   }).unwrap();
   return {
+    hostId: host.id,
     recipientId: recipient.id,
     senderId: sender.id,
     services: { identityStore, inboxStore },
-    stationId: station.id,
   };
 };
 

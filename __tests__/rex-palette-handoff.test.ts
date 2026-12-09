@@ -53,8 +53,8 @@ describe('Rex command palette actions and guarded attention handoff (DIS-151)', 
     ).toBe('dispatch_attention_queue');
     const snippet = renderRexPaletteSnippet({
       bindings: { 'dispatch.attention_queue': 'ctrl+shift+a' },
+      hostId: 'ho_0123456789abcdefghjkmnpq',
       paletteLuaPath: bundledRexPaletteLuaPath(),
-      stationId: 'st_0123456789abcdefghjkmnpq',
     });
     expect(snippet).toContain('dofile(');
     expect(snippet).toContain(
@@ -92,9 +92,9 @@ describe('Rex command palette actions and guarded attention handoff (DIS-151)', 
       const unconfirmed = handoffAttentionToHuman(identity, {
         blockId: 'block:worker-1',
         confirm: false,
+        hostId: workspace.hostId,
         reason: 'Needs operator approval',
         requestedBy: 'orchestrator-1',
-        stationId: workspace.stationId,
       });
       expect(unconfirmed.isErr()).toBe(true);
 
@@ -153,9 +153,9 @@ describe('Rex command palette actions and guarded attention handoff (DIS-151)', 
           blockId: 'block:worker-1',
           clientId: 'client:studio-mac',
           confirm: true,
+          hostId: workspace.hostId,
           reason: 'Worker needs database migration approval',
           requestedBy: 'orchestrator-codex',
-          stationId: workspace.stationId,
         },
         {
           authorizedBlockIds: new Set(['block:worker-1']),
@@ -171,7 +171,7 @@ describe('Rex command palette actions and guarded attention handoff (DIS-151)', 
       expect(receipt.clientSurface.status).toBe('timed_out');
       expect(receipt.clientSurface.retried).toBe(false);
 
-      const audits = listAttentionHandoffs(identity, workspace.stationId);
+      const audits = listAttentionHandoffs(identity, workspace.hostId);
       expect(audits).toHaveLength(1);
       expect(audits[0]).toMatchObject({
         blockId: 'block:worker-1',
@@ -262,9 +262,9 @@ describe('Rex command palette actions and guarded attention handoff (DIS-151)', 
           {
             blockId: created.block_id,
             confirm: true,
+            hostId: workspace.hostId,
             reason: 'Operator review requested in radio-test',
             requestedBy: 'orchestrator-test',
-            stationId: workspace.stationId,
           },
           { authorizedBlockIds: new Set([created.block_id]) }
         ).unwrap();
@@ -277,7 +277,7 @@ describe('Rex command palette actions and guarded attention handoff (DIS-151)', 
           receipt.clientSurface.status
         );
 
-        const audits = listAttentionHandoffs(identity, workspace.stationId);
+        const audits = listAttentionHandoffs(identity, workspace.hostId);
         expect(audits).toHaveLength(1);
         expect(audits[0]?.blockId).toBe(created.block_id);
       } finally {
@@ -296,7 +296,7 @@ describe('Rex command palette actions and guarded attention handoff (DIS-151)', 
 
   test('palette Lua enforces exact CLI flags, distinct attention_label, DISPATCH_NEXT_DB propagation, runtimeBinding lookup, and explicit actor_id', () => {
     const source = loadBundledRexPaletteLua();
-    // 1. Spawn uses --initial-prompt, --confirm, --idempotency-key, --operator-reference, --station-id (not --provider/--task).
+    // 1. Spawn uses --initial-prompt, --confirm, --idempotency-key, --operator-reference, --host-id (not --provider/--task).
     expect(source).toContain('"--initial-prompt"');
     expect(source).toContain('"--idempotency-key"');
     expect(source).toContain('"--operator-reference"');
@@ -339,20 +339,18 @@ describe('Rex command palette actions and guarded attention handoff (DIS-151)', 
       let proc: ReturnType<typeof Bun.spawn> | null = null;
 
       try {
-        const station = identity
-          .ensureStation({ name: 'palette-reg-st' })
-          .unwrap();
+        const host = identity.ensureHost({ name: 'palette-reg-st' }).unwrap();
         const sender = registerAgent(identity, {
+          hostId: host.id,
           nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad301',
           profileKey: 'default',
           provider: 'codex',
-          stationId: station.id,
         }).unwrap();
         const recipient = registerAgent(identity, {
+          hostId: host.id,
           nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad302',
           profileKey: 'default',
           provider: 'claude',
-          stationId: station.id,
         }).unwrap();
         const inbox = createInboxStore(identity).unwrap();
 
@@ -362,10 +360,10 @@ describe('Rex command palette actions and guarded attention handoff (DIS-151)', 
           renderRexPaletteSnippet({
             bunBin: process.execPath,
             dbPath,
+            hostId: host.id,
             paletteLuaPath: bundledRexPaletteLuaPath(),
             repoDir,
             server: endpoint,
-            stationId: station.id,
           }),
           'utf-8'
         );
@@ -413,10 +411,10 @@ describe('Rex command palette actions and guarded attention handoff (DIS-151)', 
         // 1. Open standard floating Overview (`dispatch-dashboard`) first.
         const overviewLayer = toggleFloatingDashboard({
           dbPath,
+          hostId: host.id,
           label: DEFAULT_DASHBOARD_LAYER_LABEL,
           server: endpoint,
           sessionId: workspace.sessionId,
-          stationId: station.id,
           view: 'overview',
         }).unwrap();
         expect(overviewLayer.action).toBe('created');

@@ -28,10 +28,10 @@ import { observationStoreFrom } from '../services/observations.js';
 import { internalError } from '../store/identity/errors.js';
 import type { IdentityStore } from '../store/identity/store.js';
 
-const stationIdSchema = z
+const hostIdSchema = z
   .string()
-  .regex(/^st_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
-  .describe('Exact station with an existing Dispatch-owned Rex workspace');
+  .regex(/^(ho|st)_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+  .describe('Exact host with an existing Dispatch-owned Rex workspace');
 
 const conversationIdSchema = z
   .string()
@@ -50,6 +50,7 @@ const startInput = z.object({
     .startsWith('/')
     .refine((value) => !value.includes('\0'))
     .describe('Canonical absolute working directory for the new Codex worker'),
+  hostId: hostIdSchema,
   idempotencyKey: z
     .string()
     .trim()
@@ -109,7 +110,6 @@ const startInput = z.object({
     .describe(
       'Readiness gate deadline waiting for SessionStart / OSC 7501 before returning firstMessageSent: false'
     ),
-  stationId: stationIdSchema,
 });
 
 const startOutput = z.object({
@@ -120,6 +120,7 @@ const startOutput = z.object({
   cwd: z.string(),
   firstMessageSent: z.boolean(),
   generation: z.number().int().positive().nullable(),
+  hostId: z.string(),
   launchToken: z.string(),
   layerId: z.string().nullable(),
   mode: z.enum(['interactive', 'oneshot']),
@@ -130,7 +131,6 @@ const startOutput = z.object({
   processGeneration: z.string().nullable(),
   processPid: z.number().int().positive().nullable(),
   readiness: z.enum(['ready', 'timed_out']),
-  stationId: z.string(),
   windowId: z.string().nullable(),
 });
 
@@ -143,6 +143,7 @@ const outputInput = z.object({
   conversationId: conversationIdSchema
     .optional()
     .describe('Target canonical conversation ID when mode is reply'),
+  hostId: hostIdSchema.optional(),
   maxBytes: z
     .number()
     .int()
@@ -156,7 +157,6 @@ const outputInput = z.object({
     .describe(
       'Tiered output read: reply (actor MCP message.reply primary), transcript (opt-in bounded last turn), or screen (explicit Rex terminal.format debug)'
     ),
-  stationId: stationIdSchema.optional(),
   transcriptPath: z
     .string()
     .startsWith('/')
@@ -189,7 +189,7 @@ const outputResultSchema = z.discriminatedUnion('source', [
 
 const activeManagedBlockIds = (
   identity: IdentityStore,
-  stationId: string
+  hostId: string
 ): ReadonlySet<string> => {
   const database = identity.databaseConnection();
   const table = database
@@ -203,9 +203,9 @@ const activeManagedBlockIds = (
   const rows = database
     .query<{ receipt: string }, [string]>(
       `SELECT receipt FROM managed_rex_launches
-       WHERE station_id = ? AND state <> 'closed' AND receipt IS NOT NULL`
+       WHERE host_id = ? AND state <> 'closed' AND receipt IS NOT NULL`
     )
-    .all(stationId);
+    .all(hostId);
   const ids = new Set<string>();
   for (const row of rows) {
     try {
@@ -231,7 +231,7 @@ const runStart = async (
 ): Promise<Trails.Result<CodexStartReceipt, Trails.TrailsError>> => {
   try {
     const identity = identityStoreResource.from(context);
-    const workspace = getOwnedRexWorkspace(identity, request.stationId);
+    const workspace = getOwnedRexWorkspace(identity, request.hostId);
     if (workspace.isErr()) {
       return workspace;
     }
@@ -354,21 +354,21 @@ const runOutput = (
       });
     }
 
-    if (!request.stationId || !request.blockId) {
+    if (!request.hostId || !request.blockId) {
       return Trails.Result.err(
         new Trails.ValidationError(
-          'screen output mode requires stationId and blockId'
+          'screen output mode requires hostId and blockId'
         )
       );
     }
     const identity = identityStoreResource.from(context);
-    const workspace = getOwnedRexWorkspace(identity, request.stationId);
+    const workspace = getOwnedRexWorkspace(identity, request.hostId);
     if (workspace.isErr()) {
       return workspace;
     }
     const capabilities = discoverRexCapabilities(workspace.value.server);
     return inspectTerminalScreen(workspace.value.server, request.blockId, {
-      authorizedBlockIds: activeManagedBlockIds(identity, request.stationId),
+      authorizedBlockIds: activeManagedBlockIds(identity, request.hostId),
       authorizedSessionId: workspace.value.sessionId,
       capabilities,
       expectedInstanceId: workspace.value.instanceId,

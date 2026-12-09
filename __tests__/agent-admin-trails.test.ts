@@ -26,14 +26,14 @@ describe('agent admin trails', () => {
 
   test('registers observe-only and authorizes manage through explicit inputs', async () => {
     const identity = openIdentityStore(':memory:').unwrap();
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
     const resources = { [identityStoreResource.id]: identity };
     const registrationInput: AgentRegistrationInput = {
       alias: 'reviewer',
+      hostId: host.id,
       nativeSessionId,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     };
     const registered = await executeTrail(agentRegister, registrationInput, {
       resources,
@@ -54,11 +54,11 @@ describe('agent admin trails', () => {
       canonicalConversationId: registration?.canonicalConversationId ?? '',
       confirm: true,
       expectedGeneration: 0,
+      hostId: host.id,
       nativeSessionId,
       operatorReference: 'terminal:operator-approval-1',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     } satisfies AuthorizeAgentInput;
     const authorized = await executeTrail(agentAuthorize, authorizationInput, {
       resources,
@@ -77,11 +77,11 @@ describe('agent admin trails', () => {
       canonicalConversationId: `rs_${'0'.repeat(25)}1`,
       confirm: false,
       expectedGeneration: 0,
+      hostId: `ho_${'0'.repeat(25)}1`,
       nativeSessionId,
       operatorReference: 'terminal:operator-approval-1',
       profileKey: 'default',
       provider: 'codex',
-      stationId: `st_${'0'.repeat(25)}1`,
     });
 
     expect(validated.isErr()).toBe(true);
@@ -89,10 +89,10 @@ describe('agent admin trails', () => {
 
   test('matches the identity store alias grammar at the authored boundary', () => {
     const input = {
+      hostId: `ho_${'0'.repeat(25)}1`,
       nativeSessionId,
       profileKey: 'default',
       provider: 'codex',
-      stationId: `st_${'0'.repeat(25)}1`,
     };
 
     expect(

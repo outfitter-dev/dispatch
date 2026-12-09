@@ -8,15 +8,13 @@ import { openIdentityStore } from '../src/store/identity/store.js';
 test('retries a failed load with the same attempt and holds a lost prompt response', async () => {
   const identity = openIdentityStore(':memory:').unwrap();
   try {
-    const { id: stationId } = identity
-      .ensureStation({ name: 'local' })
-      .unwrap();
+    const { id: hostId } = identity.ensureHost({ name: 'local' }).unwrap();
     const sender = identity
       .registerConversation({
+        hostId,
         nativeConversationId: 'test-sender',
         profileKey: 'default',
         provider: 'codex',
-        stationId,
       })
       .unwrap().conversation;
     const launched = await launchAntigravity(
@@ -24,9 +22,9 @@ test('retries a failed load with the same attempt and holds a lost prompt respon
       {
         cwd: '/tmp',
         executable: '/bin/agy',
+        hostId,
         name: 'reviewer',
         profile: 'dis132',
-        stationId,
       },
       () => Promise.resolve('exact-session')
     );
@@ -34,9 +32,9 @@ test('retries a failed load with the same attempt and holds a lost prompt respon
     expect(
       identity
         .resolveConversation({
+          hostId,
           provider: 'antigravity',
           reference: 'reviewer',
-          stationId,
         })
         .unwrap().id
     ).toBe(enrollment.id);
@@ -45,10 +43,10 @@ test('retries a failed load with the same attempt and holds a lost prompt respon
       .send({
         activation: 'request_delivery',
         body: 'synthetic payload',
+        hostId,
         idempotencyKey: 'delivery-test-message',
         recipientReference: enrollment.id,
         senderActorId: sender.id,
-        stationId,
       })
       .unwrap();
     let sessions = 0;
@@ -75,7 +73,7 @@ test('retries a failed load with the same attempt and holds a lost prompt respon
       idempotencyKey: 'delivery-test-attempt',
       identity,
       inbox,
-      localStationId: stationId,
+      localHostId: hostId,
       message,
     };
     const failedLoad = await deliverAntigravityMessage({

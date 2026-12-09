@@ -43,16 +43,16 @@ const setup = () => {
   const identity = openIdentityStore(
     join(directory, 'dispatch.sqlite')
   ).unwrap();
-  const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+  const host = identity.ensureHost({ name: 'Studio' }).unwrap();
   const observations = new ObservationStore(identity, {
     clock: () => '2026-10-26T22:00:00.000Z',
   });
   const input = {
+    hostId: host.id,
     key: 'codex-hook-test',
     path,
     profileKey: 'default',
     provider: 'codex',
-    stationId: station.id,
   } as const;
   return { directory, identity, input, observations, path };
 };
@@ -105,14 +105,14 @@ describe('hook file ingress recovery and file safety', () => {
               throw new Error('missing FIFO probe path');
             }
             const identity = openIdentityStore(databasePath).unwrap();
-            const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+            const host = identity.ensureHost({ name: 'Studio' }).unwrap();
             const observations = new ObservationStore(identity);
             const result = importHookFile(observations, {
               key: 'fifo-probe',
               path: fifoPath,
               profileKey: 'default',
               provider: 'codex',
-              stationId: station.id,
+              hostId: host.id,
             });
             const database = identity.databaseConnection();
             const count = (table) =>

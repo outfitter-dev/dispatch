@@ -5,7 +5,7 @@ import * as Trails from '@ontrails/core';
 import type { IdentityIdKind } from './types.js';
 
 const alphabet = '0123456789abcdefghjkmnpqrstvwxyz';
-const canonicalPattern = /^(rs|st)_[0-7][0-9a-hjkmnp-tv-z]{25}$/;
+const canonicalPattern = /^(rs|ho|st)_[0-7][0-9a-hjkmnp-tv-z]{25}$/;
 
 export const createIdentityId = (kind: IdentityIdKind): string => {
   let value = BigInt(`0x${randomBytes(16).toString('hex')}`);
@@ -21,7 +21,11 @@ export const validateIdentityId = (
   value: string,
   kind: IdentityIdKind
 ): Trails.Result<string, Trails.ValidationError> => {
-  if (!canonicalPattern.test(value) || !value.startsWith(`${kind}_`)) {
+  const matchesKind =
+    kind === 'ho'
+      ? value.startsWith('ho_') || value.startsWith('st_')
+      : value.startsWith(`${kind}_`);
+  if (!canonicalPattern.test(value) || !matchesKind) {
     return Trails.Result.err(
       new Trails.ValidationError(`Invalid ${kind} identity`)
     );

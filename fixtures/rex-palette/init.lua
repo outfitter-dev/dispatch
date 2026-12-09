@@ -13,7 +13,7 @@
 --   DISPATCH_REX_PALETTE = {
 --     bun_bin = "/opt/homebrew/bin/bun",
 --     repo_dir = "/absolute/path/to/dispatch-next",
---     station_id = "st_...",
+--     host_id = "ho_...",
 --     db_path = "/path/to/dispatch.sqlite",
 --     server = "unix:///path/to/rex.sock",
 --     actor_id = "rs_...",
@@ -51,7 +51,7 @@ local function palette_config()
     float_bounds = cfg.float_bounds or { x = 0.08, y = 0.08, w = 0.84, h = 0.84 },
     operator_reference = cfg.operator_reference or "rex-palette",
     server = cfg.server or os.getenv("DISPATCH_REX_SERVER") or os.getenv("REX_SERVER"),
-    station_id = cfg.station_id or os.getenv("DISPATCH_STATION_ID"),
+    host_id = cfg.host_id or cfg.station_id or os.getenv("DISPATCH_HOST_ID") or os.getenv("DISPATCH_STATION_ID"),
     timeout_seconds = cfg.timeout_seconds or 15,
     tui_bin = tui_bin,
   }
@@ -221,7 +221,7 @@ local function collect_workers(ctx, cfg)
         local block_id = (binding and binding.rexBlockId) or agent.rexBlockId
         local session_id = (binding and binding.rexSessionId) or agent.rexSessionId
         local instance_id = (binding and binding.rexInstanceId) or agent.rexInstanceId
-        local station_id = agent.stationId or cfg.station_id
+        local host_id = agent.hostId or cfg.host_id
         local agent_id = agent.id or agent.canonicalConversationId or block_id
         if agent_id and not seen_ids[agent_id] then
           seen_ids[agent_id] = true
@@ -246,7 +246,7 @@ local function collect_workers(ctx, cfg)
             instance_id = instance_id,
             placement = block_id and "live" or "registered",
             session_id = session_id,
-            station_id = station_id,
+            host_id = host_id,
             subtitle = table.concat(subtitle_parts, " · "),
             title = tostring(title),
           }
@@ -567,16 +567,16 @@ rex.action{
 
 -- 4. dispatch.spawn -> rex.action "dispatch_spawn"
 rex.action{
-  args = { cwd = "string?", placement = "string?", station_id = "string?", task = "string?" },
+  args = { cwd = "string?", placement = "string?", host_id = "string?", task = "string?" },
   category = "Dispatch",
   description = "Prompt for task and working directory and spawn a new Codex worker via Dispatch CLI (catalog: dispatch.spawn)",
   keywords = "dispatch spawn start codex worker agent new",
   name = "dispatch_spawn",
   run = function(ctx, args)
     local cfg = palette_config()
-    local station_id = args.station_id or cfg.station_id
-    if not station_id or #trim(station_id) == 0 then
-      error("dispatch.spawn requires station_id (configure DISPATCH_REX_PALETTE.station_id, DISPATCH_STATION_ID, or pass station_id=...)", 0)
+    local host_id = args.host_id or cfg.host_id
+    if not host_id or #trim(host_id) == 0 then
+      error("dispatch.spawn requires host_id (configure DISPATCH_REX_PALETTE.host_id, DISPATCH_HOST_ID, or pass host_id=...)", 0)
     end
     local task = args.task
     if not task or #trim(task) == 0 then
@@ -616,8 +616,8 @@ rex.action{
       "runtime",
       "agent",
       "start",
-      "--station-id",
-      trim(station_id),
+      "--host-id",
+      trim(host_id),
       "--cwd",
       cwd,
       "--initial-prompt",
@@ -641,7 +641,7 @@ rex.action{
       catalog_id = "dispatch.spawn",
       cwd = cwd,
       parsed = parse_json_output(res.output),
-      station_id = trim(station_id),
+      host_id = trim(host_id),
       task = task,
       transport = res.transport,
     }
@@ -760,7 +760,7 @@ rex.action{
     expected_process_pid = "number?",
     expected_session_id = "string?",
     mode = "string?",
-    station_id = "string?",
+    host_id = "string?",
     target = "string?",
   },
   category = "Dispatch",
@@ -792,7 +792,7 @@ rex.action{
       end
     end
 
-    local station_id = args.station_id or (selected_worker and selected_worker.station_id) or cfg.station_id
+    local host_id = args.host_id or (selected_worker and selected_worker.host_id) or cfg.host_id
     local block_id = args.expected_block_id or (selected_worker and selected_worker.block_id)
     local session_id = args.expected_session_id or (selected_worker and selected_worker.session_id) or ctx.session_id
     local instance_id = args.expected_instance_id or (selected_worker and selected_worker.instance_id)
@@ -803,8 +803,8 @@ rex.action{
       end
     end
 
-    if not station_id or #trim(station_id) == 0 then
-      error("dispatch.stop requires station_id for " .. tostring(conversation_id), 0)
+    if not host_id or #trim(host_id) == 0 then
+      error("dispatch.stop requires host_id for " .. tostring(conversation_id), 0)
     end
     if not block_id or #trim(block_id) == 0 then
       error("dispatch.stop requires a live bound Rex block for " .. tostring(conversation_id), 0)
@@ -867,8 +867,8 @@ rex.action{
       "runtime",
       "agent",
       "stop",
-      "--station-id",
-      trim(station_id),
+      "--host-id",
+      trim(host_id),
       "--conversation-id",
       trim(conversation_id),
       "--expected-instance-id",
@@ -938,9 +938,9 @@ rex.action{
       cfg.attention_label,
       "--json",
     }
-    if cfg.station_id then
-      argv[#argv + 1] = "--station-id"
-      argv[#argv + 1] = cfg.station_id
+    if cfg.host_id then
+      argv[#argv + 1] = "--host-id"
+      argv[#argv + 1] = cfg.host_id
     end
     if cfg.db_path then
       argv[#argv + 1] = "--db"

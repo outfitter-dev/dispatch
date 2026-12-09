@@ -40,13 +40,18 @@ const runLifecycleChannel = async (): Promise<void> => {
   }
   const identityStore = opened.value;
   try {
-    const station = identityStore
-      .ensureStation({ name: process.env.DISPATCH_STATION_NAME ?? 'local' })
+    const host = identityStore
+      .ensureHost({
+        name:
+          process.env.DISPATCH_HOST_NAME ??
+          process.env.DISPATCH_STATION_NAME ??
+          'local',
+      })
       .unwrap();
     const shim = createClaudeLifecycleChannelShim({
       hookStateDir: defaultHookStateDir(process.env),
+      hostId: host.id,
       identity: identityStore,
-      stationId: station.id,
     });
     const shutdown = shutdownRequested();
     const connected = await shim.connect();

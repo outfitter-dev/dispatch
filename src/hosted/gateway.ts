@@ -7,17 +7,15 @@ const ackResult = z.strictObject({ acknowledged: invocationId });
 export const createHostedGateway = (
   origin: string,
   token: string,
-  station: string
+  host: string
 ) => {
-  const stationPath = `/stations/${station}`;
+  const hostPath = `/hosts/${host}`;
   const pullResult = z.strictObject({
     invocation: z
       .strictObject({
+        host: z.literal(host),
         id: invocationId,
-        kind: z.literal(
-          station === 'probe' ? 'transport_probe' : 'system_status'
-        ),
-        station: z.literal(station),
+        kind: z.literal(host === 'probe' ? 'transport_probe' : 'system_status'),
       })
       .nullable(),
   });
@@ -33,7 +31,7 @@ export const createHostedGateway = (
     gateway.hash ||
     !token.trim()
   ) {
-    throw new Error('Set a gateway HTTPS origin and a station token');
+    throw new Error('Set a gateway HTTPS origin and a host token');
   }
   const request = async (
     path: string,
@@ -55,17 +53,16 @@ export const createHostedGateway = (
   return {
     async acknowledge(id: string, signal: AbortSignal) {
       const reply = ackResult.parse(
-        await request(`${stationPath}/ack/${id}`, 'POST', signal)
+        await request(`${hostPath}/ack/${id}`, 'POST', signal)
       );
       if (reply.acknowledged !== id) {
         throw new Error('Hosted gateway ACK did not match the invocation');
       }
     },
     async pull(signal: AbortSignal) {
-      return pullResult.parse(await request(stationPath, 'GET', signal))
+      return pullResult.parse(await request(hostPath, 'GET', signal))
         .invocation;
     },
-    scope:
-      station === 'probe' ? gateway.origin : new URL(stationPath, gateway).href,
+    scope: host === 'probe' ? gateway.origin : new URL(hostPath, gateway).href,
   };
 };

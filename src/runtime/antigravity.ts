@@ -10,7 +10,7 @@ type AntigravityRequest = Readonly<{
   executable: string;
   name: string;
   profile: string;
-  stationId: string;
+  hostId: string;
 }>;
 
 type Enrollment = AntigravityRequest &
@@ -23,7 +23,7 @@ type Enrollment = AntigravityRequest &
 const prepare = (store: IdentityStore) => {
   const db = store.databaseConnection();
   db.run(`CREATE TABLE IF NOT EXISTS antigravity_enrollments (
-    station_id TEXT NOT NULL REFERENCES stations(id),
+    host_id TEXT NOT NULL REFERENCES hosts(id),
     normalized_name TEXT NOT NULL,
     name TEXT NOT NULL,
     id TEXT NOT NULL UNIQUE,
@@ -32,7 +32,7 @@ const prepare = (store: IdentityStore) => {
     profile TEXT NOT NULL,
     native_session_id TEXT,
     state TEXT NOT NULL CHECK (state IN ('pending', 'ready', 'loading')),
-    PRIMARY KEY (station_id, normalized_name),
+    PRIMARY KEY (host_id, normalized_name),
     UNIQUE (profile, native_session_id),
     CHECK ((state = 'pending') = (native_session_id IS NULL))
   ) STRICT`);
@@ -41,17 +41,17 @@ const prepare = (store: IdentityStore) => {
 
 const lookup = (
   db: ReturnType<typeof prepare>,
-  stationId: string,
+  hostId: string,
   normalized: string
 ) =>
   db
     .query<
       Enrollment,
       [string, string]
-    >(`SELECT station_id AS stationId, name, id, cwd,
+    >(`SELECT host_id AS hostId, name, id, cwd,
     executable, profile, native_session_id AS nativeSessionId, state FROM antigravity_enrollments
-    WHERE station_id = ? AND normalized_name = ?`)
-    .get(stationId, normalized);
+    WHERE host_id = ? AND normalized_name = ?`)
+    .get(hostId, normalized);
 
 const conflict = (message: string) =>
   Trails.Result.err(new Trails.ConflictError(message));
@@ -78,10 +78,10 @@ const attachActor = (
 ) =>
   transactionResult(store.databaseConnection(), () => {
     const nativeKey = {
+      hostId: enrollment.hostId,
       nativeConversationId,
       profileKey: enrollment.profile,
       provider: 'antigravity' as const,
-      stationId: enrollment.stationId,
     };
     const registered = store.registerConversation(
       { ...nativeKey, alias: enrollment.name },
@@ -116,23 +116,18 @@ export const claimAntigravityDelivery = (
     actorId: string;
     nativeSessionId: string;
     profile: string;
-    stationId: string;
+    hostId: string;
   }
 ) => {
   const db = prepare(store);
   return db
     .query<Enrollment, [string, string, string, string]>(
       `UPDATE antigravity_enrollments SET state = 'loading'
-    WHERE id = ? AND station_id = ? AND profile = ? AND native_session_id = ? AND state = 'ready'
-    RETURNING station_id AS stationId, name, id, cwd, executable, profile,
+    WHERE id = ? AND host_id = ? AND profile = ? AND native_session_id = ? AND state = 'ready'
+    RETURNING host_id AS hostId, name, id, cwd, executable, profile,
       native_session_id AS nativeSessionId, state`
     )
-    .get(
-      target.actorId,
-      target.stationId,
-      target.profile,
-      target.nativeSessionId
-    );
+    .get(target.actorId, target.hostId, target.profile, target.nativeSessionId);
 };
 
 export const releaseAntigravityDelivery = (
@@ -149,7 +144,7 @@ export const releaseAntigravityDelivery = (
 
 export const readAntigravity = (
   store: IdentityStore,
-  stationId: string,
+  hostId: string,
   name: string
 ) => {
   const alias = normalizeAlias(name);
@@ -163,7 +158,7 @@ export const readAntigravity = (
     )
     .get();
   const row =
-    exists === null ? null : lookup(db, stationId, alias.value.normalized);
+    exists === null ? null : lookup(db, hostId, alias.value.normalized);
   return row === null
     ? Trails.Result.err(
         new Trails.NotFoundError('Antigravity enrollment not found')
@@ -178,15 +173,15 @@ const claim = (
 ) =>
   db
     .transaction(() => {
-      const existing = lookup(db, request.stationId, normalized);
+      const existing = lookup(db, request.hostId, normalized);
       if (existing === null) {
         const id = createIdentityId('rs');
         db.run(
           `INSERT INTO antigravity_enrollments
-        (station_id, normalized_name, name, id, cwd, executable, profile, state)
+        (host_id, normalized_name, name, id, cwd, executable, profile, state)
         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
           [
-            request.stationId,
+            request.hostId,
             normalized,
             request.name,
             id,

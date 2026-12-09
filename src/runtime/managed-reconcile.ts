@@ -2,6 +2,7 @@ import * as Trails from '@ontrails/core';
 import { z } from 'zod';
 
 import { internalError } from '../store/identity/errors.js';
+import { normalizeLegacyStationIntentJson } from '../store/identity/host-migration.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import type {
   ManagedLaunchTarget,
@@ -85,7 +86,7 @@ export const managedReconciliationSchema = z.object({
 
 export const recentManagedClosures = (
   identity: IdentityStore,
-  stationId: string
+  hostId: string
 ): readonly ManagedReconciliation[] => {
   const database = identity.databaseConnection();
   if (
@@ -100,11 +101,11 @@ export const recentManagedClosures = (
   return database
     .query<{ evidence: string }, [string]>(
       `SELECT r.evidence FROM managed_rex_reconciliations r
-       JOIN managed_rex_launches l USING (station_id, idempotency_key)
-       WHERE r.station_id = ? AND l.state = 'closed'
+       JOIN managed_rex_launches l USING (host_id, idempotency_key)
+       WHERE r.host_id = ? AND l.state = 'closed'
        ORDER BY r.rowid DESC LIMIT 20`
     )
-    .all(stationId)
+    .all(hostId)
     .map(({ evidence }) =>
       managedReconciliationSchema.parse(JSON.parse(evidence))
     );
@@ -193,7 +194,7 @@ const classify = (
 /** Records observed lifecycle facts. Rex owns automatic pane closure on program exit. */
 export const reconcileManagedLaunches = (
   identity: IdentityStore,
-  stationId: string,
+  hostId: string,
   client: ManagedReconcileClient
 ): Trails.Result<readonly ManagedReconciliation[], Trails.TrailsError> => {
   try {
@@ -208,19 +209,19 @@ export const reconcileManagedLaunches = (
     }
     migrateManagedLaunches(database);
     database.run(`CREATE TABLE IF NOT EXISTS managed_rex_reconciliations (
-      station_id TEXT NOT NULL,
+      host_id TEXT NOT NULL,
       idempotency_key TEXT NOT NULL,
       evidence TEXT NOT NULL,
-      PRIMARY KEY(station_id, idempotency_key),
-      FOREIGN KEY(station_id, idempotency_key) REFERENCES managed_rex_launches(station_id, idempotency_key)
+      PRIMARY KEY(host_id, idempotency_key),
+      FOREIGN KEY(host_id, idempotency_key) REFERENCES managed_rex_launches(host_id, idempotency_key)
     ) STRICT`);
     const launches = database
       .query<LaunchRow, [string]>(
         `SELECT idempotency_key AS idempotencyKey, conversation_id AS conversationId,
        generation, intent, receipt, state FROM managed_rex_launches
-       WHERE station_id = ? AND state <> 'closed' ORDER BY idempotency_key`
+       WHERE host_id = ? AND state <> 'closed' ORDER BY idempotency_key`
       )
-      .all(stationId);
+      .all(hostId);
     const results: ManagedReconciliation[] = [];
     for (const launch of launches) {
       let observation: Pick<
@@ -234,7 +235,7 @@ export const reconcileManagedLaunches = (
       if (launch.receipt !== null) {
         try {
           const { target }: { target: ManagedLaunchTarget } = JSON.parse(
-            launch.intent
+            normalizeLegacyStationIntentJson(launch.intent)
           );
           const receipt: unknown = JSON.parse(launch.receipt);
           const runtime = runtimeSchema.safeParse(receipt);
@@ -242,7 +243,7 @@ export const reconcileManagedLaunches = (
             ? runtime.data
             : windowSchema.parse(receipt);
           if (
-            target.stationId === stationId &&
+            target.hostId === hostId &&
             target.canonicalConversationId === launch.conversationId &&
             target.generation === launch.generation
           ) {
@@ -270,11 +271,11 @@ export const reconcileManagedLaunches = (
       }
       database.transaction(() => {
         const updated = database.run(
-          `UPDATE managed_rex_launches SET state = ? WHERE station_id = ? AND idempotency_key = ?
+          `UPDATE managed_rex_launches SET state = ? WHERE host_id = ? AND idempotency_key = ?
            AND state = ? AND intent = ? AND receipt IS ?`,
           [
             result.lifecycleClosed ? 'closed' : launch.state,
-            stationId,
+            hostId,
             launch.idempotencyKey,
             launch.state,
             launch.intent,
@@ -285,9 +286,9 @@ export const reconcileManagedLaunches = (
           throw new Error('Managed launch changed during reconciliation');
         }
         database.run(
-          `INSERT INTO managed_rex_reconciliations (station_id, idempotency_key, evidence)
-           VALUES (?, ?, ?) ON CONFLICT(station_id, idempotency_key) DO UPDATE SET evidence = excluded.evidence`,
-          [stationId, launch.idempotencyKey, JSON.stringify(result)]
+          `INSERT INTO managed_rex_reconciliations (host_id, idempotency_key, evidence)
+           VALUES (?, ?, ?) ON CONFLICT(host_id, idempotency_key) DO UPDATE SET evidence = excluded.evidence`,
+          [hostId, launch.idempotencyKey, JSON.stringify(result)]
         );
       })();
       results.push(result);

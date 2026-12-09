@@ -62,7 +62,7 @@ export type DispatchLifecycleEvent = Readonly<{
   kind: DispatchLifecycleEventKind;
   occurredAt: string;
   provider: Provider | null;
-  stationId: string;
+  hostId: string;
 }>;
 
 export type LifecycleEventListener = (
@@ -106,7 +106,7 @@ export type WorkerDaemonOptions = Readonly<{
   screenProbe?: ScreenTailProbe;
   spawnRexEvents?: (command: readonly string[]) => RexEventProcess;
   startRexEventStream?: boolean;
-  stationId: string;
+  hostId: string;
   stopClient?: AgentStopClient;
   submitCodexQueue?: CodexQueueSubmitter;
   webhookEmitter?: LifecycleWebhookEmitter;
@@ -115,7 +115,7 @@ export type WorkerDaemonOptions = Readonly<{
 export interface WorkerDaemonHandle {
   readonly draftWaitGuard: HumanDraftWaitGuard;
   readonly hookStateDir: string;
-  readonly stationId: string;
+  readonly hostId: string;
   onLifecycleEvent(listener: LifecycleEventListener): () => void;
   runTick(): Promise<WorkerDaemonTickSummary>;
   stop(): Promise<void>;
@@ -338,11 +338,11 @@ export const startWorkerDaemon = (
   const ensureCursorTable = (): void => {
     database.run(`
       CREATE TABLE IF NOT EXISTS worker_event_cursors (
-        station_id TEXT NOT NULL,
+        host_id TEXT NOT NULL,
         source TEXT NOT NULL,
         last_cursor INTEGER NOT NULL CHECK(last_cursor >= 0),
         updated_at TEXT NOT NULL,
-        PRIMARY KEY(station_id, source)
+        PRIMARY KEY(host_id, source)
       ) STRICT
     `);
   };
@@ -357,25 +357,25 @@ export const startWorkerDaemon = (
     const existing = database
       .query<{ last_cursor: number }, [string, string]>(
         `SELECT last_cursor FROM worker_event_cursors
-         WHERE station_id = ? AND source = ?`
+         WHERE host_id = ? AND source = ?`
       )
-      .get(options.stationId, source);
+      .get(options.hostId, source);
     if (existing !== null) {
       return existing.last_cursor;
     }
     const nowIso = clock().toISOString();
     database.run(
-      `INSERT INTO worker_event_cursors(station_id, source, last_cursor, updated_at)
+      `INSERT INTO worker_event_cursors(host_id, source, last_cursor, updated_at)
        VALUES (?, ?, ?, ?)
-       ON CONFLICT(station_id, source) DO NOTHING`,
-      [options.stationId, source, currentMax, nowIso]
+       ON CONFLICT(host_id, source) DO NOTHING`,
+      [options.hostId, source, currentMax, nowIso]
     );
     const saved = database
       .query<{ last_cursor: number }, [string, string]>(
         `SELECT last_cursor FROM worker_event_cursors
-         WHERE station_id = ? AND source = ?`
+         WHERE host_id = ? AND source = ?`
       )
-      .get(options.stationId, source);
+      .get(options.hostId, source);
     return saved?.last_cursor ?? currentMax;
   };
 
@@ -387,12 +387,12 @@ export const startWorkerDaemon = (
       return;
     }
     database.run(
-      `INSERT INTO worker_event_cursors(station_id, source, last_cursor, updated_at)
+      `INSERT INTO worker_event_cursors(host_id, source, last_cursor, updated_at)
        VALUES (?, ?, ?, ?)
-       ON CONFLICT(station_id, source) DO UPDATE SET
+       ON CONFLICT(host_id, source) DO UPDATE SET
          last_cursor = CASE WHEN excluded.last_cursor > worker_event_cursors.last_cursor THEN excluded.last_cursor ELSE worker_event_cursors.last_cursor END,
          updated_at = excluded.updated_at`,
-      [options.stationId, source, value, clock().toISOString()]
+      [options.hostId, source, value, clock().toISOString()]
     );
   };
 
@@ -457,7 +457,7 @@ export const startWorkerDaemon = (
     if (options.rexServer !== undefined) {
       return options.rexServer;
     }
-    const workspace = getOwnedRexWorkspace(options.identity, options.stationId);
+    const workspace = getOwnedRexWorkspace(options.identity, options.hostId);
     return workspace.isOk() ? workspace.value.server : null;
   };
 
@@ -505,11 +505,11 @@ export const startWorkerDaemon = (
       const day = dayFromPath(filePath);
       for (const provider of HOOK_PROVIDERS) {
         const result = importHookFile(observations, {
+          hostId: options.hostId,
           key: canonicalHookSourceKey(provider, filePath, day),
           path: filePath,
           profileKey: 'default',
           provider,
-          stationId: options.stationId,
         });
         if (result.isOk()) {
           ingested += result.value.observations;
@@ -592,10 +592,10 @@ export const startWorkerDaemon = (
               : null,
           detail: { ...detail, hookEventName: row.event_name },
           eventId: `obs:${row.sequence}`,
+          hostId: options.hostId,
           kind,
           occurredAt: row.captured_at,
           provider: row.provider,
-          stationId: options.stationId,
         },
         { source: 'observations', value: row.sequence }
       );
@@ -656,10 +656,10 @@ export const startWorkerDaemon = (
             replyMessageId: row.related_message_id,
           },
           eventId: `reply:${row.id}`,
+          hostId: options.hostId,
           kind: 'session.replied',
           occurredAt: row.recorded_at,
           provider: null,
-          stationId: options.stationId,
         },
         { source: 'replies', value: row.id }
       );
@@ -687,7 +687,7 @@ export const startWorkerDaemon = (
             m.recipient_binding_generation IS NULL
             OR rb.generation = m.recipient_binding_generation
           )
-         WHERE m.station_id = ?
+         WHERE m.host_id = ?
            AND m.activation = 'request_delivery'
            AND m.recipient_provider = 'codex'
            AND m.recipient_profile_key = 'default'
@@ -710,7 +710,7 @@ export const startWorkerDaemon = (
          ORDER BY m.created_at ASC, m.id ASC
          LIMIT 200`
       )
-      .all(options.stationId);
+      .all(options.hostId);
 
     let delivered = 0;
     let deferred = 0;
@@ -760,7 +760,7 @@ export const startWorkerDaemon = (
         codexPath: options.codexPath,
         idempotencyKey: `daemon-auto:${row.id}`,
         inbox,
-        localStationId: options.stationId,
+        localHostId: options.hostId,
         messageId: row.id,
         submit: options.submitCodexQueue,
       });
@@ -777,10 +777,10 @@ export const startWorkerDaemon = (
             status: attempt.value.status,
           },
           eventId: `deliver:${attempt.value.id}`,
+          hostId: options.hostId,
           kind: 'message.delivered',
           occurredAt: clock().toISOString(),
           provider: 'codex',
-          stationId: options.stationId,
         });
         emitted += 1;
       }
@@ -809,10 +809,10 @@ export const startWorkerDaemon = (
             sessionId: event.sessionId,
           },
           eventId: `rex:${event.kind}:${event.blockId}:${occurredAt}`,
+          hostId: options.hostId,
           kind: 'session.blocked',
           occurredAt,
           provider: bound?.provider ?? null,
-          stationId: options.stationId,
         });
         if (bound !== null) {
           notifyParentOfChildTransition(options.identity, inbox, {
@@ -841,6 +841,7 @@ export const startWorkerDaemon = (
     rexStream = createRexEventReconciler({
       client:
         options.reconcileClient ?? createRexManagedReconcileClient(server),
+      hostId: options.hostId,
       identity: options.identity,
       onEvent: handleRexEvent,
       onReconciled: async (trigger, results) => {
@@ -865,10 +866,10 @@ export const startWorkerDaemon = (
                 trigger: trigger.kind,
               },
               eventId: `rex-exit:${item.idempotencyKey}:${item.generation}`,
+              hostId: options.hostId,
               kind: 'session.exited',
               occurredAt: clock().toISOString(),
               provider: null,
-              stationId: options.stationId,
             });
             if (!observeOnly) {
               notifyParentOfChildTransition(options.identity, inbox, {
@@ -884,7 +885,6 @@ export const startWorkerDaemon = (
       onStateChange: options.onRexStreamState,
       server,
       spawn: options.spawnRexEvents,
-      stationId: options.stationId,
     });
   };
 
@@ -954,6 +954,7 @@ export const startWorkerDaemon = (
   return {
     draftWaitGuard,
     hookStateDir,
+    hostId: options.hostId,
     onLifecycleEvent: (listener) => {
       listeners.add(listener);
       return () => {
@@ -961,7 +962,6 @@ export const startWorkerDaemon = (
       };
     },
     runTick,
-    stationId: options.stationId,
     stop: async () => {
       stopped = true;
       if (timer !== null) {

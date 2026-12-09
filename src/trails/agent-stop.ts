@@ -16,10 +16,10 @@ import { identityStoreResource } from '../services/identity.js';
 import { observationStoreFrom } from '../services/observations.js';
 import { internalError } from '../store/identity/errors.js';
 
-const stationIdSchema = z
+const hostIdSchema = z
   .string()
-  .regex(/^st_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
-  .describe('Exact station with an existing Dispatch-owned Rex workspace');
+  .regex(/^(ho|st)_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+  .describe('Exact host with an existing Dispatch-owned Rex workspace');
 
 const conversationIdSchema = z
   .string()
@@ -74,13 +74,13 @@ const stopInput = z.object({
     .max(60_000)
     .default(DEFAULT_GRACEFUL_STOP_TIMEOUT_MS)
     .describe('Wait timeout for cross-session block absence confirmation'),
+  hostId: hostIdSchema,
   operatorReference: z
     .string()
     .trim()
     .min(1)
     .max(256)
     .describe('Reference to operator approval for stopping this session'),
-  stationId: stationIdSchema,
 });
 
 const stopOutput = z.object({
@@ -108,7 +108,7 @@ const runStop = async (
 ): Promise<Trails.Result<StopAgentReceipt, Trails.TrailsError>> => {
   try {
     const identity = identityStoreResource.from(context);
-    const workspace = getOwnedRexWorkspace(identity, request.stationId);
+    const workspace = getOwnedRexWorkspace(identity, request.hostId);
     if (workspace.isErr()) {
       return workspace;
     }

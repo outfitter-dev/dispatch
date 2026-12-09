@@ -60,7 +60,7 @@ chmod 600 /absolute/private-inputs.json
 DIS105_EXECUTE=1 ./run.sh bootstrap /absolute/private-inputs.json
 ```
 
-Bootstrap verifies the exact clean commit, Rex instance, and the exact `radio-test` session ID/name pair. It creates a `0700` run directory, station, database, and provider registrations through public CLI contracts. It does not authorize, launch, deliver, reconcile, or clean up a provider.
+Bootstrap verifies the exact clean commit, Rex instance, and the exact `radio-test` session ID/name pair. It creates a `0700` run directory, host, database, and provider registrations through public CLI contracts. It does not authorize, launch, deliver, reconcile, or clean up a provider.
 
 Export the receipt fields for subsequent commands:
 
@@ -75,7 +75,7 @@ export REX_SERVER='unix:///absolute/path/to/rex/server.sock'
 export REX_SESSION_ID='session:exact-radio-test-id'
 export REX_INSTANCE_ID="$(jq -er '.rex.instanceId' "$PRIVATE_INPUTS")"
 export REX_SERVER_LABEL="$(jq -er '.rex.serverLabel' "$PRIVATE_INPUTS")"
-export STATION_ID="$(jq -er '.station.id' "$RUN_ROOT/bootstrap.json")"
+export HOST_ID="$(jq -er '.host.id' "$RUN_ROOT/bootstrap.json")"
 export CLAUDE_ACTOR_ID="$(jq -er '.claude.registration.canonicalConversationId' "$RUN_ROOT/bootstrap.json")"
 export CODEX_ACTOR_ID="$(jq -er '.codex.registration.canonicalConversationId' "$RUN_ROOT/bootstrap.json")"
 ```
@@ -160,7 +160,7 @@ export DISPATCH_CODEX_PATH=/absolute/path/to/codex
 "$BUN_PATH" bin/cli.ts message deliver \
   --actor-id "$CLAUDE_ACTOR_ID" \
   --message-id "$MESSAGE_ID" \
-  --local-station-id "$STATION_ID" \
+  --local-host-id "$HOST_ID" \
   --idempotency-key fixture-c2x-delivery-v1 \
   --operator-reference fixture:c2x:deliver >"$RUN_ROOT/c2x-deliver.json"
 ```
@@ -184,7 +184,7 @@ export DISPATCH_CLAUDE_CHANNEL_SOCKET="$RUN_ROOT/claude-generation-1.sock"
 "$BUN_PATH" bin/cli.ts message deliver \
   --actor-id "$CODEX_ACTOR_ID" \
   --message-id "$CLAUDE_MESSAGE_ID" \
-  --local-station-id "$STATION_ID" \
+  --local-host-id "$HOST_ID" \
   --idempotency-key fixture-x2c-delivery-v1 \
   --operator-reference fixture:x2c:deliver >"$RUN_ROOT/x2c-deliver.json"
 ```
@@ -250,7 +250,7 @@ LOST_MESSAGE_ID="$(jq -er '.message.id' "$RUN_ROOT/synthetic-lost-message.json")
 
 "$BUN_PATH" bin/cli.ts message deliver \
   --actor-id "$CLAUDE_ACTOR_ID" --message-id "$LOST_MESSAGE_ID" \
-  --local-station-id "$STATION_ID" \
+  --local-host-id "$HOST_ID" \
   --idempotency-key fixture-synthetic-lost-delivery-v1 \
   --operator-reference fixture:synthetic-lost:first >"$RUN_ROOT/synthetic-lost-first.json"
 [[ "$(<"$SYNTHETIC_COUNTER")" == 1 ]]
@@ -258,7 +258,7 @@ LOST_MESSAGE_ID="$(jq -er '.message.id' "$RUN_ROOT/synthetic-lost-message.json")
 # Exact duplicate: same attempt/state and counter still 1.
 "$BUN_PATH" bin/cli.ts message deliver \
   --actor-id "$CLAUDE_ACTOR_ID" --message-id "$LOST_MESSAGE_ID" \
-  --local-station-id "$STATION_ID" \
+  --local-host-id "$HOST_ID" \
   --idempotency-key fixture-synthetic-lost-delivery-v1 \
   --operator-reference fixture:synthetic-lost:duplicate >"$RUN_ROOT/synthetic-lost-duplicate.json"
 [[ "$(jq -r '.id' "$RUN_ROOT/synthetic-lost-first.json")" == "$(jq -r '.id' "$RUN_ROOT/synthetic-lost-duplicate.json")" ]]
@@ -297,7 +297,7 @@ INTERRUPTED_MESSAGE_ID="$(jq -er '.message.id' "$RUN_ROOT/synthetic-interrupted-
   SYNTHETIC_COUNTER="$SYNTHETIC_COUNTER" \
   "$BUN_PATH" bin/cli.ts message deliver \
   --actor-id "$CLAUDE_ACTOR_ID" --message-id "$INTERRUPTED_MESSAGE_ID" \
-  --local-station-id "$STATION_ID" \
+  --local-host-id "$HOST_ID" \
   --idempotency-key fixture-synthetic-interrupted-delivery-v1 \
   --operator-reference fixture:synthetic-interrupted:first
 
@@ -311,7 +311,7 @@ INTERRUPTED_MESSAGE_ID="$(jq -er '.message.id' "$RUN_ROOT/synthetic-interrupted-
 # counter before recording explicit unknown reconciliation.
 "$BUN_PATH" bin/cli.ts message deliver \
   --actor-id "$CLAUDE_ACTOR_ID" --message-id "$INTERRUPTED_MESSAGE_ID" \
-  --local-station-id "$STATION_ID" \
+  --local-host-id "$HOST_ID" \
   --idempotency-key fixture-synthetic-interrupted-delivery-v1 \
   --operator-reference fixture:synthetic-interrupted:duplicate >"$RUN_ROOT/synthetic-interrupted-duplicate.json"
 [[ "$(wc -l <"$SYNTHETIC_COUNTER" | tr -d ' ')" == 1 ]]
@@ -346,7 +346,7 @@ CLAUDE_PID="$(jq -er '.child.pid' "$RUN_ROOT/stale-owner-process.json")"
 [[ "$(jq -er '.child.cwd' "$RUN_ROOT/stale-owner-process.json")" == "$RUN_ROOT" ]]
 
 "$BUN_PATH" bin/cli.ts agent authorize \
-  --canonical-conversation-id "$CLAUDE_ACTOR_ID" --station-id "$STATION_ID" \
+  --canonical-conversation-id "$CLAUDE_ACTOR_ID" --host-id "$HOST_ID" \
   --provider claude --profile-key default --native-session-id "$CLAUDE_NATIVE_ID" \
   --expected-generation 1 --operator-reference fixture:claude:renew-gen2 \
   --process-pid "$CLAUDE_PID" --rex-block-id "$CLAUDE_BLOCK_ID" \
@@ -357,7 +357,7 @@ export DISPATCH_CLAUDE_CHANNEL_SOCKET="$RUN_ROOT/claude-generation-1.sock"
 set +e
 "$BUN_PATH" bin/cli.ts message deliver \
   --actor-id "$CODEX_ACTOR_ID" --message-id "$FROZEN_GEN1_MESSAGE_ID" \
-  --local-station-id "$STATION_ID" \
+  --local-host-id "$HOST_ID" \
   --idempotency-key fixture-stale-gen1-delivery-v1 \
   --operator-reference fixture:stale-gen1:deliver
 STALE_EXIT=$?
@@ -392,7 +392,7 @@ BUSY_MESSAGE_ID="$(jq -er '.message.id' "$RUN_ROOT/busy-message.json")"
 export DISPATCH_CODEX_PATH="$CODEX_PATH"
 "$BUN_PATH" bin/cli.ts message deliver \
   --actor-id "$CLAUDE_ACTOR_ID" --message-id "$BUSY_MESSAGE_ID" \
-  --local-station-id "$STATION_ID" \
+  --local-host-id "$HOST_ID" \
   --idempotency-key fixture-busy-delivery-v1 \
   --operator-reference fixture:busy:deliver >"$RUN_ROOT/busy-deliver.json"
 ```
@@ -404,7 +404,7 @@ Import bounded hook metadata through the public contract, replace the source fil
 ```sh
 "$BUN_PATH" bin/cli.ts observation import \
   --path "$RUN_ROOT/observation-capture.jsonl" \
-  --provider codex --profile default --station local
+  --provider codex --profile default --host local
 "$BUN_PATH" bin/cli.ts agent show --id "$CODEX_ACTOR_ID"
 ```
 

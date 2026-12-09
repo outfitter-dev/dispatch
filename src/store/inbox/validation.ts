@@ -72,7 +72,7 @@ export const isUnknownReason = (value: string): value is UnknownReason =>
   value === 'timeout';
 
 export const admissionScope = (input: SendMessageInput): string =>
-  `${input.stationId}:${input.senderActorId}`;
+  `${input.hostId}:${input.senderActorId}`;
 
 export const payloadDigest = (input: {
   activation: string;
@@ -81,12 +81,12 @@ export const payloadDigest = (input: {
   recipientReference: string;
   replyTo: string | null;
   senderActorId: string;
-  stationId: string;
+  hostId: string;
 }): string =>
   createHash('sha256')
     .update(
       JSON.stringify([
-        input.stationId,
+        input.hostId,
         input.senderActorId,
         input.recipientProvider,
         input.recipientReference.trim(),

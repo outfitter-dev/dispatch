@@ -13,7 +13,7 @@ DISPATCH_REX_PALETTE = {
   bun_bin = "/opt/homebrew/bin/bun",
   repo_dir = "/absolute/path/to/dispatch-next",
   -- Required for `dispatch_spawn`:
-  station_id = "st_01...",
+  host_id = "ho_01...",
   -- Required for `dispatch_message` (explicit local sender, never inferred from recipient):
   actor_id = "rs_01...",
   -- Optional explicit overrides:

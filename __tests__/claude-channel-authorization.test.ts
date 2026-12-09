@@ -30,22 +30,22 @@ const fixture = (database = ':memory:') => {
     },
   }).unwrap();
   stores.push(identity);
-  const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+  const host = identity.ensureHost({ name: 'Studio' }).unwrap();
   const sender = identity
     .registerConversation({
+      hostId: host.id,
       nativeConversationId: '018f1f04-95d1-7b31-b90f-fdfb913ad650',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     })
     .unwrap().conversation;
   const nativeSessionId = '42cf4487-c0e8-4def-8d0e-8fdabd028286';
   const recipient = identity
     .registerConversation({
+      hostId: host.id,
       nativeConversationId: nativeSessionId,
       profileKey: 'default',
       provider: 'claude',
-      stationId: station.id,
     })
     .unwrap().conversation;
   identity
@@ -53,10 +53,10 @@ const fixture = (database = ':memory:') => {
       authority: 'manage',
       conversationId: recipient.id,
       expectedGeneration: 0,
+      hostId: host.id,
       nativeConversationId: nativeSessionId,
       profileKey: 'default',
       provider: 'claude',
-      stationId: station.id,
     })
     .unwrap();
   const inbox = createInboxStore(identity, {
@@ -68,11 +68,11 @@ const fixture = (database = ':memory:') => {
     .send({
       activation: 'request_delivery',
       body: 'Review the stored request.',
+      hostId: host.id,
       idempotencyKey: 'message-key',
       recipientProvider: 'claude',
       recipientReference: recipient.id,
       senderActorId: sender.id,
-      stationId: station.id,
     })
     .unwrap();
   const attempt = inbox

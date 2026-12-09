@@ -6,7 +6,7 @@ Record the source commit, `agy --version`, `rex version`, and the exact server i
 
 ## Prepare the test session
 
-Create a private working directory containing `proof.txt` with a synthetic marker. Use a separate private Dispatch database through `DISPATCH_NEXT_DB`. Obtain its station ID with `bun bin/cli.ts station ensure`, then create the test workspace through the product.
+Create a private working directory containing `proof.txt` with a synthetic marker. Use a separate private Dispatch database through `DISPATCH_NEXT_DB`. Obtain its host ID with `bun bin/cli.ts host ensure`, then create the test workspace through the product.
 
 ```sh
 bun bin/cli.ts runtime workspace ensure \
@@ -25,7 +25,7 @@ Capture the process with `rex block call -s "$rex_session_id" -b "$agy_block_id"
 The activity command reads a fresh snapshot without changing focus.
 
 ```sh
-bun bin/cli.ts runtime workspace activity --station-id "$station_id" \
+bun bin/cli.ts runtime workspace activity --host-id "$host_id" \
   > "$evidence_dir/activity-initial.json"
 ```
 
@@ -47,7 +47,7 @@ Take a new activity snapshot and select the row for the original `blockId`. Expl
 
 ```sh
 bun bin/cli.ts runtime workspace jump \
-  --station-id "$station_id" \
+  --host-id "$host_id" \
   --block-id "$agy_block_id" \
   --process-pid "$process_pid" \
   --process-generation "$process_generation"
@@ -57,7 +57,7 @@ Read the session view after the jump. Its active window and focused block must m
 
 After rechecking the exact process and visible action, approve the single read. Take another activity snapshot when the marker appears and the TUI returns to its prompt. Require `ready` for that same live pane. Rex may report `done` at the prompt. That report describes the turn boundary, while the process receipt establishes that the agent still runs.
 
-Invoke jump once with a deliberately different `processGeneration`. Require a refusal and verify that focus did not change. Use a second disposable station with no ownership record for this test session and require its jump request for the same block to be rejected.
+Invoke jump once with a deliberately different `processGeneration`. Require a refusal and verify that focus did not change. Use a second disposable host with no ownership record for this test session and require its jump request for the same block to be rejected.
 
 ## Exit and close the proof
 

@@ -16,7 +16,7 @@ export const migrateAgentStopTables = (database: Database): void => {
   database.run(`
     CREATE TABLE IF NOT EXISTS managed_teardown_arms (
       conversation_id TEXT PRIMARY KEY REFERENCES conversations(id),
-      station_id TEXT NOT NULL REFERENCES stations(id),
+      host_id TEXT NOT NULL REFERENCES hosts(id),
       operator_reference TEXT NOT NULL,
       expected_instance_id TEXT NOT NULL,
       expected_session_id TEXT NOT NULL,
@@ -32,7 +32,7 @@ export const migrateAgentStopTables = (database: Database): void => {
   database.run(`
     CREATE TABLE IF NOT EXISTS managed_session_tombstones (
       conversation_id TEXT PRIMARY KEY REFERENCES conversations(id),
-      station_id TEXT NOT NULL REFERENCES stations(id),
+      host_id TEXT NOT NULL REFERENCES hosts(id),
       provider TEXT NOT NULL,
       native_session_id TEXT NOT NULL,
       binding_generation INTEGER NOT NULL DEFAULT 0 CHECK(binding_generation >= 0),
@@ -89,7 +89,7 @@ export type StopAgentRequest = Readonly<{
   force?: boolean;
   gracefulTimeoutMs?: number;
   operatorReference: string;
-  stationId: string;
+  hostId: string;
 }>;
 
 export type ChildTeardownOutcome = Readonly<{
@@ -118,7 +118,7 @@ export type SessionTombstoneRecord = Readonly<{
   nativeSessionId: string;
   provider: Provider;
   reason: string;
-  stationId: string;
+  hostId: string;
   tombstonedAt: string;
 }>;
 
@@ -133,7 +133,7 @@ export type TeardownArmRecord = Readonly<{
   gracefulTimeoutMs: number;
   operatorReference: string;
   state: 'armed' | 'cancelled' | 'executed';
-  stationId: string;
+  hostId: string;
   triggeredAt: string | null;
 }>;
 
@@ -148,7 +148,7 @@ interface ArmRow {
   graceful_timeout_ms: number;
   operator_reference: string;
   state: 'armed' | 'cancelled' | 'executed';
-  station_id: string;
+  host_id: string;
   triggered_at: string | null;
 }
 
@@ -159,7 +159,7 @@ interface TombstoneRow {
   native_session_id: string;
   provider: Provider;
   reason: string;
-  station_id: string;
+  host_id: string;
   tombstoned_at: string;
 }
 
@@ -172,9 +172,9 @@ const toArmRecord = (row: ArmRow): TeardownArmRecord => ({
   expectedProcessPid: row.expected_process_pid,
   expectedSessionId: row.expected_session_id,
   gracefulTimeoutMs: row.graceful_timeout_ms,
+  hostId: row.host_id,
   operatorReference: row.operator_reference,
   state: row.state,
-  stationId: row.station_id,
   triggeredAt: row.triggered_at,
 });
 
@@ -182,10 +182,10 @@ const toTombstoneRecord = (row: TombstoneRow): SessionTombstoneRecord => ({
   bindingGeneration: row.binding_generation,
   blockId: row.block_id,
   conversationId: row.conversation_id,
+  hostId: row.host_id,
   nativeSessionId: row.native_session_id,
   provider: row.provider,
   reason: row.reason,
-  stationId: row.station_id,
   tombstonedAt: row.tombstoned_at,
 });
 
@@ -411,7 +411,7 @@ const recordTombstoneAndCloseBinding = (
     nativeSessionId: string;
     provider: Provider;
     reason: string;
-    stationId: string;
+    hostId: string;
   }
 ): void => {
   const database = identity.databaseConnection();
@@ -421,7 +421,7 @@ const recordTombstoneAndCloseBinding = (
     .transaction(() => {
       database.run(
         `INSERT INTO managed_session_tombstones(
-           conversation_id, station_id, provider, native_session_id,
+           conversation_id, host_id, provider, native_session_id,
            binding_generation, block_id, reason, tombstoned_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(conversation_id) DO UPDATE SET
@@ -431,7 +431,7 @@ const recordTombstoneAndCloseBinding = (
            tombstoned_at = excluded.tombstoned_at`,
         [
           input.conversationId,
-          input.stationId,
+          input.hostId,
           input.provider,
           input.nativeSessionId,
           input.bindingGeneration,
@@ -559,10 +559,10 @@ const teardownNonOutlivingChildren = async (
         bindingGeneration: binding.value.generation,
         blockId,
         conversationId: child.childConversationId,
+        hostId: child.hostId,
         nativeSessionId: binding.value.nativeConversationId,
         provider: binding.value.provider,
         reason: 'parent_teardown',
-        stationId: child.stationId,
       });
       outcomes.push({
         action: 'already_absent',
@@ -601,10 +601,10 @@ const teardownNonOutlivingChildren = async (
         bindingGeneration: binding.value.generation,
         blockId,
         conversationId: child.childConversationId,
+        hostId: child.hostId,
         nativeSessionId: binding.value.nativeConversationId,
         provider: binding.value.provider,
         reason: force ? 'parent_forced_teardown' : 'parent_graceful_teardown',
-        stationId: child.stationId,
       });
       outcomes.push({
         action: 'stopped',
@@ -638,9 +638,9 @@ const verifyExactBindingAndLiveProcess = (
   if (conv.isErr()) {
     return conv;
   }
-  if (conv.value.stationId !== request.stationId) {
+  if (conv.value.hostId !== request.hostId) {
     return Trails.Result.err(
-      new Trails.ConflictError('Conversation does not belong to this station')
+      new Trails.ConflictError('Conversation does not belong to this host')
     );
   }
   const binding = identity.currentBinding(request.conversationId);
@@ -720,7 +720,7 @@ const persistTeardownArm = (
   const now = new Date().toISOString();
   database.run(
     `INSERT INTO managed_teardown_arms(
-       conversation_id, station_id, operator_reference, expected_instance_id,
+       conversation_id, host_id, operator_reference, expected_instance_id,
        expected_session_id, expected_block_id, expected_process_pid,
        expected_process_generation, graceful_timeout_ms, armed_at,
        triggered_at, state
@@ -738,7 +738,7 @@ const persistTeardownArm = (
        state = 'armed'`,
     [
       request.conversationId,
-      request.stationId,
+      request.hostId,
       operatorReference,
       request.expectedInstanceId,
       request.expectedSessionId,
@@ -891,10 +891,10 @@ export const stopManagedAgent = async (
       bindingGeneration,
       blockId: request.expectedBlockId,
       conversationId: request.conversationId,
+      hostId: request.hostId,
       nativeSessionId,
       provider,
       reason: force ? 'forced_stop' : 'graceful_stop',
-      stationId: request.stationId,
     });
 
     const childrenStopped = await teardownNonOutlivingChildren(
@@ -950,8 +950,8 @@ export const executeArmedTeardownIfPending = async (
       expectedSessionId: arm.expectedSessionId,
       force: false,
       gracefulTimeoutMs: arm.gracefulTimeoutMs,
+      hostId: arm.hostId,
       operatorReference: arm.operatorReference,
-      stationId: arm.stationId,
     },
     client,
     observations

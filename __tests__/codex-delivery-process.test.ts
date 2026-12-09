@@ -22,7 +22,7 @@ import {
   runCli,
   runMcp,
   senderNativeId,
-  stationSchema,
+  hostSchema,
   temporaryDatabase,
   toolCallResultSchema,
 } from './messaging-process-fixture.js';
@@ -94,7 +94,7 @@ const sendForDelivery = (
 
 const deliveryArguments = (
   senderId: string,
-  stationId: string,
+  hostId: string,
   messageId: string,
   key: string
 ) => [
@@ -104,8 +104,8 @@ const deliveryArguments = (
   senderId,
   '--idempotency-key',
   key,
-  '--local-station-id',
-  stationId,
+  '--local-host-id',
+  hostId,
   '--message-id',
   messageId,
   '--operator-reference',
@@ -123,24 +123,16 @@ describe('Codex delivery through real processes', () => {
   test('fails closed before I/O, submits once, and remains hidden from MCP', async () => {
     const database = temporaryDatabase();
     const fake = fakeCodex();
-    const station = stationSchema.parse(
-      runCli(database, ['station', 'ensure'])
-    );
+    const host = hostSchema.parse(runCli(database, ['host', 'ensure']));
     const senderId = register(
       database,
-      station.id,
+      host.id,
       'sender',
       senderNativeId,
       'codex'
     );
 
-    register(
-      database,
-      station.id,
-      'unmanaged-recipient',
-      MISSING_THREAD,
-      'codex'
-    );
+    register(database, host.id, 'unmanaged-recipient', MISSING_THREAD, 'codex');
     const unmanaged = sendForDelivery(
       database,
       senderId,
@@ -150,12 +142,7 @@ describe('Codex delivery through real processes', () => {
     const unmanagedResult = runDeliveryCli(
       database,
       fake.executable,
-      deliveryArguments(
-        senderId,
-        station.id,
-        unmanaged.id,
-        'unmanaged-delivery'
-      )
+      deliveryArguments(senderId, host.id, unmanaged.id, 'unmanaged-delivery')
     );
     expect(unmanagedResult.success).toBe(false);
     expect(unmanagedResult.stderr.toString()).toContain(
@@ -165,13 +152,13 @@ describe('Codex delivery through real processes', () => {
 
     const recipientId = register(
       database,
-      station.id,
+      host.id,
       'recipient',
       RECIPIENT_THREAD,
       'codex'
     );
     expect(
-      authorize(database, station.id, recipientId, RECIPIENT_THREAD, 'codex', 0)
+      authorize(database, host.id, recipientId, RECIPIENT_THREAD, 'codex', 0)
     ).toBe(1);
     const stale = sendForDelivery(
       database,
@@ -180,20 +167,15 @@ describe('Codex delivery through real processes', () => {
       'stale-message'
     );
     expect(
-      authorize(
-        database,
-        station.id,
-        recipientId,
-        RECIPIENT_THREAD,
-        'codex',
-        1,
-        ['--rex-block-id', 'replacement-block']
-      )
+      authorize(database, host.id, recipientId, RECIPIENT_THREAD, 'codex', 1, [
+        '--rex-block-id',
+        'replacement-block',
+      ])
     ).toBe(2);
     const staleResult = runDeliveryCli(
       database,
       fake.executable,
-      deliveryArguments(senderId, station.id, stale.id, 'stale-delivery')
+      deliveryArguments(senderId, host.id, stale.id, 'stale-delivery')
     );
     expect(staleResult.success).toBe(false);
     expect(staleResult.stderr.toString()).toContain(
@@ -209,7 +191,7 @@ describe('Codex delivery through real processes', () => {
     );
     const arguments_ = deliveryArguments(
       senderId,
-      station.id,
+      host.id,
       acceptedMessage.id,
       'accepted-delivery'
     );

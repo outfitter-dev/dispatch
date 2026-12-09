@@ -149,10 +149,10 @@ test.skipIf(rexExecutable === null)(
       ]) as { session_id: string };
 
       const registration = registerAgent(identity, {
+        hostId: workspace.hostId,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad699',
         profileKey: 'default',
         provider: 'codex',
-        stationId: workspace.stationId,
       }).unwrap();
 
       // Launch a disposable long-lived process in radio-test to represent a live worker.
@@ -255,6 +255,7 @@ test.skipIf(rexExecutable === null)(
       const streamHandle = createRexEventReconciler({
         baseBackoffMs: 50,
         client: reconcileClient,
+        hostId: workspace.hostId,
         identity,
         maxBackoffMs: 150,
         onEvent: (event) => {
@@ -272,7 +273,6 @@ test.skipIf(rexExecutable === null)(
           seenStates.push(state);
         },
         server: endpoint,
-        stationId: workspace.stationId,
       });
 
       try {
@@ -327,7 +327,7 @@ test.skipIf(rexExecutable === null)(
         // Verify Dispatch preserved the binding and did NOT mark the transferred worker closed!
         const directReconcile = reconcileManagedLaunches(
           identity,
-          workspace.stationId,
+          workspace.hostId,
           reconcileClient
         ).unwrap();
         expect(directReconcile).toHaveLength(1);

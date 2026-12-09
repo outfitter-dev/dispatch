@@ -26,7 +26,7 @@ export type WorkspaceRequest = Readonly<{
 }>;
 
 type WorkspaceIdentity = Readonly<{
-  stationId: string;
+  hostId: string;
   server: string;
   instanceId: string;
   sessionLabel: string;
@@ -54,13 +54,13 @@ export type OwnedWorkspace = WorkspaceIdentity &
     created: boolean;
   }>;
 
-const workspaceColumns = `station_id AS stationId, server, instance_id AS instanceId,
+const workspaceColumns = `host_id AS hostId, server, instance_id AS instanceId,
   session_label AS sessionLabel, session_id AS sessionId,
   starter_block_id AS starterBlockId, starter_window_id AS starterWindowId`;
 
 const migration = `
 CREATE TABLE IF NOT EXISTS managed_rex_workspaces (
-  station_id TEXT PRIMARY KEY REFERENCES stations(id),
+  host_id TEXT PRIMARY KEY REFERENCES hosts(id),
   server TEXT NOT NULL,
   instance_id TEXT NOT NULL,
   session_label TEXT NOT NULL,
@@ -74,12 +74,12 @@ CREATE TABLE IF NOT EXISTS managed_rex_workspaces (
 ) STRICT;
 `;
 
-const readWorkspace = (database: Database, stationId: string) =>
+const readWorkspace = (database: Database, hostId: string) =>
   database
     .query<Workspace, [string]>(
-      `SELECT ${workspaceColumns} FROM managed_rex_workspaces WHERE station_id = ?`
+      `SELECT ${workspaceColumns} FROM managed_rex_workspaces WHERE host_id = ?`
     )
-    .get(stationId);
+    .get(hostId);
 
 const sessionIsExact = (
   sessions: readonly RexSession[],
@@ -94,14 +94,14 @@ const hold = (message: string) => Result.err(new ConflictError(message));
 
 export const getOwnedRexWorkspace = (
   store: IdentityStore,
-  stationId: string
+  hostId: string
 ): Result<OwnedWorkspace, TrailsError> => {
   try {
     const database = store.databaseConnection();
     database.run(migration);
-    const workspace = readWorkspace(database, stationId);
+    const workspace = readWorkspace(database, hostId);
     if (workspace === null || workspace.sessionId === null) {
-      return hold('The station has no verified Rex workspace');
+      return hold('The host has no verified Rex workspace');
     }
     return Result.ok({ ...workspace, created: false });
   } catch (error) {
@@ -117,14 +117,14 @@ export const ensureRexWorkspace = (
   rex: RexWorkspaceClient
 ): Result<OwnedWorkspace, TrailsError> => {
   try {
-    const station = store.ensureStation({ name: request.name });
-    if (station.isErr()) {
-      return station;
+    const host = store.ensureHost({ name: request.name });
+    if (host.isErr()) {
+      return host;
     }
-    const stationId = station.value.id;
+    const hostId = host.value.id;
     const database = store.databaseConnection();
     database.run(migration);
-    const pending = readWorkspace(database, stationId);
+    const pending = readWorkspace(database, hostId);
     if (pending?.sessionId === null) {
       return hold(
         'Rex workspace creation is unresolved. Reconcile the original attempt before retrying.'
@@ -152,7 +152,7 @@ export const ensureRexWorkspace = (
     }
     if (current.some((session) => session.label === sessionLabel)) {
       return hold(
-        'A Rex session with this label already exists without this station’s ownership record.'
+        'A Rex session with this label already exists without this host’s ownership record.'
       );
     }
 
@@ -162,9 +162,9 @@ export const ensureRexWorkspace = (
     // Persist the claim before calling Rex. A concurrent
     // invocation or a lost create response must never create another session.
     const claim = database.run(
-      `INSERT INTO managed_rex_workspaces (station_id, server, instance_id, session_label)
+      `INSERT INTO managed_rex_workspaces (host_id, server, instance_id, session_label)
        VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-      [stationId, server, instanceId, sessionLabel]
+      [hostId, server, instanceId, sessionLabel]
     );
     if (claim.changes === 0) {
       return hold(
@@ -177,8 +177,8 @@ export const ensureRexWorkspace = (
         // Rex confirmed that it skipped the mutation. Only this outcome permits a retry.
         database.run(
           `DELETE FROM managed_rex_workspaces
-           WHERE station_id = ? AND instance_id = ? AND session_id IS NULL`,
-          [stationId, instanceId]
+           WHERE host_id = ? AND instance_id = ? AND session_id IS NULL`,
+          [hostId, instanceId]
         );
         return hold(
           'The Rex server instance changed before workspace creation.'
@@ -195,8 +195,8 @@ export const ensureRexWorkspace = (
       const finalized = database.run(
         `UPDATE managed_rex_workspaces
          SET session_id = ?, starter_block_id = ?, starter_window_id = ?
-         WHERE station_id = ? AND session_id IS NULL`,
-        [session.id, session.starterBlockId, session.starterWindowId, stationId]
+         WHERE host_id = ? AND session_id IS NULL`,
+        [session.id, session.starterBlockId, session.starterWindowId, hostId]
       );
       if (finalized.changes !== 1) {
         return hold(
@@ -205,13 +205,13 @@ export const ensureRexWorkspace = (
       }
       return Result.ok({
         created: true,
+        hostId,
         instanceId,
         server,
         sessionId: session.id,
         sessionLabel,
         starterBlockId: session.starterBlockId,
         starterWindowId: session.starterWindowId,
-        stationId,
       });
     } catch {
       return hold(

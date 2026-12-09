@@ -11,7 +11,7 @@ export type AgentRegistrationInput = Readonly<{
   nativeSessionId: string;
   profileKey: string;
   provider: AgentProvider;
-  stationId: string;
+  hostId: string;
 }>;
 
 export type AgentRegistration = Readonly<{
@@ -21,7 +21,7 @@ export type AgentRegistration = Readonly<{
   nativeSessionId: string;
   profileKey: string;
   provider: AgentProvider;
-  stationId: string;
+  hostId: string;
 }>;
 
 export type RexAssociationInput = Readonly<{
@@ -42,7 +42,7 @@ export type AuthorizeAgentInput = RexAssociationInput &
     operatorReference: string;
     profileKey: string;
     provider: AgentProvider;
-    stationId: string;
+    hostId: string;
   }>;
 
 export type ManagedRuntimeBinding = RuntimeBinding &

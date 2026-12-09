@@ -26,14 +26,14 @@ const temporaryDatabase = (): string => {
 };
 
 const dependencies = (): IdentityStoreDependencies => {
-  let stationSequence = 0;
+  let hostSequence = 0;
   let conversationSequence = 0;
   return {
     clock: () => '2026-10-26T23:00:00.000Z',
     idGenerator: (kind: IdentityIdKind) => {
-      if (kind === 'st') {
-        stationSequence += 1;
-        return `st_${stationSequence.toString().padStart(26, '0')}`;
+      if (kind === 'ho') {
+        hostSequence += 1;
+        return `ho_${hostSequence.toString().padStart(26, '0')}`;
       }
       conversationSequence += 1;
       return `rs_${conversationSequence.toString().padStart(26, '0')}`;
@@ -55,21 +55,21 @@ describe('agent admin store', () => {
       temporaryDatabase(),
       dependencies()
     ).unwrap();
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
 
     const first = registerAgent(identity, {
       alias: 'reviewer',
+      hostId: host.id,
       nativeSessionId,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     }).unwrap();
     const resumed = registerAgent(identity, {
       alias: 'reviewer',
+      hostId: host.id,
       nativeSessionId,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     }).unwrap();
 
     expect(first.authority).toBe('observe');
@@ -92,21 +92,21 @@ describe('agent admin store', () => {
       temporaryDatabase(),
       dependencies()
     ).unwrap();
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
     registerAgent(identity, {
       alias: 'reviewer',
+      hostId: host.id,
       nativeSessionId,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     }).unwrap();
 
     const collision = registerAgent(identity, {
       alias: 'Reviewer',
+      hostId: host.id,
       nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad651',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     });
     expect(collision.isErr()).toBe(true);
     expect(identity.listConversations().unwrap()).toHaveLength(1);
@@ -118,23 +118,23 @@ describe('agent admin store', () => {
       temporaryDatabase(),
       dependencies()
     ).unwrap();
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
     const registered = registerAgent(identity, {
+      hostId: host.id,
       nativeSessionId,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     }).unwrap();
 
     const denied = authorizeAgent(identity, {
       canonicalConversationId: registered.canonicalConversationId,
       confirm: false,
       expectedGeneration: 0,
+      hostId: host.id,
       nativeSessionId,
       operatorReference: 'terminal:operator-approval-1',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     });
 
     expect(denied.isErr()).toBe(true);
@@ -158,21 +158,21 @@ describe('agent admin store', () => {
       temporaryDatabase(),
       dependencies()
     ).unwrap();
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
     const registered = registerAgent(identity, {
+      hostId: host.id,
       nativeSessionId,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     }).unwrap();
     const base: Omit<AuthorizeAgentInput, 'nativeSessionId'> = {
       canonicalConversationId: registered.canonicalConversationId,
       confirm: true,
       expectedGeneration: 0,
+      hostId: host.id,
       operatorReference: 'terminal:operator-approval-1',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     };
 
     const mismatch = authorizeAgent(identity, {
@@ -201,24 +201,24 @@ describe('agent admin store', () => {
   test('persists manage authority and append-only evidence across reopen', () => {
     const path = temporaryDatabase();
     const identity = openIdentityStore(path, dependencies()).unwrap();
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
     const registered = registerAgent(identity, {
+      hostId: host.id,
       nativeSessionId,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     }).unwrap();
     const evidence = authorizeAgent(identity, {
       canonicalConversationId: registered.canonicalConversationId,
       confirm: true,
       expectedGeneration: 0,
+      hostId: host.id,
       nativeSessionId,
       operatorReference: 'terminal:operator-approval-1',
       profileKey: 'default',
       provider: 'codex',
       rexBlockId: 'block-1',
       rexServer: 'studio-rex',
-      stationId: station.id,
     }).unwrap();
 
     expect(evidence.binding.authority).toBe('manage');
@@ -257,22 +257,22 @@ describe('agent admin store', () => {
       temporaryDatabase(),
       dependencies()
     ).unwrap();
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
     const registered = registerAgent(identity, {
+      hostId: host.id,
       nativeSessionId,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     }).unwrap();
     const input: AuthorizeAgentInput = {
       canonicalConversationId: registered.canonicalConversationId,
       confirm: true,
       expectedGeneration: 0,
+      hostId: host.id,
       nativeSessionId,
       operatorReference: 'terminal:operator-approval-1',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     };
 
     const first = authorizeAgent(identity, input).unwrap();
@@ -311,22 +311,22 @@ describe('agent admin store', () => {
       ...dependencies(),
       clock: () => now,
     }).unwrap();
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
     const registered = registerAgent(identity, {
+      hostId: host.id,
       nativeSessionId,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     }).unwrap();
     const legacy = identity
       .bindRuntime({
         authority: 'manage',
         conversationId: registered.canonicalConversationId,
         expectedGeneration: 0,
+        hostId: host.id,
         nativeConversationId: nativeSessionId,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       })
       .unwrap();
     expect(legacy.boundAt).toBe(now);
@@ -336,11 +336,11 @@ describe('agent admin store', () => {
       canonicalConversationId: registered.canonicalConversationId,
       confirm: true,
       expectedGeneration: legacy.generation,
+      hostId: host.id,
       nativeSessionId,
       operatorReference: 'terminal:fresh-operator-attestation',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     };
     const evidence = authorizeAgent(identity, input).unwrap();
 
@@ -375,24 +375,24 @@ describe('agent admin store', () => {
       temporaryDatabase(),
       dependencies()
     ).unwrap();
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
     const registered = registerAgent(identity, {
+      hostId: host.id,
       nativeSessionId,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     }).unwrap();
     identity
       .bindRuntime({
         conversationId: registered.canonicalConversationId,
         expectedGeneration: 0,
+        hostId: host.id,
         nativeConversationId: nativeSessionId,
         processPid: 1234,
         profileKey: 'default',
         provider: 'codex',
         rexBlockId: 'block-1',
         rexServer: 'studio-rex',
-        stationId: station.id,
       })
       .unwrap();
 
@@ -400,11 +400,11 @@ describe('agent admin store', () => {
       canonicalConversationId: registered.canonicalConversationId,
       confirm: true,
       expectedGeneration: 1,
+      hostId: host.id,
       nativeSessionId,
       operatorReference: 'terminal:operator-approval-1',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     }).unwrap();
 
     expect(evidence.binding.authority).toBe('manage');
@@ -440,13 +440,13 @@ describe('agent admin store', () => {
         )
         .get('agent_authority_audit')?.name
     ).toBe('agent_authority_audit');
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
     const registered = admin
       .registerAgent({
+        hostId: host.id,
         nativeSessionId,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       })
       .unwrap();
     const evidence = admin
@@ -454,11 +454,11 @@ describe('agent admin store', () => {
         canonicalConversationId: registered.canonicalConversationId,
         confirm: true,
         expectedGeneration: 0,
+        hostId: host.id,
         nativeSessionId,
         operatorReference: 'terminal:operator-approval-1',
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       })
       .unwrap();
 
@@ -495,13 +495,13 @@ describe('agent admin store', () => {
       dependencies()
     ).unwrap();
     const admin = createAdminStore(identity).unwrap();
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
     const registered = admin
       .registerAgent({
+        hostId: host.id,
         nativeSessionId,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       })
       .unwrap();
     const binding = identity
@@ -509,10 +509,10 @@ describe('agent admin store', () => {
         authority: 'manage',
         conversationId: registered.canonicalConversationId,
         expectedGeneration: 0,
+        hostId: host.id,
         nativeConversationId: nativeSessionId,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       })
       .unwrap();
     const database = identity.databaseConnection();
@@ -520,13 +520,13 @@ describe('agent admin store', () => {
     expect(() =>
       database.run(
         `INSERT INTO agent_authority_audit(
-          conversation_id, generation, station_id, provider, profile_key,
+          conversation_id, generation, host_id, provider, profile_key,
           native_session_id, operator_reference, authorized_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           registered.canonicalConversationId,
           binding.generation,
-          station.id,
+          host.id,
           'claude',
           'wrong-profile',
           '018f1f04-95d1-7b31-b90f-fdfb913ad651',
@@ -549,13 +549,13 @@ describe('agent admin store', () => {
       dependencies()
     ).unwrap();
     const admin = createAdminStore(identity).unwrap();
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
     const registered = admin
       .registerAgent({
+        hostId: host.id,
         nativeSessionId,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       })
       .unwrap();
     const database = identity.databaseConnection();
@@ -571,11 +571,11 @@ describe('agent admin store', () => {
       canonicalConversationId: registered.canonicalConversationId,
       confirm: true,
       expectedGeneration: 0,
+      hostId: host.id,
       nativeSessionId,
       operatorReference: 'terminal:operator-approval-1',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     });
 
     expect(failed.isErr()).toBe(true);

@@ -9,15 +9,15 @@ import { openIdentityStore } from '../src/store/identity/store.js';
 
 const fixture = () => {
   const db = openIdentityStore(':memory:').unwrap();
-  const stationId = db.ensureStation({ name: 'local' }).unwrap().id;
+  const hostId = db.ensureHost({ name: 'local' }).unwrap().id;
   return {
     db,
     request: {
       cwd: '/tmp',
       executable: '/bin/agy',
+      hostId,
       name: 'review',
       profile: 'dispatch-test',
-      stationId,
     },
   };
 };
@@ -28,7 +28,7 @@ test('reserves a name before launch and reloads the same ACP identity', async ()
     const opened: (string | undefined)[] = [];
     const connect = async (id?: string) => {
       expect(
-        readAntigravity(db, request.stationId, request.name).unwrap().state
+        readAntigravity(db, request.hostId, request.name).unwrap().state
       ).toBe(id === undefined ? 'pending' : 'loading');
       const contender = await launchAntigravity(db, request, connect);
       expect(contender.isErr()).toBe(true);
@@ -69,7 +69,7 @@ test('holds an uncertain creation and never submits a second create', async () =
     expect(retry.isErr()).toBe(true);
     expect(calls).toBe(1);
     expect(
-      readAntigravity(db, request.stationId, request.name).unwrap().state
+      readAntigravity(db, request.hostId, request.name).unwrap().state
     ).toBe('pending');
   } finally {
     db.close();
@@ -86,7 +86,7 @@ test('releases a name after a confirmed pre-create failure', async () => {
       );
     });
     expect(rejected.isErr()).toBe(true);
-    expect(readAntigravity(db, request.stationId, request.name).isErr()).toBe(
+    expect(readAntigravity(db, request.hostId, request.name).isErr()).toBe(
       true
     );
     const retried = await launchAntigravity(db, request, (id) => {

@@ -49,10 +49,10 @@ export class AdminStore {
     }
     const registered = this.identity.registerConversation({
       ...(input.alias === undefined ? {} : { alias: input.alias }),
+      hostId: input.hostId,
       nativeConversationId: input.nativeSessionId,
       profileKey: input.profileKey,
       provider: input.provider,
-      stationId: input.stationId,
     });
     if (registered.isErr()) {
       return registered;
@@ -61,10 +61,10 @@ export class AdminStore {
       authority: 'observe',
       canonicalConversationId: registered.value.conversation.id,
       created: registered.value.created,
+      hostId: input.hostId,
       nativeSessionId: input.nativeSessionId,
       profileKey: input.profileKey.trim(),
       provider: input.provider,
-      stationId: input.stationId,
     });
   }
 }

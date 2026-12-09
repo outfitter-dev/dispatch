@@ -23,7 +23,7 @@ export interface MessageRow {
   recipient_provider: Provider;
   reply_to_message_id: string | null;
   sender_actor_id: string;
-  station_id: string;
+  host_id: string;
 }
 
 export interface MessageAdmissionRow extends MessageRow {
@@ -62,7 +62,7 @@ export interface AttemptRow {
 }
 
 export const messageSelect = `SELECT
-  id, station_id, sender_actor_id, recipient_actor_id, recipient_provider,
+  id, host_id, sender_actor_id, recipient_actor_id, recipient_provider,
   recipient_profile_key, recipient_native_conversation_id,
   recipient_binding_generation, recipient_authority, body,
   reply_to_message_id, activation, idempotency_key, created_at
@@ -80,6 +80,7 @@ export const messageFromRow = (row: MessageRow): AddressedMessage => ({
   activation: row.activation,
   body: row.body,
   createdAt: row.created_at,
+  hostId: row.host_id,
   id: row.id,
   idempotencyKey: row.idempotency_key,
   recipientActorId: row.recipient_actor_id,
@@ -90,7 +91,6 @@ export const messageFromRow = (row: MessageRow): AddressedMessage => ({
   recipientProvider: row.recipient_provider,
   replyTo: row.reply_to_message_id,
   senderActorId: row.sender_actor_id,
-  stationId: row.station_id,
 });
 
 export const factFromRow = (row: FactRow): MessageFact => ({

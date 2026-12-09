@@ -40,7 +40,7 @@ export type DeliverCodexMessageInput = Readonly<{
   codexPath?: string;
   idempotencyKey: string;
   inbox: CodexDeliveryLedger;
-  localStationId: string;
+  localHostId: string;
   messageId: string;
   submit?: CodexQueueSubmitter;
 }>;
@@ -50,13 +50,13 @@ const unsupported = (message: string): TrailsResult<never, ConflictError> =>
 
 const validateMessage = (
   message: AddressedMessage,
-  localStationId: string
+  localHostId: string
 ): TrailsResult<void, ConflictError> => {
   if (message.activation !== 'request_delivery') {
     return unsupported('Message did not request delivery');
   }
-  if (message.stationId !== localStationId) {
-    return unsupported('Codex delivery supports only the local station');
+  if (message.hostId !== localHostId) {
+    return unsupported('Codex delivery supports only the local host');
   }
   if (message.recipientProvider !== 'codex') {
     return unsupported('Message recipient is not a Codex conversation');
@@ -141,7 +141,7 @@ export const deliverCodexMessage = async (
   if (message.isErr()) {
     return message;
   }
-  const supported = validateMessage(message.value, input.localStationId);
+  const supported = validateMessage(message.value, input.localHostId);
   if (supported.isErr()) {
     return supported;
   }

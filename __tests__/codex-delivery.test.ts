@@ -47,8 +47,8 @@ const executable = (): string => {
 
 const identityDependencies = (): IdentityStoreDependencies => {
   const ids: Record<IdentityIdKind, string[]> = {
+    ho: ['ho_00000000000000000000000001'],
     rs: ['rs_00000000000000000000000001', 'rs_00000000000000000000000002'],
-    st: ['st_00000000000000000000000001'],
   };
   return {
     clock: () => '2026-10-26T21:00:00.000Z',
@@ -96,13 +96,13 @@ type SetupOptions = Readonly<{
 const setup = (options: SetupOptions = {}) => {
   const path = temporaryDatabase();
   const identity = openIdentityStore(path, identityDependencies()).unwrap();
-  const station = identity.ensureStation({ name: 'Local' }).unwrap();
+  const host = identity.ensureHost({ name: 'Local' }).unwrap();
   const sender = identity
     .registerConversation({
+      hostId: host.id,
       nativeConversationId: 'sender-native',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     })
     .unwrap().conversation;
   const provider = options.provider ?? 'codex';
@@ -111,10 +111,10 @@ const setup = (options: SetupOptions = {}) => {
   const recipient = identity
     .registerConversation({
       alias: 'recipient',
+      hostId: host.id,
       nativeConversationId,
       profileKey,
       provider,
-      stationId: station.id,
     })
     .unwrap().conversation;
   if (options.bind ?? true) {
@@ -123,10 +123,10 @@ const setup = (options: SetupOptions = {}) => {
         authority: options.authority ?? 'manage',
         conversationId: recipient.id,
         expectedGeneration: 0,
+        hostId: host.id,
         nativeConversationId,
         profileKey,
         provider,
-        stationId: station.id,
       })
       .unwrap();
   }
@@ -135,21 +135,21 @@ const setup = (options: SetupOptions = {}) => {
   const sendInput: SendMessageInput = {
     activation: 'request_delivery',
     body: options.body ?? 'Please review the durable request.',
+    hostId: host.id,
     idempotencyKey: 'message-intent',
     recipientProvider: provider,
     recipientReference: 'recipient',
     senderActorId: sender.id,
-    stationId: station.id,
   };
   const message = inbox.send(sendInput).unwrap();
   return {
     dependencies,
+    host,
     identity,
     inbox,
     message,
     path,
     recipient,
-    station,
   };
 };
 
@@ -178,7 +178,7 @@ describe('deliverCodexMessage', () => {
       codexPath: executable(),
       idempotencyKey: 'delivery-intent',
       inbox: context.inbox,
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       submit: (input) => {
         submissions.push(input);
@@ -210,7 +210,7 @@ describe('deliverCodexMessage', () => {
       codexPath: executable(),
       idempotencyKey: 'same-intent',
       inbox: context.inbox,
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       submit: () => {
         submissionCount += 1;
@@ -244,7 +244,7 @@ describe('deliverCodexMessage', () => {
       codexPath: executable(),
       idempotencyKey: 'unsupported',
       inbox: context.inbox,
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       submit: () => {
         submitted = true;
@@ -258,15 +258,15 @@ describe('deliverCodexMessage', () => {
     context.identity.close();
   });
 
-  test('rejects a non-local station before submission', async () => {
+  test('rejects a non-local host before submission', async () => {
     const context = setup();
     let submitted = false;
 
     const result = await deliverCodexMessage({
       codexPath: executable(),
-      idempotencyKey: 'wrong-station',
+      idempotencyKey: 'wrong-host',
       inbox: context.inbox,
-      localStationId: 'st_00000000000000000000000002',
+      localHostId: 'ho_00000000000000000000000002',
       messageId: context.message.id,
       submit: () => {
         submitted = true;
@@ -288,7 +288,7 @@ describe('deliverCodexMessage', () => {
       codexPath: executable(),
       idempotencyKey: 'nul-body',
       inbox: context.inbox,
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       submit: () => {
         submitted = true;
@@ -313,7 +313,7 @@ describe('deliverCodexMessage', () => {
       codexPath: executable(),
       idempotencyKey: 'unmanaged',
       inbox: context.inbox,
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       submit: () => {
         submitted = true;
@@ -334,11 +334,11 @@ describe('deliverCodexMessage', () => {
         authority: 'manage',
         conversationId: context.recipient.id,
         expectedGeneration: 1,
+        hostId: context.host.id,
         nativeConversationId: THREAD_ID,
         profileKey: 'default',
         provider: 'codex',
         rexBlockId: 'replacement-block',
-        stationId: context.station.id,
       })
       .unwrap();
     let submitted = false;
@@ -347,7 +347,7 @@ describe('deliverCodexMessage', () => {
       codexPath: executable(),
       idempotencyKey: 'stale-generation',
       inbox: context.inbox,
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       submit: () => {
         submitted = true;
@@ -379,10 +379,10 @@ describe('deliverCodexMessage', () => {
             authority: 'observe',
             conversationId: context.recipient.id,
             expectedGeneration: 1,
+            hostId: context.host.id,
             nativeConversationId: THREAD_ID,
             profileKey: 'default',
             provider: 'codex',
-            stationId: context.station.id,
           })
           .unwrap();
         return reserved;
@@ -393,7 +393,7 @@ describe('deliverCodexMessage', () => {
       codexPath: executable(),
       idempotencyKey: 'raced-target',
       inbox: ledger,
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       submit: () => {
         submitted = true;
@@ -417,7 +417,7 @@ describe('deliverCodexMessage', () => {
       codexPath: executable(),
       idempotencyKey: 'rejected',
       inbox: context.inbox,
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       submit: () =>
         Promise.resolve(
@@ -451,7 +451,7 @@ describe('deliverCodexMessage', () => {
       codexPath: executable(),
       idempotencyKey: 'lost-response',
       inbox: context.inbox,
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       submit: () => {
         submissionCount += 1;
@@ -493,7 +493,7 @@ describe('deliverCodexMessage', () => {
       codexPath: executable(),
       idempotencyKey: 'interrupted',
       inbox: reopened,
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       submit: () => {
         submitted = true;
@@ -523,7 +523,7 @@ describe('deliverCodexMessage', () => {
     const deliveryInput = {
       idempotencyKey: 'reserved-preflight',
       inbox: context.inbox,
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       submit: () => {
         submitted = true;
@@ -545,11 +545,11 @@ describe('deliverCodexMessage', () => {
         authority: 'manage',
         conversationId: context.recipient.id,
         expectedGeneration: 1,
+        hostId: context.host.id,
         nativeConversationId: THREAD_ID,
         profileKey: 'default',
         provider: 'codex',
         rexBlockId: 'replacement-block',
-        stationId: context.station.id,
       })
       .unwrap();
     const stale = await deliverCodexMessage({
@@ -584,7 +584,7 @@ describe('deliverCodexMessage', () => {
       codexPath: executable(),
       idempotencyKey: 'reserved-before-crash',
       inbox: reopened,
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       submit: () => {
         submissionCount += 1;
@@ -616,7 +616,7 @@ describe('deliverCodexMessage', () => {
       codexPath: executable(),
       idempotencyKey: 'concurrent',
       inbox: context.inbox,
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       submit: () => {
         submissionCount += 1;

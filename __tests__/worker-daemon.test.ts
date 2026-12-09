@@ -37,12 +37,12 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
       clock: () => nowIso,
     });
     try {
-      const station = identity.ensureStation({ name: 'local' }).unwrap();
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
       const nativeKey = {
+        hostId: host.id,
         nativeConversationId: CODEX_UUID_1,
         profileKey: 'default',
         provider: 'codex' as const,
-        stationId: station.id,
       };
 
       // 1. SessionStart -> idle (startup NEVER triggers done)
@@ -170,24 +170,25 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
     const inbox = new InboxStore(identity);
 
     try {
-      const station = identity.ensureStation({ name: 'local' }).unwrap();
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
       const worker = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: CODEX_UUID_1,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       }).unwrap();
       const coordinator = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: CODEX_UUID_2,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       }).unwrap();
 
       authorizeAgent(identity, {
         canonicalConversationId: worker.canonicalConversationId,
         confirm: true,
         expectedGeneration: 0,
+        hostId: host.id,
         nativeSessionId: CODEX_UUID_1,
         operatorReference: 'test-operator',
         profileKey: 'default',
@@ -196,7 +197,6 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
         rexInstanceId: 'inst-1',
         rexServer: 'unix:///tmp/test-rex.sock',
         rexSessionId: 'session:1',
-        stationId: station.id,
       }).unwrap();
 
       let currentScreenTail = 'codex> draft in progress';
@@ -209,6 +209,7 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
         codexPath: process.execPath,
         draftQuietWindowMs: 1500,
         hookStateDir: hookDir,
+        hostId: host.id,
         identity,
         inbox,
         observations,
@@ -221,7 +222,6 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
           screenTail: currentScreenTail,
         }),
         startRexEventStream: false,
-        stationId: station.id,
         submitCodexQueue: (input) => {
           deliveredPrompts.push({
             message: input.message,
@@ -277,10 +277,10 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
         .send({
           activation: 'request_delivery',
           body: 'Please run the migration check',
+          hostId: host.id,
           idempotencyKey: 'auto-deliver-1',
           recipientReference: worker.canonicalConversationId,
           senderActorId: coordinator.canonicalConversationId,
-          stationId: station.id,
         })
         .unwrap();
 
@@ -326,19 +326,19 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
 
       // Unapproved actor message is held back from automatic delivery.
       const unapprovedActor = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad999',
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       }).unwrap();
       inbox
         .send({
           activation: 'request_delivery',
           body: 'Unapproved peer request',
+          hostId: host.id,
           idempotencyKey: 'auto-deliver-unapproved',
           recipientReference: worker.canonicalConversationId,
           senderActorId: unapprovedActor.canonicalConversationId,
-          stationId: station.id,
         })
         .unwrap();
       const tick5 = await daemon.runTick();
@@ -347,10 +347,10 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
 
       // Informational Claude notification (agent_completed) does NOT mark blocked.
       const claudeWorker = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad988',
         profileKey: 'default',
         provider: 'claude',
-        stationId: station.id,
       }).unwrap();
       nowMs += 1000;
       appendHookRecord(

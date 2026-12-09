@@ -70,7 +70,7 @@ const defaultHookStateDir = (): string => {
 
 const importTodaysHooksForWait = (
   observations: ObservationStore,
-  stationId: string,
+  hostId: string,
   hookStateDir?: string
 ): void => {
   const dir = hookStateDir ?? defaultHookStateDir();
@@ -81,11 +81,11 @@ const importTodaysHooksForWait = (
   }
   for (const provider of ['codex', 'claude'] as const) {
     importHookFile(observations, {
+      hostId,
       key: canonicalHookSourceKey(provider, path, day),
       path,
       profileKey: 'default',
       provider,
-      stationId,
     });
   }
 };
@@ -201,7 +201,7 @@ const readVerifiedManagedScreen = (
   ) {
     return null;
   }
-  const workspace = getOwnedRexWorkspace(identity, binding.stationId);
+  const workspace = getOwnedRexWorkspace(identity, binding.hostId);
   if (workspace.isErr() || workspace.value.server !== binding.rexServer) {
     return null;
   }
@@ -293,7 +293,7 @@ export const waitForAgentLifecycle = async (
     matched: boolean;
     target: EventWaitTargetSnapshot;
   } => {
-    importTodaysHooksForWait(obs, conv.value.stationId, request.hookStateDir);
+    importTodaysHooksForWait(obs, conv.value.hostId, request.hookStateDir);
     const target = snapshotConversation(
       identity,
       obs,

@@ -49,7 +49,7 @@ describe('identity store resource', () => {
       return;
     }
     expect(existsSync(path)).toBe(true);
-    expect(created.value.ensureStation({ name: 'Studio' }).isOk()).toBe(true);
+    expect(created.value.ensureHost({ name: 'Studio' }).isOk()).toBe(true);
     const healthy = await identityStoreResource.health?.(created.value);
     expect(healthy?.isOk()).toBe(true);
     await identityStoreResource.dispose?.(created.value);
@@ -124,7 +124,7 @@ describe('identity store resource', () => {
     if (first.isErr()) {
       return;
     }
-    const station = first.value.ensureStation({ name: 'Studio' }).unwrap();
+    const host = first.value.ensureHost({ name: 'Studio' }).unwrap();
     await identityStoreResource.dispose?.(first.value);
 
     const second = await identityStoreResource.create({
@@ -139,9 +139,7 @@ describe('identity store resource', () => {
     }
     expect(existsSync(expected)).toBe(true);
     expect(second.value.listConversations().unwrap()).toEqual([]);
-    expect(second.value.ensureStation({ name: 'Studio' }).unwrap()).toEqual(
-      station
-    );
+    expect(second.value.ensureHost({ name: 'Studio' }).unwrap()).toEqual(host);
     await identityStoreResource.dispose?.(second.value);
   });
 
@@ -159,7 +157,7 @@ describe('identity store resource', () => {
     if (created.isErr()) {
       return;
     }
-    created.value.ensureStation({ name: 'Studio' }).unwrap();
+    created.value.ensureHost({ name: 'Studio' }).unwrap();
     expect(permissions(path)).toBe('600');
     for (const sidecar of [`${path}-wal`, `${path}-shm`]) {
       if (existsSync(sidecar)) {
@@ -230,7 +228,7 @@ describe('identity store resource', () => {
     if (store === undefined) {
       return;
     }
-    expect(store.ensureStation({ name: 'Mock' }).isOk()).toBe(true);
+    expect(store.ensureHost({ name: 'Mock' }).isOk()).toBe(true);
     store.close();
   });
 

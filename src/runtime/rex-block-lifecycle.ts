@@ -595,7 +595,7 @@ const mapLuaError = (code: string, blockId: string): Trails.TrailsError => {
     }
     case 'block_outside_workspace': {
       return new Trails.ConflictError(
-        `Block ${blockId} is outside this station’s owned Rex workspace and active managed launches`
+        `Block ${blockId} is outside this host’s owned Rex workspace and active managed launches`
       );
     }
     case 'instance_mismatch': {

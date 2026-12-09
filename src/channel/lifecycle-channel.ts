@@ -25,7 +25,7 @@ export type ClaudeLifecycleChannelNotification = Readonly<{
       event_id: string;
       kind: string;
       provider: string;
-      station_id: string;
+      host_id: string;
     }>;
   }>;
 }>;
@@ -34,7 +34,7 @@ export const formatLifecycleChannelNotification = (
   event: DispatchLifecycleEvent
 ): ClaudeLifecycleChannelNotification => {
   const actor = event.conversationId ?? event.blockId ?? 'worker';
-  const summary = `Dispatch lifecycle event ${event.kind} for ${actor} (station ${event.stationId})`;
+  const summary = `Dispatch lifecycle event ${event.kind} for ${actor} (host ${event.hostId})`;
   return {
     method: 'notifications/claude/channel',
     params: {
@@ -44,9 +44,9 @@ export const formatLifecycleChannelNotification = (
         conversation_id: event.conversationId ?? '',
         correlation_id: event.correlationId ?? '',
         event_id: event.eventId,
+        host_id: event.hostId,
         kind: event.kind,
         provider: event.provider ?? '',
-        station_id: event.stationId,
       },
     },
   };
@@ -66,7 +66,7 @@ export type ClaudeLifecycleChannelShimOptions = Readonly<{
   ) => Promise<void>;
   pollIntervalMs?: number;
   startRexEventStream?: boolean;
-  stationId: string;
+  hostId: string;
 }>;
 
 export interface ClaudeLifecycleChannelShim {
@@ -117,12 +117,12 @@ export const createClaudeLifecycleChannelShim = (
 
   const daemon = startWorkerDaemon({
     hookStateDir: options.hookStateDir,
+    hostId: options.hostId,
     identity: options.identity,
     observeOnly: true,
     onLifecycleEvent: emitEvent,
     pollIntervalMs: options.pollIntervalMs ?? 500,
     startRexEventStream: options.startRexEventStream ?? false,
-    stationId: options.stationId,
   });
 
   const connect = async (): Promise<

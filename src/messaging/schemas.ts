@@ -11,6 +11,7 @@ export const messageSchema = z.object({
   activation: activationSchema,
   body: z.string(),
   createdAt: z.string(),
+  hostId: z.string(),
   id: z.string(),
   idempotencyKey: z.string(),
   recipientActorId: z.string(),
@@ -21,7 +22,6 @@ export const messageSchema = z.object({
   recipientProvider: providerSchema,
   replyTo: z.string().nullable(),
   senderActorId: z.string(),
-  stationId: z.string(),
 });
 
 export const factSchema = z.object({

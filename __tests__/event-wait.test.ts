@@ -20,17 +20,18 @@ describe('Upgraded event.wait (DIS-147)', () => {
     const identity = openIdentityStore(':memory:').unwrap();
     const observations = new ObservationStore(identity);
     try {
-      const station = identity.ensureStation({ name: 'local' }).unwrap();
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
       const worker = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: UUID_PARENT,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       }).unwrap();
       authorizeAgent(identity, {
         canonicalConversationId: worker.canonicalConversationId,
         confirm: true,
         expectedGeneration: 0,
+        hostId: host.id,
         nativeSessionId: UUID_PARENT,
         operatorReference: 'op-1',
         profileKey: 'default',
@@ -39,7 +40,6 @@ describe('Upgraded event.wait (DIS-147)', () => {
         rexInstanceId: 'inst-1',
         rexServer: 'unix:///tmp/rex.sock',
         rexSessionId: 'session:1',
-        stationId: station.id,
       }).unwrap();
 
       // State is 'unknown': waiting for ['idle', 'done', 'blocked', 'exited'] must time out cleanly.
@@ -104,45 +104,45 @@ describe('Upgraded event.wait (DIS-147)', () => {
       clock: () => nowIso,
     });
     try {
-      const station = identity.ensureStation({ name: 'local' }).unwrap();
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
       const parent = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: UUID_PARENT,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       }).unwrap();
       const child1 = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: UUID_CHILD_1,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       }).unwrap();
       const child2 = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: UUID_CHILD_2,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       }).unwrap();
 
       recordWorkerOwnership(identity, {
         childConversationId: child1.canonicalConversationId,
+        hostId: host.id,
         outliveParent: false,
         parentConversationId: parent.canonicalConversationId,
-        stationId: station.id,
       }).unwrap();
       recordWorkerOwnership(identity, {
         childConversationId: child2.canonicalConversationId,
+        hostId: host.id,
         outliveParent: false,
         parentConversationId: parent.canonicalConversationId,
-        stationId: station.id,
       }).unwrap();
 
       // Parent completes turn 1 -> completionSeq = 1, state = 'done'.
       const parentKey = {
+        hostId: host.id,
         nativeConversationId: UUID_PARENT,
         profileKey: 'default',
         provider: 'codex' as const,
-        stationId: station.id,
       };
       observations
         .recordNativeObservation({
@@ -209,10 +209,10 @@ describe('Upgraded event.wait (DIS-147)', () => {
         [UUID_CHILD_2, false],
       ] as const) {
         const key = {
+          hostId: host.id,
           nativeConversationId: uuid,
           profileKey: 'default',
           provider: 'codex' as const,
-          stationId: station.id,
         };
         observations
           .recordNativeObservation({
@@ -267,10 +267,10 @@ describe('Upgraded event.wait (DIS-147)', () => {
             source: 'codex',
           },
           nativeKey: {
+            hostId: host.id,
             nativeConversationId: UUID_CHILD_2,
             profileKey: 'default',
             provider: 'codex',
-            stationId: station.id,
           },
         })
         .unwrap();
@@ -299,24 +299,24 @@ describe('Upgraded event.wait (DIS-147)', () => {
     const hooksDir = join(tempDir, 'hooks');
     const identity = openIdentityStore(join(tempDir, 'dispatch.db')).unwrap();
     try {
-      const station = identity.ensureStation({ name: 'wait-reg-st' }).unwrap();
+      const host = identity.ensureHost({ name: 'wait-reg-st' }).unwrap();
       const parent = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: UUID_PARENT,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       }).unwrap();
       const child = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: UUID_CHILD_1,
         profileKey: 'default',
         provider: 'claude',
-        stationId: station.id,
       }).unwrap();
       recordWorkerOwnership(identity, {
         childConversationId: child.canonicalConversationId,
+        hostId: host.id,
         outliveParent: false,
         parentConversationId: parent.canonicalConversationId,
-        stationId: station.id,
       }).unwrap();
 
       const bound = identity
@@ -324,6 +324,7 @@ describe('Upgraded event.wait (DIS-147)', () => {
           authority: 'manage',
           conversationId: child.canonicalConversationId,
           expectedGeneration: 0,
+          hostId: host.id,
           nativeConversationId: UUID_CHILD_1,
           profileKey: 'default',
           provider: 'claude',
@@ -331,7 +332,6 @@ describe('Upgraded event.wait (DIS-147)', () => {
           rexInstanceId: 'inst:1',
           rexServer: 'unix:///nonexistent/rex.sock',
           rexSessionId: 'session:1',
-          stationId: station.id,
         })
         .unwrap();
       identity
@@ -367,9 +367,9 @@ describe('Upgraded event.wait (DIS-147)', () => {
 
       const daemon = startWorkerDaemon({
         hookStateDir: hooksDir,
+        hostId: host.id,
         identity,
         pollIntervalMs: 60_000,
-        stationId: station.id,
       });
       try {
         await daemon.runTick();

@@ -23,7 +23,7 @@ import { ObservationStore } from '../store/observations/store.js';
 
 const activeManagedBlockIds = (
   identity: IdentityStore,
-  stationId: string
+  hostId: string
 ): ReadonlySet<string> => {
   const database = identity.databaseConnection();
   const table = database
@@ -37,9 +37,9 @@ const activeManagedBlockIds = (
   const rows = database
     .query<{ receipt: string }, [string]>(
       `SELECT receipt FROM managed_rex_launches
-       WHERE station_id = ? AND state <> 'closed' AND receipt IS NOT NULL`
+       WHERE host_id = ? AND state <> 'closed' AND receipt IS NOT NULL`
     )
-    .all(stationId);
+    .all(hostId);
   const blockIds = new Set<string>();
   for (const row of rows) {
     try {
@@ -60,10 +60,10 @@ const activeManagedBlockIds = (
   return blockIds;
 };
 
-const stationIdSchema = z
+const hostIdSchema = z
   .string()
-  .regex(/^st_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
-  .describe('Exact station with an existing Dispatch-owned Rex workspace');
+  .regex(/^(ho|st)_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+  .describe('Exact host with an existing Dispatch-owned Rex workspace');
 
 const attachInput = z.object({
   anchorBlockId: rexBlockIdSchema
@@ -78,6 +78,7 @@ const attachInput = z.object({
     .optional()
     .describe('Split direction when attaching in split mode'),
   focus: z.boolean().optional().describe('Whether to focus the attached block'),
+  hostId: hostIdSchema,
   layerState: z
     .enum(['minimized', 'normal', 'toggle'])
     .optional()
@@ -98,7 +99,6 @@ const attachInput = z.object({
     .enum(['after', 'before'])
     .optional()
     .describe('Split side relative to anchorBlockId'),
-  stationId: stationIdSchema,
   toSessionId: rexSessionIdSchema
     .optional()
     .describe('Destination Rex session ID when mode is transfer'),
@@ -117,13 +117,13 @@ const detachInput = z.object({
   blockId: rexBlockIdSchema.describe(
     'Server-side Rex block ID to detach or minimize without stopping its process'
   ),
+  hostId: hostIdSchema,
   mode: z
     .enum(['detach', 'minimize'])
     .default('detach')
     .describe(
       'Park mode: detach (session.detach_block) or minimize (floating layer minimized)'
     ),
-  stationId: stationIdSchema,
 });
 
 const detachOutput = z.object({
@@ -156,7 +156,7 @@ const focusInput = z.object({
     .max(15_000)
     .optional()
     .describe('Timeout for the single-shot client.perform surfacing call'),
-  stationId: stationIdSchema,
+  hostId: hostIdSchema,
 });
 
 const clientSurfaceOutput = z.object({
@@ -190,14 +190,14 @@ const attach = (
 ): Trails.Result<AttachBlockReceipt, Trails.TrailsError> => {
   try {
     const identity = identityStoreResource.from(context);
-    const workspace = getOwnedRexWorkspace(identity, request.stationId);
+    const workspace = getOwnedRexWorkspace(identity, request.hostId);
     if (workspace.isErr()) {
       return workspace;
     }
     const client = createRexBlockLifecycleClient(workspace.value.server);
     return client.attach({
       anchorBlockId: request.anchorBlockId,
-      authorizedBlockIds: activeManagedBlockIds(identity, request.stationId),
+      authorizedBlockIds: activeManagedBlockIds(identity, request.hostId),
       authorizedSessionId: workspace.value.sessionId,
       blockId: request.blockId,
       bounds: request.bounds,
@@ -223,13 +223,13 @@ const detach = (
 ): Trails.Result<DetachBlockReceipt, Trails.TrailsError> => {
   try {
     const identity = identityStoreResource.from(context);
-    const workspace = getOwnedRexWorkspace(identity, request.stationId);
+    const workspace = getOwnedRexWorkspace(identity, request.hostId);
     if (workspace.isErr()) {
       return workspace;
     }
     const client = createRexBlockLifecycleClient(workspace.value.server);
     return client.detach({
-      authorizedBlockIds: activeManagedBlockIds(identity, request.stationId),
+      authorizedBlockIds: activeManagedBlockIds(identity, request.hostId),
       authorizedSessionId: workspace.value.sessionId,
       blockId: request.blockId,
       expectedInstanceId: workspace.value.instanceId,
@@ -268,13 +268,13 @@ const focus = (
 ): Trails.Result<FocusBlockReceipt, Trails.TrailsError> => {
   try {
     const identity = identityStoreResource.from(context);
-    const workspace = getOwnedRexWorkspace(identity, request.stationId);
+    const workspace = getOwnedRexWorkspace(identity, request.hostId);
     if (workspace.isErr()) {
       return workspace;
     }
     const client = createRexBlockLifecycleClient(workspace.value.server);
     const focused = client.focus({
-      authorizedBlockIds: activeManagedBlockIds(identity, request.stationId),
+      authorizedBlockIds: activeManagedBlockIds(identity, request.hostId),
       authorizedSessionId: workspace.value.sessionId,
       blockId: request.blockId,
       expectedInstanceId: workspace.value.instanceId,

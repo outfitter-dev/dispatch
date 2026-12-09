@@ -11,7 +11,7 @@ export type WorkerOwnershipRecord = Readonly<{
   createdAt: string;
   outliveParent: boolean;
   parentConversationId: string;
-  stationId: string;
+  hostId: string;
 }>;
 
 interface OwnershipRow {
@@ -19,14 +19,14 @@ interface OwnershipRow {
   created_at: string;
   outlive_parent: number;
   parent_conversation_id: string;
-  station_id: string;
+  host_id: string;
 }
 
 const migration = `
 CREATE TABLE IF NOT EXISTS managed_worker_ownership (
   child_conversation_id TEXT PRIMARY KEY REFERENCES conversations(id),
   parent_conversation_id TEXT NOT NULL REFERENCES conversations(id),
-  station_id TEXT NOT NULL REFERENCES stations(id),
+  host_id TEXT NOT NULL REFERENCES hosts(id),
   outlive_parent INTEGER NOT NULL DEFAULT 0 CHECK(outlive_parent IN (0, 1)),
   created_at TEXT NOT NULL,
   CHECK(child_conversation_id <> parent_conversation_id)
@@ -42,9 +42,9 @@ export const migrateWorkerOwnership = (database: Database): void => {
 const toRecord = (row: OwnershipRow): WorkerOwnershipRecord => ({
   childConversationId: row.child_conversation_id,
   createdAt: row.created_at,
+  hostId: row.host_id,
   outliveParent: row.outlive_parent === 1,
   parentConversationId: row.parent_conversation_id,
-  stationId: row.station_id,
 });
 
 export const recordWorkerOwnership = (
@@ -53,7 +53,7 @@ export const recordWorkerOwnership = (
     childConversationId: string;
     outliveParent: boolean;
     parentConversationId: string;
-    stationId: string;
+    hostId: string;
   }>,
   now = new Date().toISOString()
 ): Trails.Result<WorkerOwnershipRecord, Trails.TrailsError> => {
@@ -75,7 +75,7 @@ export const recordWorkerOwnership = (
     }
     database.run(
       `INSERT INTO managed_worker_ownership (
-        child_conversation_id, parent_conversation_id, station_id, outlive_parent, created_at
+        child_conversation_id, parent_conversation_id, host_id, outlive_parent, created_at
       ) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(child_conversation_id) DO UPDATE SET
         parent_conversation_id = excluded.parent_conversation_id,
@@ -83,7 +83,7 @@ export const recordWorkerOwnership = (
       [
         input.childConversationId,
         input.parentConversationId,
-        input.stationId,
+        input.hostId,
         input.outliveParent ? 1 : 0,
         now,
       ]
@@ -174,10 +174,10 @@ export const notifyParentOfChildTransition = (
   const sent = inbox.send({
     activation: 'inbox_only',
     body,
+    hostId: ownership.hostId,
     idempotencyKey: `child-notice:${input.childConversationId}:${input.kind}:${input.eventId}`,
     recipientReference: ownership.parentConversationId,
     senderActorId: input.childConversationId,
-    stationId: ownership.stationId,
   });
   if (sent.isErr()) {
     return Trails.Result.err(sent.error);

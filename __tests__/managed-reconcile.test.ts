@@ -42,10 +42,10 @@ const fixture = (path = ':memory:', start = true) => {
     }
   ).unwrap();
   const registration = registerAgent(identity, {
+    hostId: workspace.hostId,
     nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad650',
     profileKey: 'default',
     provider: 'codex',
-    stationId: workspace.stationId,
   }).unwrap();
   const runtime = {
     blockId: 'block:agent',
@@ -93,7 +93,7 @@ const fixture = (path = ':memory:', start = true) => {
       .query<{ state: string }, []>('SELECT state FROM managed_rex_launches')
       .get()?.state;
   const reconcile = (value = snapshot) =>
-    reconcileManagedLaunches(identity, workspace.stationId, {
+    reconcileManagedLaunches(identity, workspace.hostId, {
       inspect: () => value,
     }).unwrap()[0];
   return { block, identity, reconcile, request, runtime, snapshot, state };
@@ -137,7 +137,7 @@ test('reconciles only exact runtime evidence and preserves durable identity', ()
       f.identity.getConversation(f.request.canonicalConversationId).isOk()
     ).toBe(true);
     expect(
-      reconcileManagedLaunches(f.identity, f.request.stationId, {
+      reconcileManagedLaunches(f.identity, f.request.hostId, {
         inspect: () => {
           throw new Error('closed launch must not be inspected');
         },
@@ -256,7 +256,7 @@ test('partial inventory, missing process evidence, and inspection errors remain 
       })?.state
     ).toBe('unknown');
     expect(
-      reconcileManagedLaunches(f.identity, f.request.stationId, {
+      reconcileManagedLaunches(f.identity, f.request.hostId, {
         inspect: () => {
           throw new Error('offline');
         },
@@ -295,27 +295,27 @@ test('reconciliation closure and its unverified outcome survive database reopen'
   try {
     const sender = f.identity
       .registerConversation({
+        hostId: f.request.hostId,
         nativeConversationId: 'native-sender',
         profileKey: 'default',
         provider: 'codex',
-        stationId: f.request.stationId,
       })
       .unwrap().conversation;
     const pending = new InboxStore(f.identity)
       .send({
         activation: 'request_delivery',
         body: 'Preserve this pending message after the terminal closes.',
+        hostId: f.request.hostId,
         idempotencyKey: 'pending-across-reopen',
         recipientReference: f.request.canonicalConversationId,
         senderActorId: sender.id,
-        stationId: f.request.stationId,
       })
       .unwrap();
     f.reconcile({ ...f.snapshot, blocks: [] });
     f.identity.close();
     const reopened = openIdentityStore(path).unwrap();
     try {
-      const closures = recentManagedClosures(reopened, f.request.stationId);
+      const closures = recentManagedClosures(reopened, f.request.hostId);
       expect(closures).toHaveLength(1);
       expect(closures[0]).toMatchObject({
         exitVerified: false,
@@ -342,7 +342,7 @@ test('reconciliation closure and its unverified outcome survive database reopen'
 test('a launch changed during inspection cannot be closed by an older observation', () => {
   const f = fixture();
   try {
-    const result = reconcileManagedLaunches(f.identity, f.request.stationId, {
+    const result = reconcileManagedLaunches(f.identity, f.request.hostId, {
       inspect: () => {
         f.identity
           .databaseConnection()
@@ -396,9 +396,7 @@ test('window-only launch receipts close after exact complete absence and permit 
       }
     ).unwrap();
     expect(retry.generation).toBe(1);
-    expect(recentManagedClosures(f.identity, f.request.stationId)).toHaveLength(
-      1
-    );
+    expect(recentManagedClosures(f.identity, f.request.hostId)).toHaveLength(1);
     expect(
       launchManagedAgent(f.identity, f.request, {
         launch: () => {
@@ -421,7 +419,7 @@ test('receipt-less reconciliation cannot block a definite pre-create refusal and
     const skipped = launchManagedAgent(f.identity, f.request, {
       launch: () => {
         expect(
-          reconcileManagedLaunches(competing, f.request.stationId, {
+          reconcileManagedLaunches(competing, f.request.hostId, {
             inspect: () => {
               throw new Error('there is no resource receipt');
             },
@@ -488,10 +486,10 @@ test('upgrades released launch uniqueness losslessly while retaining closure evi
     const database = f.identity.databaseConnection();
     // Reproduce the released DIS-125 schema, including its table-level unique constraint.
     database.run(`CREATE TABLE legacy_launches (
-      station_id TEXT NOT NULL REFERENCES stations(id), idempotency_key TEXT NOT NULL,
+      host_id TEXT NOT NULL REFERENCES hosts(id), idempotency_key TEXT NOT NULL,
       conversation_id TEXT NOT NULL REFERENCES conversations(id), generation INTEGER NOT NULL CHECK(generation > 0),
       intent TEXT NOT NULL, receipt TEXT, state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending', 'ready', 'closed')),
-      PRIMARY KEY(station_id, idempotency_key), UNIQUE(conversation_id, generation),
+      PRIMARY KEY(host_id, idempotency_key), UNIQUE(conversation_id, generation),
       CHECK(state <> 'ready' OR receipt IS NOT NULL)
     ) STRICT;
     INSERT INTO legacy_launches SELECT * FROM managed_rex_launches;
@@ -499,12 +497,12 @@ test('upgrades released launch uniqueness losslessly while retaining closure evi
     ALTER TABLE legacy_launches RENAME TO managed_rex_launches;
     CREATE UNIQUE INDEX managed_rex_launches_active_conversation ON managed_rex_launches(conversation_id) WHERE state <> 'closed';
     CREATE TABLE managed_rex_reconciliations (
-      station_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, evidence TEXT NOT NULL,
-      PRIMARY KEY(station_id, idempotency_key),
-      FOREIGN KEY(station_id, idempotency_key) REFERENCES managed_rex_launches(station_id, idempotency_key)
+      host_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, evidence TEXT NOT NULL,
+      PRIMARY KEY(host_id, idempotency_key),
+      FOREIGN KEY(host_id, idempotency_key) REFERENCES managed_rex_launches(host_id, idempotency_key)
     ) STRICT;`);
     database.run(`INSERT INTO managed_rex_reconciliations VALUES (?, ?, ?)`, [
-      f.request.stationId,
+      f.request.hostId,
       f.request.idempotencyKey,
       'preserved evidence',
     ]);

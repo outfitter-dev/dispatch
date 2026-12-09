@@ -24,7 +24,7 @@ interface ConversationRow {
   id: string;
   parent_id: string | null;
   provider: Conversation['provider'];
-  station_id: string;
+  host_id: string;
 }
 
 interface NativeKeyRow {
@@ -37,14 +37,14 @@ interface SnapshotRow {
 }
 
 const conversationSelect =
-  'SELECT id, station_id, provider, parent_id, created_at FROM conversations';
+  'SELECT id, host_id, provider, parent_id, created_at FROM conversations';
 
 const conversationFromRow = (row: ConversationRow): Conversation => ({
   createdAt: row.created_at,
+  hostId: row.host_id,
   id: row.id,
   parentId: row.parent_id,
   provider: row.provider,
-  stationId: row.station_id,
 });
 
 const deliveryRoutes = {
@@ -158,24 +158,24 @@ export class InspectionReader {
   }
 
   /**
-   * Dashboard-specific inventory query that filters by station BEFORE applying
+   * Dashboard-specific inventory query that filters by host BEFORE applying
    * the limit and prioritizes actionable, working, unseen-done, active-binding,
    * and recent conversations over older idle history.
    */
   listDashboardAgents(input: {
     limit: number;
-    stationId?: string;
+    hostId?: string;
   }): Trails.Result<AgentReadModel[], Error> {
     try {
       const limit = Math.max(1, Math.min(200, Math.trunc(input.limit)));
       const operatorFilter =
         "NOT EXISTS (SELECT 1 FROM native_keys AS nk WHERE nk.conversation_id = c.id AND nk.profile_key = 'dispatch-operator')";
       const whereClause =
-        input.stationId === undefined
+        input.hostId === undefined
           ? `WHERE ${operatorFilter}`
-          : `WHERE c.station_id = ? AND ${operatorFilter}`;
+          : `WHERE c.host_id = ? AND ${operatorFilter}`;
       const sql = `
-        SELECT c.id, c.station_id, c.provider, c.parent_id, c.created_at
+        SELECT c.id, c.host_id, c.provider, c.parent_id, c.created_at
         FROM conversations AS c
         LEFT JOIN runtime_bindings AS rb
           ON rb.conversation_id = c.id AND rb.is_current = 1
@@ -206,11 +206,11 @@ export class InspectionReader {
         LIMIT ?
       `;
       const rows =
-        input.stationId === undefined
+        input.hostId === undefined
           ? this.database.query<ConversationRow, [number]>(sql).all(limit)
           : this.database
               .query<ConversationRow, [string, number]>(sql)
-              .all(input.stationId, limit);
+              .all(input.hostId, limit);
       const agents: AgentReadModel[] = [];
       for (const row of rows) {
         const model = this.agentModel(conversationFromRow(row));

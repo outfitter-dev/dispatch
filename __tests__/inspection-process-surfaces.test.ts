@@ -29,12 +29,12 @@ const fixture = () => {
   directories.push(directory);
   const database = join(directory, 'dispatch.sqlite');
   const identity = openIdentityStore(database).unwrap();
-  const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+  const host = identity.ensureHost({ name: 'Studio' }).unwrap();
   const nativeKey: NativeKey = {
+    hostId: host.id,
     nativeConversationId: 'native-radio-test',
     profileKey: 'default',
     provider: 'codex',
-    stationId: station.id,
   };
   const { conversation } = identity.registerConversation(nativeKey).unwrap();
   identity

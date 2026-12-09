@@ -15,7 +15,7 @@ import type {
 import { validProvider, validatePath, validateToken } from './validation.js';
 
 const sourceSelect = `SELECT
-  id, source_key, station_id, provider, profile_key, path, created_at
+  id, source_key, host_id, provider, profile_key, path, created_at
   FROM observation_sources`;
 
 const sourceGenerationSelect = `SELECT
@@ -37,7 +37,7 @@ export class ObservationSourceRepository {
     path: string;
     profileKey: string;
     provider: Provider;
-    stationId: string;
+    hostId: string;
   }): Trails.Result<ObservationSource, IdentityStoreError> {
     const key = validateToken(input.key, 'source key');
     if (key.isErr()) {
@@ -55,17 +55,17 @@ export class ObservationSourceRepository {
       return Trails.Result.err(new Trails.ValidationError('Invalid provider'));
     }
     try {
-      const station = this.database
+      const host = this.database
         .query<{ present: number }, [string]>(
-          'SELECT 1 AS present FROM stations WHERE id = ?'
+          'SELECT 1 AS present FROM hosts WHERE id = ?'
         )
-        .get(input.stationId);
-      if (station === null) {
-        return Trails.Result.err(new Trails.NotFoundError('Station not found'));
+        .get(input.hostId);
+      if (host === null) {
+        return Trails.Result.err(new Trails.NotFoundError('Host not found'));
       }
       const existing = this.byKey(key.value);
       if (existing !== null) {
-        return existing.stationId === input.stationId &&
+        return existing.hostId === input.hostId &&
           existing.provider === input.provider &&
           existing.profileKey === profile.value &&
           existing.path === path.value
@@ -76,11 +76,11 @@ export class ObservationSourceRepository {
       }
       this.database.run(
         `INSERT INTO observation_sources(
-          source_key, station_id, provider, profile_key, path, created_at
+          source_key, host_id, provider, profile_key, path, created_at
         ) VALUES (?, ?, ?, ?, ?, ?)`,
         [
           key.value,
-          input.stationId,
+          input.hostId,
           input.provider,
           profile.value,
           path.value,
