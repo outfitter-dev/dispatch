@@ -10,6 +10,7 @@ import { createLifecycleWebhookEmitter } from '../events/webhooks.js';
 import { startOperatorMcpHttpServer } from '../http/operator-mcp.js';
 import type { OperatorMcpHttpServerHandle } from '../http/operator-mcp.js';
 import { identityStoreResource } from '../services/identity.js';
+import type { IdentityStore } from '../store/identity/store.js';
 import {
   ensureServerConfig,
   isPidAlive,
@@ -112,17 +113,13 @@ export const getServerStatus = async (
     state.pid,
     state.instanceId
   );
-  if (state.instanceId !== undefined && !probe.identityVerified) {
-    removeServerState(env);
-    return { healthy: false, running: false, staleStateRemoved: true };
-  }
   return {
-    healthy: probe.healthy,
+    healthy: probe.identityVerified,
     hostId: state.hostId,
     hostName: state.hostName,
     mcpUrl: state.mcpUrl,
     pid: state.pid,
-    running: true,
+    running: probe.identityVerified,
     startedAt: state.startedAt,
   };
 };
@@ -212,6 +209,86 @@ const spawnDetachedServer = (
   return { logPath, pid: child.pid };
 };
 
+const readTlsConfig = (
+  env: NodeJS.ProcessEnv
+): { cert: string; key: string } | undefined => {
+  const certPath = env.DISPATCH_MCP_TLS_CERT;
+  const keyPath = env.DISPATCH_MCP_TLS_KEY;
+  if (!certPath || !keyPath) {
+    return undefined;
+  }
+  return {
+    cert: readFileSync(certPath, 'utf-8'),
+    key: readFileSync(keyPath, 'utf-8'),
+  };
+};
+
+const createOptionalWebhookEmitter = (
+  database: ReturnType<IdentityStore['databaseConnection']>,
+  env: NodeJS.ProcessEnv
+) => {
+  const url = env.DISPATCH_WEBHOOK_URL;
+  const secret = env.DISPATCH_WEBHOOK_SECRET;
+  if (!url || !secret) {
+    return;
+  }
+  return createLifecycleWebhookEmitter({
+    database,
+    targets: [
+      {
+        allowPrivateNetwork: env.DISPATCH_WEBHOOK_ALLOW_PRIVATE === '1',
+        secret,
+        url,
+      },
+    ],
+  }).unwrap();
+};
+
+const maybeStartTunnel = (
+  enabled: boolean | undefined,
+  port: number,
+  rexServer: string | undefined
+): ReturnType<typeof Bun.spawn> | null => {
+  if (enabled !== true || Bun.which('rex') === null) {
+    return null;
+  }
+  const forwardArgs = ['rex', 'forward', String(port)];
+  if (rexServer !== undefined) {
+    forwardArgs.push('--server', rexServer);
+  }
+  return Bun.spawn(forwardArgs, {
+    stderr: 'inherit',
+    stdin: 'ignore',
+    stdout: 'inherit',
+  });
+};
+
+const writeStartupBanner = (
+  options: ServerStartOptions,
+  summary: {
+    bearerToken?: string;
+    configPath: string;
+    generatedToken: boolean;
+    hostId: string;
+    hostName: string;
+    mcpUrl: string;
+    pid: number;
+  }
+): void => {
+  if (options.json === true) {
+    process.stdout.write(`${JSON.stringify(summary)}\n`);
+    return;
+  }
+  process.stdout.write(
+    `Dispatch server started on ${summary.hostName} (${summary.hostId})\n` +
+      `  MCP URL: ${summary.mcpUrl}\n` +
+      `  Config:  ${summary.configPath}${summary.generatedToken ? ' (generated bearer token)' : ''}\n`
+  );
+  if (summary.bearerToken !== undefined) {
+    process.stdout.write(`  Token:   ${summary.bearerToken}\n`);
+  }
+};
+
 const startForegroundServer = async (
   options: ServerStartOptions,
   env: NodeJS.ProcessEnv
@@ -249,17 +326,6 @@ const startForegroundServer = async (
 
   try {
     const ensuredHost = identity.ensureHost({ name: cfg.hostName }).unwrap();
-
-    const tlsCertPath = env.DISPATCH_MCP_TLS_CERT;
-    const tlsKeyPath = env.DISPATCH_MCP_TLS_KEY;
-    const tls =
-      tlsCertPath && tlsKeyPath
-        ? {
-            cert: readFileSync(tlsCertPath, 'utf-8'),
-            key: readFileSync(tlsKeyPath, 'utf-8'),
-          }
-        : undefined;
-
     mcpServer = startOperatorMcpHttpServer({
       allowPlaintextNonLoopback:
         env.DISPATCH_MCP_ALLOW_PLAINTEXT_NON_LOOPBACK === '1' ||
@@ -270,26 +336,10 @@ const startForegroundServer = async (
       identity,
       instanceId,
       port: cfg.port,
-      tls,
+      tls: readTlsConfig(env),
     }).unwrap();
 
     const approvedList = parseCsvList(env.DISPATCH_AUTO_DELIVERY_SENDERS);
-    const webhookUrl = env.DISPATCH_WEBHOOK_URL;
-    const webhookSecret = env.DISPATCH_WEBHOOK_SECRET;
-    const webhookEmitter =
-      webhookUrl && webhookSecret
-        ? createLifecycleWebhookEmitter({
-            database: identity.databaseConnection(),
-            targets: [
-              {
-                allowPrivateNetwork: env.DISPATCH_WEBHOOK_ALLOW_PRIVATE === '1',
-                secret: webhookSecret,
-                url: webhookUrl,
-              },
-            ],
-          }).unwrap()
-        : undefined;
-
     const daemon = startWorkerDaemon({
       approvedSenderActorIds:
         approvedList === undefined ? undefined : new Set(approvedList),
@@ -301,20 +351,17 @@ const startForegroundServer = async (
       identity,
       pollIntervalMs: parseOptionalNonNegativeInt(env.DISPATCH_POLL_MS),
       rexServer: cfg.rexServer,
-      webhookEmitter,
+      webhookEmitter: createOptionalWebhookEmitter(
+        identity.databaseConnection(),
+        env
+      ),
     });
 
-    if (options.tunnel === true && Bun.which('rex') !== null) {
-      const forwardArgs = ['rex', 'forward', String(mcpServer.port)];
-      if (cfg.rexServer !== undefined) {
-        forwardArgs.push('--server', cfg.rexServer);
-      }
-      tunnelProcess = Bun.spawn(forwardArgs, {
-        stderr: 'inherit',
-        stdin: 'ignore',
-        stdout: 'inherit',
-      });
-    }
+    tunnelProcess = maybeStartTunnel(
+      options.tunnel,
+      mcpServer.port,
+      cfg.rexServer
+    );
 
     writeServerState(
       {
@@ -330,7 +377,7 @@ const startForegroundServer = async (
     );
     stateOwned = true;
 
-    const summary = {
+    writeStartupBanner(options, {
       configPath: cfg.configPath,
       generatedToken: cfg.generatedToken,
       hostId: ensuredHost.id,
@@ -338,20 +385,7 @@ const startForegroundServer = async (
       mcpUrl: mcpServer.mcpUrl,
       pid: process.pid,
       ...(options.printToken === true ? { bearerToken: cfg.bearerToken } : {}),
-    };
-
-    if (options.json === true) {
-      process.stdout.write(`${JSON.stringify(summary)}\n`);
-    } else {
-      process.stdout.write(
-        `Dispatch server started on ${ensuredHost.name} (${ensuredHost.id})\n` +
-          `  MCP URL: ${mcpServer.mcpUrl}\n` +
-          `  Config:  ${cfg.configPath}${cfg.generatedToken ? ' (generated bearer token)' : ''}\n`
-      );
-      if (options.printToken === true) {
-        process.stdout.write(`  Token:   ${cfg.bearerToken}\n`);
-      }
-    }
+    });
 
     const shutdown = Promise.withResolvers<null>();
     const onSignal = (): void => shutdown.resolve(null);
