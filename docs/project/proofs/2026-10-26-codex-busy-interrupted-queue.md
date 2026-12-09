@@ -95,7 +95,7 @@ Treat the native queue result as `accepted_pending`, not `delivered`:
 Rollout source:
 
 ```text
-/Users/mg/.codex/sessions/2026/10/26/rollout-2026-10-26T17-45-41-01a17a2d-2548-76f1-911b-2e25786bd7bf.jsonl
+/Users/operator/.codex/sessions/2026/10/26/rollout-2026-10-26T17-45-41-01a17a2d-2548-76f1-911b-2e25786bd7bf.jsonl
 ```
 
 Operational note: Codex showed one pre-existing hook failure (`exit code 127`)

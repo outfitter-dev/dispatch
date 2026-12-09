@@ -12,7 +12,7 @@ recorded below.
 The checked installer source was clean and at the manifest revision:
 
 ```text
-repository: /Users/mg/Developer/outfitter/dispatch-next
+repository: /Users/operator/Developer/outfitter/dispatch-next
 HEAD: c41ac9f32f4130ad46cc1911d3145e436eaff4a3
 status --porcelain: empty
 subject: fix: harden hook capture and make installation reproducible
@@ -48,7 +48,7 @@ session_id: efb7f366-f4a4-4b60-920f-f4aa56a9b312
 prompt_id: c5420e66-4dfd-4163-94f8-0c418d6cd4e4
 tool: Bash(pwd)
 tool_use_id: toolu_01R2kqBA2AQPm3rY25TeaGDe
-cwd: /Users/mg/grid/artifacts/dispatch-next/full-implementation/native-delivery
+cwd: /Users/operator/grid/artifacts/dispatch-next/full-implementation/native-delivery
 ```
 
 Observed collector sequence:
@@ -78,7 +78,7 @@ session_id: 01a17a3d-d337-7e91-931c-d32c5f79f171
 turn_id: 01a17a3d-d5c9-7672-8966-8ce542fa2dfb
 tool: Bash(pwd)
 tool_use_id: exec-ff2765b3-f87c-4d20-8c6b-97fd09dfe796
-cwd: /Users/mg/grid/artifacts/dispatch-next/full-implementation/native-delivery
+cwd: /Users/operator/grid/artifacts/dispatch-next/full-implementation/native-delivery
 ```
 
 Observed collector sequence:

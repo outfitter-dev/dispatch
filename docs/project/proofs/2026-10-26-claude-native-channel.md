@@ -55,7 +55,7 @@ Transcript source (not copied here because it contains unrelated injected user
 context):
 
 ```text
-/Users/mg/.claude/projects/-Users-mg-grid-artifacts-dispatch-next-full-implementation-native-delivery/42cf4487-c0e8-4def-8d0e-8fdabd028286.jsonl
+/Users/operator/.claude/projects/-Users-operator-grid-artifacts-dispatch-next-full-implementation-native-delivery/42cf4487-c0e8-4def-8d0e-8fdabd028286.jsonl
 ```
 
 ## Conclusion
