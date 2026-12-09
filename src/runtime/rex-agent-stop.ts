@@ -212,7 +212,11 @@ export const createRexAgentStopClient = (
     runCli?: RunRexCli;
   }> = {}
 ): AgentStopClient => {
-  const invoke = options.invoke ?? createRexInvoker(server);
+  let cachedInvoke = options.invoke;
+  const invoke = (args: string[]): unknown => {
+    cachedInvoke ??= createRexInvoker(server);
+    return cachedInvoke(args);
+  };
   const runCli = options.runCli ?? defaultRunRexCli;
   const readStartTime = options.readStartTime ?? readProcessStartTime;
   let cachedCaps = options.capabilities;

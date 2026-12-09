@@ -8,7 +8,10 @@ import type { CodexQueueSubmitter } from '../delivery/codex.js';
 import { importHookFile } from '../ingress/hook-file.js';
 import { isCodexQueueThreadId } from '../providers/codex-queue.js';
 import type { AgentStopClient } from '../runtime/agent-stop.js';
-import { executeArmedTeardownIfPending } from '../runtime/agent-stop.js';
+import {
+  executeArmedTeardownIfPending,
+  getArmedTeardown,
+} from '../runtime/agent-stop.js';
 import type { ManagedReconcileClient } from '../runtime/managed-reconcile.js';
 import { inspectTerminalScreen } from '../runtime/output-visibility.js';
 import { createRexAgentStopClient } from '../runtime/rex-agent-stop.js';
@@ -395,6 +398,9 @@ export const startWorkerDaemon = (
     conversationId: string,
     blockServer: string | undefined
   ): Promise<void> => {
+    if (getArmedTeardown(options.identity, conversationId) === null) {
+      return;
+    }
     const stopTargetServer = blockServer ?? resolveRexServer();
     const stopClient =
       options.stopClient ??
