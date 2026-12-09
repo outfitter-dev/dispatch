@@ -4,15 +4,30 @@ import type { AppAgent, TerminalInput, TerminalOutput } from 'tui';
 import { createRexBlockLifecycleClient } from '../runtime/rex-block-lifecycle.js';
 import type { RexBlockLifecycleClient } from '../runtime/rex-block-lifecycle.js';
 import type { OwnedWorkspace } from '../runtime/rex-workspace.js';
+import type {
+  AttentionQueueItem,
+  AttentionQueueStore,
+  AttentionResolutionAction,
+  AttentionResolutionType,
+  ResolveAttentionItemInput,
+  ResolveAttentionOutcome,
+} from './attention-queue.js';
 import {
+  applyAttentionResolution,
   applyDashboardSnapshot,
   createInitialDashboardState,
   dashboardStateToOsc7501Children,
   getSelectedAgent,
+  getSelectedAttentionItem,
   markAgentSeen,
+  moveAttentionSelection,
+  refreshStaleAttentionItem,
+  selectAttentionItem,
   selectDashboardAgent,
+  setAttentionBanner,
   setDashboardDetailTab,
   setDashboardStatusMessage,
+  setDashboardViewMode,
 } from './dashboard-state.js';
 import type { DashboardDetailTab, DashboardState } from './dashboard-state.js';
 import type { DashboardSnapshotResult } from './data-source.js';
@@ -31,17 +46,23 @@ export type OscWriter = Readonly<{
 export type RunDashboardTuiOptions = Readonly<{
   agent?: AppAgent;
   anchorBlockId?: string;
+  attentionQueue?: AttentionQueueStore;
   cwd?: string;
   env?: Readonly<Record<string, string | undefined>>;
   input?: TerminalInput;
   lifecycleClient?: RexBlockLifecycleClient;
+  listAttentionItems?: () => readonly AttentionQueueItem[];
   loadSnapshot: () => DashboardSnapshotResult;
   onAgentFocused?: (agentId: string) => void;
   onClose?: () => void;
+  operatorActorId?: string;
   oscOutput?: OscWriter;
   output?: TerminalOutput;
   pid?: number;
   pollIntervalMs?: number;
+  resolveAttention?: (
+    input: ResolveAttentionItemInput
+  ) => ResolveAttentionOutcome;
   resumeArgv?: readonly string[];
   server?: string;
 }>;
@@ -103,18 +124,41 @@ const resolveSurfaceAnchors = (input: {
   };
 };
 
+const formatResolutionStatus = (
+  label: string,
+  resolutionType: AttentionResolutionType,
+  choiceIndex: number | null,
+  remainingCount: number
+): string => {
+  const remainingTag = `(${String(remainingCount)} remaining)`;
+  if (resolutionType === 'approved') {
+    return `Approved ${label} ${remainingTag}`;
+  }
+  if (resolutionType === 'answered') {
+    return `Answered ${label} [#${String(choiceIndex ?? 0)}] ${remainingTag}`;
+  }
+  if (resolutionType === 'completion_confirmed') {
+    return `Confirmed completion for ${label} ${remainingTag}`;
+  }
+  return `Skipped ${label} ${remainingTag}`;
+};
+
 /**
  * Coordinates Dispatch state, hierarchical OSC 7501 / signed OSC 7577 emission,
- * periodic polling, and Rex block surfacing behind Vercel Labs' `tui` SDK view.
+ * periodic polling, Attention Queue triage, and Rex block surfacing behind
+ * Vercel Labs' `tui` SDK view.
  */
 export const createDashboardSession = (
   options: RunDashboardTuiOptions,
   onStateChange?: () => void
 ): Readonly<{
   callbacks: DashboardViewCallbacks;
-  emitStartupOsc: () => void;
   emitShutdownOsc: () => void;
+  emitStartupOsc: () => void;
   refresh: () => void;
+  resolveSelectedAttention: (
+    action: AttentionResolutionAction
+  ) => ResolveAttentionOutcome | null;
   state: () => DashboardState;
   surfaceAgent: (mode: 'float' | 'split', agentId?: string) => void;
 }> => {
@@ -159,6 +203,70 @@ export const createDashboardSession = (
     return lifecycle;
   };
 
+  const attachBlock = (
+    mode: 'float' | 'split',
+    blockId: string,
+    label: string,
+    attachOptions: Readonly<{
+      markSeenAgentId?: string;
+      sessionId?: string | null;
+    }> = {}
+  ): void => {
+    const client = resolveLifecycleClient();
+    if (client === null) {
+      currentState = setDashboardStatusMessage(
+        currentState,
+        'No Rex server configured to surface agent block'
+      );
+      emitOsc7501();
+      onStateChange?.();
+      return;
+    }
+    const targetSessionId =
+      attachOptions.sessionId ?? currentWorkspace?.sessionId ?? undefined;
+    const anchors = resolveSurfaceAnchors({
+      blockId,
+      env,
+      explicitAnchor: options.anchorBlockId,
+      targetSessionId,
+      workspace: currentWorkspace,
+    });
+    const attachInput = {
+      anchorBlockId: anchors.initialAnchor,
+      authorizedSessionId: targetSessionId,
+      blockId,
+      expectedInstanceId: currentWorkspace?.instanceId,
+      focus: true,
+      layerState: 'toggle' as const,
+      mode,
+    };
+    let result = client.attach(attachInput);
+    if (
+      result.isErr() &&
+      anchors.usedEnvAnchor &&
+      result.error.message.includes('anchor_not_placed')
+    ) {
+      result = client.attach({
+        ...attachInput,
+        anchorBlockId: anchors.fallbackAnchor,
+      });
+    }
+    if (
+      attachOptions.markSeenAgentId !== undefined &&
+      result.isOk() &&
+      result.value.action !== 'minimized'
+    ) {
+      currentState = markAgentSeen(currentState, attachOptions.markSeenAgentId);
+      options.onAgentFocused?.(attachOptions.markSeenAgentId);
+    }
+    const statusMessage = result.isErr()
+      ? `Surface failed: ${result.error.message}`
+      : `${result.value.action} ${label} (${result.value.blockId})`;
+    currentState = setDashboardStatusMessage(currentState, statusMessage);
+    emitOsc7501();
+    onStateChange?.();
+  };
+
   const surfaceAgent = (
     mode: 'float' | 'split',
     explicitAgentId?: string
@@ -184,61 +292,150 @@ export const createDashboardSession = (
       onStateChange?.();
       return;
     }
-    const client = resolveLifecycleClient();
-    if (client === null) {
+    attachBlock(mode, selected.blockId, selected.label, {
+      markSeenAgentId: selected.id,
+      sessionId: selected.sessionId,
+    });
+  };
+
+  const loadPendingAttention = (
+    snapshotItems?: readonly AttentionQueueItem[]
+  ): readonly AttentionQueueItem[] | undefined => {
+    if (options.attentionQueue !== undefined) {
+      return options.attentionQueue.listPending();
+    }
+    if (options.listAttentionItems !== undefined) {
+      return options.listAttentionItems();
+    }
+    return snapshotItems;
+  };
+
+  const executeAttentionResolve = (
+    input: ResolveAttentionItemInput
+  ): ResolveAttentionOutcome => {
+    if (options.attentionQueue !== undefined) {
+      return options.attentionQueue.resolve(input);
+    }
+    if (options.resolveAttention !== undefined) {
+      return options.resolveAttention(input);
+    }
+    return {
+      item: null,
+      message: 'Attention Queue store unavailable',
+      ok: false,
+      reason: 'not_found',
+    };
+  };
+
+  const resolveSelectedAttention = (
+    action: AttentionResolutionAction
+  ): ResolveAttentionOutcome | null => {
+    const selected = getSelectedAttentionItem(currentState);
+    if (selected === null) {
       currentState = setDashboardStatusMessage(
         currentState,
-        'No Rex server configured to surface agent block'
+        'No waiting attention item selected'
       );
-      emitOsc7501();
+      onStateChange?.();
+      return null;
+    }
+
+    const outcome = executeAttentionResolve({
+      action,
+      actorId: options.operatorActorId,
+      expectedDigest: selected.contentDigest,
+      itemId: selected.id,
+    });
+
+    if (!outcome.ok) {
+      if (outcome.reason === 'stale_digest') {
+        const message = `Scope changed for ${outcome.item.agentLabel} — preview refreshed (sha256:${outcome.currentDigest.slice(0, 12)}). Review and confirm again.`;
+        currentState = refreshStaleAttentionItem(
+          currentState,
+          outcome.item,
+          message
+        );
+      } else {
+        const nextBanner = {
+          kind:
+            outcome.reason === 'already_resolved'
+              ? ('info' as const)
+              : ('error' as const),
+          message: outcome.message,
+        };
+        currentState = setAttentionBanner(
+          setDashboardStatusMessage(currentState, outcome.message),
+          nextBanner
+        );
+        if (outcome.reason === 'already_resolved') {
+          const remaining = loadPendingAttention();
+          if (remaining !== undefined) {
+            currentState = applyDashboardSnapshot(
+              currentState,
+              currentState.orderedAgents,
+              { attentionItems: remaining }
+            );
+          }
+        }
+      }
+      onStateChange?.();
+      return outcome;
+    }
+
+    const remaining =
+      loadPendingAttention() ??
+      currentState.attentionItems.filter((item) => item.id !== selected.id);
+    const statusMessage = formatResolutionStatus(
+      selected.agentLabel,
+      outcome.resolution.resolutionType,
+      outcome.resolution.choiceIndex,
+      remaining.length
+    );
+    currentState = applyAttentionResolution(currentState, {
+      agentId: selected.agentId,
+      itemId: selected.id,
+      remainingItems: remaining,
+      resolutionType: outcome.resolution.resolutionType,
+      statusMessage,
+    });
+    emitOsc7501();
+    onStateChange?.();
+    return outcome;
+  };
+
+  const surfaceAttentionWorker = (): void => {
+    const selected = getSelectedAttentionItem(currentState);
+    if (selected === null) {
+      currentState = setDashboardStatusMessage(
+        currentState,
+        'No waiting attention item selected'
+      );
       onStateChange?.();
       return;
     }
-    const targetSessionId =
-      selected.sessionId ?? currentWorkspace?.sessionId ?? undefined;
-    const anchors = resolveSurfaceAnchors({
-      blockId: selected.blockId,
-      env,
-      explicitAnchor: options.anchorBlockId,
-      targetSessionId,
-      workspace: currentWorkspace,
-    });
-    const attachInput = {
-      anchorBlockId: anchors.initialAnchor,
-      authorizedSessionId: targetSessionId,
-      blockId: selected.blockId,
-      expectedInstanceId: currentWorkspace?.instanceId,
-      focus: true,
-      layerState: 'toggle' as const,
-      mode,
-    };
-    let result = client.attach(attachInput);
     if (
-      result.isErr() &&
-      anchors.usedEnvAnchor &&
-      result.error.message.includes('anchor_not_placed')
+      currentState.orderedAgents.some((agent) => agent.id === selected.agentId)
     ) {
-      result = client.attach({
-        ...attachInput,
-        anchorBlockId: anchors.fallbackAnchor,
-      });
+      surfaceAgent('float', selected.agentId);
+      return;
     }
-    if (result.isOk() && result.value.action !== 'minimized') {
-      currentState = markAgentSeen(currentState, selected.id);
-      options.onAgentFocused?.(selected.id);
+    if (selected.blockId === null) {
+      currentState = setDashboardStatusMessage(
+        currentState,
+        `Agent ${selected.agentLabel} has no live Rex block to surface`
+      );
+      onStateChange?.();
+      return;
     }
-    const statusMessage = result.isErr()
-      ? `Surface failed: ${result.error.message}`
-      : `${result.value.action} ${selected.label} (${result.value.blockId})`;
-    currentState = setDashboardStatusMessage(currentState, statusMessage);
-    emitOsc7501();
-    onStateChange?.();
+    attachBlock('float', selected.blockId, selected.agentLabel);
   };
 
   const refresh = (): void => {
     const snapshot = options.loadSnapshot();
     currentWorkspace = snapshot.workspace;
+    const attentionItems = loadPendingAttention(snapshot.attentionItems);
     currentState = applyDashboardSnapshot(currentState, snapshot.agents, {
+      attentionItems,
       refreshedAt: snapshot.refreshedAt,
       statusMessage: snapshot.warning ?? currentState.statusMessage,
     });
@@ -276,9 +473,46 @@ export const createDashboardSession = (
 
   const callbacks: DashboardViewCallbacks = {
     getState: () => currentState,
+    onAnswerAttention: (choiceIndex) => {
+      resolveSelectedAttention({ choiceIndex, type: 'answer' });
+    },
+    onApproveAttention: () => {
+      resolveSelectedAttention({ type: 'approve' });
+    },
+    onCloseAttention: () => {
+      const next = setDashboardViewMode(currentState, 'overview');
+      if (next !== currentState) {
+        currentState = next;
+        onStateChange?.();
+      }
+    },
+    onConfirmAttention: () => {
+      resolveSelectedAttention({ type: 'confirm' });
+    },
     onHighlightAgent: (agentId) => {
       // Passive highlight: never marks completionSeq as seen.
       const next = selectDashboardAgent(currentState, agentId);
+      if (next !== currentState) {
+        currentState = next;
+        onStateChange?.();
+      }
+    },
+    onHighlightAttention: (itemId) => {
+      const next = selectAttentionItem(currentState, itemId);
+      if (next !== currentState) {
+        currentState = next;
+        onStateChange?.();
+      }
+    },
+    onMoveAttention: (delta) => {
+      const next = moveAttentionSelection(currentState, delta);
+      if (next !== currentState) {
+        currentState = next;
+        onStateChange?.();
+      }
+    },
+    onOpenAttention: () => {
+      const next = setDashboardViewMode(currentState, 'attention');
       if (next !== currentState) {
         currentState = next;
         onStateChange?.();
@@ -295,6 +529,10 @@ export const createDashboardSession = (
         onStateChange?.();
       }
     },
+    onSkipAttention: () => {
+      resolveSelectedAttention({ type: 'skip' });
+    },
+    onSurfaceAttentionWorker: surfaceAttentionWorker,
     onSurfaceFloat: (agentId) => {
       surfaceAgent('float', agentId);
     },
@@ -314,6 +552,7 @@ export const createDashboardSession = (
     emitShutdownOsc,
     emitStartupOsc,
     refresh,
+    resolveSelectedAttention,
     state: () => currentState,
     surfaceAgent,
   };

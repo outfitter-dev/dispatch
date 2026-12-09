@@ -168,8 +168,12 @@ export class InspectionReader {
   }): Trails.Result<AgentReadModel[], Error> {
     try {
       const limit = Math.max(1, Math.min(200, Math.trunc(input.limit)));
+      const operatorFilter =
+        "NOT EXISTS (SELECT 1 FROM native_keys AS nk WHERE nk.conversation_id = c.id AND nk.profile_key = 'dispatch-operator')";
       const whereClause =
-        input.stationId === undefined ? '' : 'WHERE c.station_id = ?';
+        input.stationId === undefined
+          ? `WHERE ${operatorFilter}`
+          : `WHERE c.station_id = ? AND ${operatorFilter}`;
       const sql = `
         SELECT c.id, c.station_id, c.provider, c.parent_id, c.created_at
         FROM conversations AS c

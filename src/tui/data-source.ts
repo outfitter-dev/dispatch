@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -11,11 +12,25 @@ import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
 import type { OwnedWorkspace } from '../runtime/rex-workspace.js';
 import { openIdentityStore } from '../store/identity/store.js';
 import type { IdentityStore } from '../store/identity/store.js';
+import { createInboxStore } from '../store/inbox/store.js';
+import type { InboxStore } from '../store/inbox/store.js';
 import { ObservationStore } from '../store/observations/store.js';
 import type {
   ObservationEvent,
   ObservationProjection,
 } from '../store/observations/types.js';
+import {
+  createAttentionQueueStore,
+  ensureStationOperatorActor,
+} from './attention-queue.js';
+import type {
+  AttentionItemKind,
+  AttentionQueueItem,
+  AttentionQueueResolution,
+  AttentionQueueStore,
+  ResolveAttentionItemInput,
+  ResolveAttentionOutcome,
+} from './attention-queue.js';
 import type {
   DashboardAgentInput,
   DashboardAgentStatus,
@@ -35,6 +50,7 @@ interface InboxSnippetRow {
 
 export type DashboardSnapshotResult = Readonly<{
   agents: readonly DashboardAgentInput[];
+  attentionItems?: readonly AttentionQueueItem[];
   refreshedAt: string;
   warning: string | null;
   workspace: OwnedWorkspace | null;
@@ -46,6 +62,7 @@ export type DashboardDataSourceOptions = Readonly<{
   maxAgents?: number;
   maxLogsPerAgent?: number;
   maxMessagesPerAgent?: number;
+  operatorActorId?: string;
   server?: string;
   stationId?: string;
 }>;
@@ -280,8 +297,10 @@ const resolveAgentBindingFields = (
       : null);
   const fallbackUpdated =
     model.observation?.freshness.capturedAt ?? model.createdAt;
+  const bindingGeneration = binding?.generation ?? null;
   if (liveRow === null) {
     return {
+      bindingGeneration,
       blockId: binding?.rexBlockId ?? null,
       cwd: null,
       origin,
@@ -293,6 +312,7 @@ const resolveAgentBindingFields = (
     };
   }
   return {
+    bindingGeneration,
     blockId: liveRow.blockId,
     cwd: liveRow.resume?.cwd ?? null,
     origin,
@@ -304,11 +324,402 @@ const resolveAgentBindingFields = (
   };
 };
 
+const isResolutionAtOrAfter = (
+  resolvedAt: string,
+  observedAt: string | null
+): boolean => {
+  if (observedAt === null) {
+    return true;
+  }
+  const resolvedMs = Date.parse(resolvedAt);
+  const observedMs = Date.parse(observedAt);
+  if (Number.isFinite(resolvedMs) && Number.isFinite(observedMs)) {
+    return resolvedMs >= observedMs;
+  }
+  return resolvedAt >= observedAt;
+};
+
+const applyResolvedAttentionOverride = (
+  agentId: string,
+  state: DashboardAgentStatus,
+  attention: Osc7501AttentionKind | null,
+  updatedAt: string | null,
+  pendingBlockingAgents: ReadonlySet<string>,
+  latestResolutions: ReadonlyMap<string, AttentionQueueResolution>
+): Readonly<{
+  attention: Osc7501AttentionKind | null;
+  state: DashboardAgentStatus;
+}> => {
+  if (pendingBlockingAgents.has(agentId)) {
+    return { attention, state };
+  }
+  const resolution = latestResolutions.get(agentId);
+  if (
+    resolution === undefined ||
+    !isResolutionAtOrAfter(resolution.resolvedAt, updatedAt)
+  ) {
+    return { attention, state };
+  }
+  if (
+    state === 'blocked' &&
+    (resolution.resolutionType === 'approved' ||
+      resolution.resolutionType === 'answered')
+  ) {
+    return { attention: null, state: 'working' };
+  }
+  if (
+    resolution.resolutionType === 'completion_confirmed' &&
+    (state === 'done' || state === 'blocked')
+  ) {
+    return { attention: null, state: 'idle' };
+  }
+  return { attention, state };
+};
+
 export interface DashboardDataSource {
+  attentionQueue: () => AttentionQueueStore | null;
   close: () => void;
+  listAttentionItems: () => readonly AttentionQueueItem[];
   loadSnapshot: () => DashboardSnapshotResult;
   markConversationSeen: (conversationId: string) => void;
+  resolveAttention: (
+    input: ResolveAttentionItemInput
+  ) => ResolveAttentionOutcome;
 }
+
+const readStructuredString = (
+  metadata: Readonly<Record<string, unknown>>,
+  keys: readonly string[]
+): string | null => {
+  for (const key of keys) {
+    const value = metadata[key];
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+  return null;
+};
+
+const readStructuredChoices = (
+  metadata: Readonly<Record<string, unknown>>
+): string[] => {
+  const raw = metadata.choices ?? metadata.options;
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const choices: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry === 'string' && entry.trim().length > 0) {
+      choices.push(entry.trim());
+    } else if (
+      typeof entry === 'object' &&
+      entry !== null &&
+      'label' in entry &&
+      typeof (entry as { label: unknown }).label === 'string'
+    ) {
+      const trimmed = (entry as { label: string }).label.trim();
+      if (trimmed.length > 0) {
+        choices.push(trimmed);
+      }
+    }
+  }
+  return choices;
+};
+
+const formatToolInputText = (rawToolInput: unknown): string | null => {
+  if (typeof rawToolInput === 'string') {
+    const trimmed = rawToolInput.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (rawToolInput === undefined || rawToolInput === null) {
+    return null;
+  }
+  return JSON.stringify(rawToolInput);
+};
+
+const buildAttentionSummary = (
+  toolName: string | null,
+  command: string | null,
+  message: string | null,
+  concreteScope: string
+): string => {
+  if (toolName !== null && command !== null) {
+    return `${toolName}: ${command}`;
+  }
+  if (message !== null) {
+    return message;
+  }
+  return toolName === null ? concreteScope : `${toolName}: ${concreteScope}`;
+};
+
+const buildAttentionContextLines = (input: {
+  command: string | null;
+  cwd: string | null;
+  message: string | null;
+  summary: string;
+  toolInputText: string | null;
+  toolName: string | null;
+}): string => {
+  const parts: string[] = [];
+  if (input.toolName !== null) {
+    parts.push(`Tool: ${input.toolName}`);
+  }
+  if (input.command !== null) {
+    parts.push(`Command: ${input.command}`);
+  }
+  if (input.toolInputText !== null && input.toolInputText !== input.command) {
+    parts.push(`Input: ${input.toolInputText}`);
+  }
+  if (input.message !== null && input.message !== input.summary) {
+    parts.push(`Message: ${input.message}`);
+  }
+  if (input.cwd !== null) {
+    parts.push(`Directory: ${input.cwd}`);
+  }
+  return parts.join('\n') || input.summary;
+};
+
+const extractStructuredAttentionFromEvent = (
+  event: ObservationEvent
+): Readonly<{
+  choices: string[];
+  context: string;
+  kind: AttentionItemKind;
+  summary: string;
+}> | null => {
+  const { metadata } = event;
+  const notificationType = readStructuredString(metadata, [
+    'notification_type',
+  ])?.toLowerCase();
+  const isPermissionEvent =
+    event.eventName === 'PermissionRequest' ||
+    notificationType === 'permission_prompt' ||
+    notificationType === 'auth_prompt';
+  const isQuestionEvent = notificationType === 'elicitation_dialog';
+  if (!isPermissionEvent && !isQuestionEvent) {
+    return null;
+  }
+
+  const command = readStructuredString(metadata, ['command']);
+  const toolName = readStructuredString(metadata, ['tool_name', 'tool']);
+  const message = readStructuredString(metadata, [
+    'message',
+    'prompt',
+    'question',
+    'summary',
+  ]);
+  const toolInputText = formatToolInputText(metadata.tool_input);
+  const concreteScope = command ?? toolInputText ?? message;
+  if (concreteScope === null) {
+    return null;
+  }
+
+  const summary = buildAttentionSummary(
+    toolName,
+    command,
+    message,
+    concreteScope
+  );
+  const context = buildAttentionContextLines({
+    command,
+    cwd: readStructuredString(metadata, ['cwd']),
+    message,
+    summary,
+    toolInputText,
+    toolName,
+  });
+
+  return {
+    choices: readStructuredChoices(metadata),
+    context,
+    kind: isQuestionEvent ? 'question' : 'approval',
+    summary,
+  };
+};
+
+const ATTENTION_REQUEST_PREFIX = '[attention:request]';
+
+const parseStructuredAttentionMessage = (
+  body: string
+): Readonly<{
+  choices: string[];
+  context: string;
+  impact: number;
+  kind: AttentionItemKind;
+  summary: string;
+}> | null => {
+  const trimmed = body.trim();
+  if (!trimmed.startsWith(ATTENTION_REQUEST_PREFIX)) {
+    return null;
+  }
+  const rawJson = trimmed.slice(ATTENTION_REQUEST_PREFIX.length).trim();
+  if (!rawJson.startsWith('{')) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (typeof parsed !== 'object' || parsed === null) {
+      return null;
+    }
+    const record = parsed as Record<string, unknown>;
+    const { kind } = record;
+    if (kind !== 'approval' && kind !== 'question' && kind !== 'completion') {
+      return null;
+    }
+    const summary =
+      typeof record.summary === 'string' ? record.summary.trim() : '';
+    if (summary.length === 0) {
+      return null;
+    }
+    const context =
+      typeof record.context === 'string' ? record.context.trim() : '';
+    const defaultImpact = kind === 'approval' ? 2 : 1;
+    const impact =
+      typeof record.impact === 'number' && Number.isFinite(record.impact)
+        ? Math.trunc(record.impact)
+        : defaultImpact;
+    return {
+      choices: readStructuredChoices(record),
+      context,
+      impact,
+      kind,
+      summary,
+    };
+  } catch {
+    return null;
+  }
+};
+
+const syncStructuredInboxAttention = (
+  database: Database,
+  attentionQueue: AttentionQueueStore,
+  models: readonly AgentReadModel[]
+): void => {
+  const tableExists = database
+    .query<{ present: number }, []>(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'inbox_messages'"
+    )
+    .get();
+  if (tableExists === null) {
+    return;
+  }
+  const modelById = new Map<string, AgentReadModel>();
+  for (const model of models) {
+    modelById.set(model.id, model);
+  }
+  const rows = database
+    .query<
+      {
+        body: string;
+        created_at: string;
+        id: string;
+        sender_actor_id: string;
+        station_id: string;
+      },
+      []
+    >(
+      `SELECT id, station_id, sender_actor_id, body, created_at
+       FROM inbox_messages
+       WHERE body LIKE '[attention:request]%'
+       ORDER BY created_at DESC, id DESC
+       LIMIT 100`
+    )
+    .all();
+  for (const row of rows) {
+    const model = modelById.get(row.sender_actor_id);
+    if (model === undefined) {
+      continue;
+    }
+    const parsed = parseStructuredAttentionMessage(row.body);
+    if (parsed === null) {
+      continue;
+    }
+    const deterministicId = `att_msg_${createHash('sha256')
+      .update(row.id, 'utf-8')
+      .digest('hex')
+      .slice(0, 12)}`;
+    if (attentionQueue.getItem(deterministicId) !== null) {
+      continue;
+    }
+    const activeBinding =
+      model.runtimeBinding !== null && model.runtimeBinding.endedAt === null
+        ? model.runtimeBinding
+        : null;
+    attentionQueue.enqueue({
+      agentId: model.id,
+      agentLabel: shortLabel(model),
+      blockId: activeBinding?.rexBlockId ?? null,
+      choices: parsed.choices,
+      context: parsed.context,
+      createdAt: row.created_at,
+      id: deterministicId,
+      impact: parsed.impact,
+      kind: parsed.kind,
+      provider: model.provider,
+      requiresDigestPin: parsed.kind === 'approval',
+      sourceMessageId: row.id,
+      stationId: row.station_id,
+      summary: parsed.summary,
+      targetGeneration: activeBinding?.generation ?? null,
+    });
+  }
+};
+
+const syncStructuredObservationAttention = (
+  reader: InspectionReader,
+  attentionQueue: AttentionQueueStore,
+  models: readonly AgentReadModel[]
+): void => {
+  for (const model of models) {
+    if (model.observation?.completion.state !== 'blocked') {
+      continue;
+    }
+    const latest = reader.listLatestEvents({
+      conversationId: model.id,
+      limit: 8,
+    });
+    if (latest.isErr()) {
+      continue;
+    }
+    const candidate = [...latest.value.events]
+      .toReversed()
+      .find((event) => extractStructuredAttentionFromEvent(event) !== null);
+    if (candidate === undefined) {
+      continue;
+    }
+    const extracted = extractStructuredAttentionFromEvent(candidate);
+    if (extracted === null) {
+      continue;
+    }
+    const deterministicId = `att_obs_${createHash('sha256')
+      .update(`${model.id}:${String(candidate.sequence)}`, 'utf-8')
+      .digest('hex')
+      .slice(0, 12)}`;
+    if (attentionQueue.getItem(deterministicId) !== null) {
+      continue;
+    }
+    const activeBinding =
+      model.runtimeBinding !== null && model.runtimeBinding.endedAt === null
+        ? model.runtimeBinding
+        : null;
+    attentionQueue.enqueue({
+      agentId: model.id,
+      agentLabel: shortLabel(model),
+      blockId: activeBinding?.rexBlockId ?? null,
+      choices: extracted.choices,
+      context: extracted.context,
+      createdAt: candidate.capturedAt,
+      id: deterministicId,
+      impact: extracted.kind === 'approval' ? 2 : 1,
+      kind: extracted.kind,
+      provider: model.provider,
+      requiresDigestPin: extracted.kind === 'approval',
+      stationId: model.stationId,
+      summary: extracted.summary,
+      targetGeneration: activeBinding?.generation ?? null,
+    });
+  }
+};
 
 /**
  * Loads live managed + observed agents from Dispatch SQLite stores and (when
@@ -324,6 +735,8 @@ export const createDashboardDataSource = (
   const maxMessages = options.maxMessagesPerAgent ?? DEFAULT_MAX_MESSAGES;
 
   let identity: IdentityStore | null = null;
+  let inboxStore: InboxStore | null = null;
+  let attentionQueue: AttentionQueueStore | null = null;
   let observations: ObservationStore | null = null;
   let reader: InspectionReader | null = null;
 
@@ -342,6 +755,12 @@ export const createDashboardDataSource = (
       return false;
     }
     identity = opened.value;
+    const inbox = createInboxStore(identity);
+    inboxStore = inbox.isOk() ? inbox.value : null;
+    attentionQueue = createAttentionQueueStore(identity, {
+      inboxStore: inboxStore ?? undefined,
+      operatorActorId: options.operatorActorId,
+    });
     observations = new ObservationStore(identity);
     reader = new InspectionReader(identity, observations);
     return true;
@@ -399,26 +818,41 @@ export const createDashboardDataSource = (
     database: Database,
     activeReader: InspectionReader,
     workspace: OwnedWorkspace | null,
-    liveRow: RexActivityRow | null
+    liveRow: RexActivityRow | null,
+    pendingBlockingAgents: ReadonlySet<string>,
+    latestResolutions: ReadonlyMap<string, AttentionQueueResolution>
   ): DashboardAgentInput => {
     const derivedStatus = projectionToStatus(model.observation);
-    const state: DashboardAgentStatus =
+    const rawState: DashboardAgentStatus =
       liveRow === null ? derivedStatus.state : liveRow.state;
-    const attention: Osc7501AttentionKind | null =
+    const rawAttention: Osc7501AttentionKind | null =
       liveRow === null ? derivedStatus.attention : liveRow.attention;
+    const fields = resolveAgentBindingFields(model, workspace, liveRow);
+    const reconciled = applyResolvedAttentionOverride(
+      model.id,
+      rawState,
+      rawAttention,
+      fields.updatedAt,
+      pendingBlockingAgents,
+      latestResolutions
+    );
     let completionSeq: number;
     let persistedSeenCompletionSeq = 0;
     if (model.observation === null) {
-      completionSeq = trackCompletionSeq(model.id, state, null);
+      completionSeq = trackCompletionSeq(model.id, reconciled.state, null);
     } else {
       const canonicalSeq = model.observation.completion.completionSeq;
       persistedSeenCompletionSeq =
         model.observation.completion.lastSeenCompletionSeq;
-      if (state === 'done' && liveRow !== null && canonicalSeq === 0) {
-        completionSeq = trackCompletionSeq(model.id, state, null);
+      if (
+        reconciled.state === 'done' &&
+        liveRow !== null &&
+        canonicalSeq === 0
+      ) {
+        completionSeq = trackCompletionSeq(model.id, reconciled.state, null);
       } else {
         completionSeq = canonicalSeq;
-        lastLiveState.set(model.id, state);
+        lastLiveState.set(model.id, reconciled.state);
       }
     }
     const { logs, messageTexts } = collectLogsForAgent(
@@ -428,34 +862,48 @@ export const createDashboardDataSource = (
       maxLogs,
       maxMessages
     );
-    const fields = resolveAgentBindingFields(model, workspace, liveRow);
     return {
       ...fields,
-      attention,
+      attention: reconciled.attention,
       completionSeq,
       id: model.id,
       label: shortLabel(model),
       logs,
       messageTexts,
       persistedSeenCompletionSeq,
-      state,
+      state: reconciled.state,
     };
   };
 
   const buildObservedRexAgent = (
     blockId: string,
     row: RexActivityRow,
-    workspace: OwnedWorkspace | null
+    workspace: OwnedWorkspace | null,
+    pendingBlockingAgents: ReadonlySet<string>,
+    latestResolutions: ReadonlyMap<string, AttentionQueueResolution>
   ): DashboardAgentInput => {
     const syntheticId = `rex-${blockId.replace(/^block:/, '')}`;
-    const completionSeq = trackCompletionSeq(syntheticId, row.state, null);
+    const reconciled = applyResolvedAttentionOverride(
+      syntheticId,
+      row.state,
+      row.attention,
+      row.reportedAt,
+      pendingBlockingAgents,
+      latestResolutions
+    );
+    const completionSeq = trackCompletionSeq(
+      syntheticId,
+      reconciled.state,
+      null
+    );
     const childLogs: DashboardLogEntry[] = row.children.map((child) => ({
       kind: 'event',
       summary: `child ${child.id}: ${child.state}${child.attention === null ? '' : ` (${child.attention})`}`,
       timestamp: child.reportedAt,
     }));
     return {
-      attention: row.attention,
+      attention: reconciled.attention,
+      bindingGeneration: null,
       blockId: row.blockId,
       completionSeq,
       cwd: row.resume?.cwd ?? null,
@@ -467,71 +915,157 @@ export const createDashboardDataSource = (
       progress: row.progress,
       provider: row.provider,
       sessionId: workspace?.sessionId ?? null,
-      state: row.state,
+      state: reconciled.state,
       updatedAt: row.reportedAt,
       windowId: row.windowId,
     };
   };
 
+  const loadStoreInventory = (warnings: string[]) => {
+    let workspace: OwnedWorkspace | null = null;
+    let listedModels: AgentReadModel[] = [];
+    let attentionItems: AttentionQueueItem[] = [];
+    let latestResolutions = new Map<string, AttentionQueueResolution>();
+
+    if (!ensureStore()) {
+      warnings.push(`Store unavailable at ${dbPath}`);
+      return { attentionItems, latestResolutions, listedModels, workspace };
+    }
+    if (identity === null || reader === null) {
+      return { attentionItems, latestResolutions, listedModels, workspace };
+    }
+    workspace = resolveStationWorkspace(identity, options.stationId);
+    const listed = reader.listDashboardAgents({
+      limit: maxAgents,
+      stationId: options.stationId,
+    });
+    if (listed.isOk()) {
+      listedModels = listed.value;
+      if (attentionQueue !== null) {
+        syncStructuredInboxAttention(
+          identity.databaseConnection(),
+          attentionQueue,
+          listedModels
+        );
+        syncStructuredObservationAttention(
+          reader,
+          attentionQueue,
+          listedModels
+        );
+      }
+    } else {
+      warnings.push(listed.error.message);
+    }
+    if (attentionQueue !== null) {
+      attentionItems = attentionQueue.listPending();
+      latestResolutions = attentionQueue.latestResolutionByAgent();
+    }
+    return { attentionItems, latestResolutions, listedModels, workspace };
+  };
+
   return {
+    attentionQueue: () => {
+      ensureStore();
+      return attentionQueue;
+    },
     close: () => {
       identity?.close();
       identity = null;
+      inboxStore = null;
+      attentionQueue = null;
       observations = null;
       reader = null;
     },
-    loadSnapshot: (): DashboardSnapshotResult => {
-      const refreshedAt = new Date().toISOString();
-      const warnings: string[] = [];
-      let workspace: OwnedWorkspace | null = null;
-      const agents: DashboardAgentInput[] = [];
-
-      if (!ensureStore()) {
-        warnings.push(`Store unavailable at ${dbPath}`);
-      } else if (identity !== null && reader !== null) {
-        workspace = resolveStationWorkspace(identity, options.stationId);
+    listAttentionItems: () => {
+      if (!ensureStore() || attentionQueue === null) {
+        return [];
       }
-
-      const liveByBlockId = collectLiveActivity(workspace, warnings);
-      const matchedBlockIds = new Set<string>();
-
-      if (identity !== null && reader !== null) {
+      if (reader !== null) {
         const listed = reader.listDashboardAgents({
           limit: maxAgents,
           stationId: options.stationId,
         });
         if (listed.isOk()) {
-          const database = identity.databaseConnection();
-          for (const model of listed.value) {
-            const boundBlockId = model.runtimeBinding?.rexBlockId ?? null;
-            const matchesWorkspace =
-              workspace !== null &&
-              (model.stationId === workspace.stationId ||
-                model.runtimeBinding?.rexSessionId === workspace.sessionId);
-            const liveRow =
-              boundBlockId === null || !matchesWorkspace
-                ? null
-                : (liveByBlockId.get(boundBlockId) ?? null);
-            if (liveRow !== null) {
-              matchedBlockIds.add(liveRow.blockId);
-            }
-            agents.push(
-              buildStoreAgent(model, database, reader, workspace, liveRow)
+          if (identity !== null) {
+            syncStructuredInboxAttention(
+              identity.databaseConnection(),
+              attentionQueue,
+              listed.value
             );
           }
-        } else {
-          warnings.push(listed.error.message);
+          syncStructuredObservationAttention(
+            reader,
+            attentionQueue,
+            listed.value
+          );
+        }
+      }
+      return attentionQueue.listPending();
+    },
+    loadSnapshot: (): DashboardSnapshotResult => {
+      const refreshedAt = new Date().toISOString();
+      const warnings: string[] = [];
+      const { attentionItems, latestResolutions, listedModels, workspace } =
+        loadStoreInventory(warnings);
+
+      const pendingBlockingAgents = new Set<string>(
+        attentionItems
+          .filter(
+            (item) => item.kind === 'approval' || item.kind === 'question'
+          )
+          .map((item) => item.agentId)
+      );
+
+      const liveByBlockId = collectLiveActivity(workspace, warnings);
+      const matchedBlockIds = new Set<string>();
+      const agents: DashboardAgentInput[] = [];
+
+      if (identity !== null && reader !== null) {
+        const database = identity.databaseConnection();
+        for (const model of listedModels) {
+          const boundBlockId = model.runtimeBinding?.rexBlockId ?? null;
+          const matchesWorkspace =
+            workspace !== null &&
+            (model.stationId === workspace.stationId ||
+              model.runtimeBinding?.rexSessionId === workspace.sessionId);
+          const liveRow =
+            boundBlockId === null || !matchesWorkspace
+              ? null
+              : (liveByBlockId.get(boundBlockId) ?? null);
+          if (liveRow !== null) {
+            matchedBlockIds.add(liveRow.blockId);
+          }
+          agents.push(
+            buildStoreAgent(
+              model,
+              database,
+              reader,
+              workspace,
+              liveRow,
+              pendingBlockingAgents,
+              latestResolutions
+            )
+          );
         }
       }
 
       for (const [blockId, row] of liveByBlockId.entries()) {
         if (!matchedBlockIds.has(blockId)) {
-          agents.push(buildObservedRexAgent(blockId, row, workspace));
+          agents.push(
+            buildObservedRexAgent(
+              blockId,
+              row,
+              workspace,
+              pendingBlockingAgents,
+              latestResolutions
+            )
+          );
         }
       }
 
       return {
         agents,
+        attentionItems,
         refreshedAt,
         warning: warnings.length > 0 ? warnings.join(' · ') : null,
         workspace,
@@ -542,6 +1076,33 @@ export const createDashboardDataSource = (
         return;
       }
       observations.markConversationSeen(conversationId);
+    },
+    resolveAttention: (input) => {
+      if (!ensureStore() || attentionQueue === null) {
+        return {
+          item: null,
+          message: `Store unavailable at ${dbPath}`,
+          ok: false,
+          reason: 'not_found',
+        };
+      }
+      let resolvedActorId = input.actorId ?? options.operatorActorId;
+      if (resolvedActorId === undefined && identity !== null) {
+        const item = attentionQueue.getItem(input.itemId);
+        let stationId = item?.stationId ?? options.stationId ?? null;
+        if (stationId === null && item !== null) {
+          const conv = identity.getConversation(item.agentId);
+          stationId = conv.isOk() ? conv.value.stationId : null;
+        }
+        if (stationId !== null) {
+          resolvedActorId =
+            ensureStationOperatorActor(identity, stationId) ?? undefined;
+        }
+      }
+      return attentionQueue.resolve({
+        ...input,
+        actorId: resolvedActorId,
+      });
     },
   };
 };

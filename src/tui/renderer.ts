@@ -14,6 +14,8 @@ import {
 } from 'tui';
 import type { AppOptions, Frame, Key, Rect, StyleInput } from 'tui';
 
+import { drawAttentionView, handleAttentionKey } from './attention-renderer.js';
+import type { AttentionViewCallbacks } from './attention-renderer.js';
 import {
   DASHBOARD_GROUP_LABELS,
   DASHBOARD_GROUP_ORDER,
@@ -103,16 +105,16 @@ class FocusNavRegistry {
   }
 }
 
-export type DashboardViewCallbacks = Readonly<{
-  getState: () => DashboardState;
-  onHighlightAgent: (agentId: string) => void;
-  onQuit: () => void;
-  onRefresh: () => void;
-  onSelectDetailTab: (tab: DashboardDetailTab) => void;
-  onSurfaceFloat: (agentId?: string) => void;
-  onSurfaceSplit: (agentId?: string) => void;
-  onToggleDetailTab: () => void;
-}>;
+export type DashboardViewCallbacks = AttentionViewCallbacks &
+  Readonly<{
+    getState: () => DashboardState;
+    onHighlightAgent: (agentId: string) => void;
+    onOpenAttention: () => void;
+    onSelectDetailTab: (tab: DashboardDetailTab) => void;
+    onSurfaceFloat: (agentId?: string) => void;
+    onSurfaceSplit: (agentId?: string) => void;
+    onToggleDetailTab: () => void;
+  }>;
 
 type RosterRow =
   | Readonly<{ count: number; groupId: DashboardGroupId; kind: 'header' }>
@@ -229,6 +231,9 @@ const drawHeaderBar = (
     `Working:${String(state.groups.working.length)}`,
     `Done:${String(state.groups.done.length)}`,
     `Idle:${String(state.groups.idle.length)}`,
+    ...(state.attentionItems.length > 0
+      ? [`Queue:${String(state.attentionItems.length)}`]
+      : []),
   ].join('  ');
   const refreshed =
     state.lastRefreshedAt === null
@@ -259,11 +264,11 @@ const drawHeaderBar = (
 
 const footerHintsFor = (compact: boolean, compactPane: CompactPane): string => {
   if (!compact) {
-    return 'j/k:select  Enter/f:float  s:split  Tab:logs/artifacts  r:refresh  q:quit';
+    return '!/t:queue  j/k:select  Enter/f:float  s:split  Tab:logs/artifacts  r:refresh  q:quit';
   }
   return compactPane === 'detail'
-    ? 'Esc:list  Tab:logs/artifacts  f:float  s:split  r:refresh  q:quit'
-    : 'j/k:select  Enter/f:float  s:split  d:detail  Tab:tab  r:refresh  q:quit';
+    ? '!/t:queue  Esc:list  Tab:logs/artifacts  f:float  s:split  r:refresh  q:quit'
+    : '!/t:queue  j/k:select  Enter/f:float  s:split  d:detail  Tab:tab  r:refresh  q:quit';
 };
 
 const drawFooterBar = (
@@ -595,6 +600,13 @@ const drawDetailPane = (
   );
 };
 
+const NAV_CHAR_MAP: Readonly<Record<string, 'down' | 'end' | 'home' | 'up'>> = {
+  G: 'end',
+  g: 'home',
+  j: 'down',
+  k: 'up',
+};
+
 const handleCharKey = (
   char: string,
   frame: Frame,
@@ -603,59 +615,34 @@ const handleCharKey = (
   defaultNavFocus: string,
   toggleCompactPane: () => boolean
 ): boolean => {
-  switch (char) {
-    case 'q':
-    case 'Q': {
-      callbacks.onQuit();
-      return true;
+  const navAction = NAV_CHAR_MAP[char];
+  if (navAction !== undefined) {
+    if (focusedRootOf(frame) !== defaultNavFocus) {
+      frame.focus(defaultNavFocus);
     }
-    case 'j': {
-      if (focusedRootOf(frame) !== defaultNavFocus) {
-        frame.focus(defaultNavFocus);
-      }
-      return nav.dispatch(frame, 'down', defaultNavFocus);
-    }
-    case 'k': {
-      if (focusedRootOf(frame) !== defaultNavFocus) {
-        frame.focus(defaultNavFocus);
-      }
-      return nav.dispatch(frame, 'up', defaultNavFocus);
-    }
-    case 'g': {
-      if (focusedRootOf(frame) !== defaultNavFocus) {
-        frame.focus(defaultNavFocus);
-      }
-      return nav.dispatch(frame, 'home', defaultNavFocus);
-    }
-    case 'G': {
-      if (focusedRootOf(frame) !== defaultNavFocus) {
-        frame.focus(defaultNavFocus);
-      }
-      return nav.dispatch(frame, 'end', defaultNavFocus);
-    }
-    case 'f':
-    case 'F': {
-      callbacks.onSurfaceFloat();
-      return true;
-    }
-    case 's':
-    case 'S': {
-      callbacks.onSurfaceSplit();
-      return true;
-    }
-    case 'r':
-    case 'R': {
-      callbacks.onRefresh();
-      return true;
-    }
-    case 'd':
-    case 'D': {
-      return toggleCompactPane();
-    }
-    default: {
-      return false;
-    }
+    return nav.dispatch(frame, navAction, defaultNavFocus);
   }
+  const lower = char.toLowerCase();
+  if (lower === 'd') {
+    return toggleCompactPane();
+  }
+  if (char === '!' || lower === 't') {
+    callbacks.onOpenAttention();
+    frame.focus('attention-queue');
+    return true;
+  }
+  const actionMap: Readonly<Record<string, () => void>> = {
+    f: () => callbacks.onSurfaceFloat(),
+    q: () => callbacks.onQuit(),
+    r: () => callbacks.onRefresh(),
+    s: () => callbacks.onSurfaceSplit(),
+  };
+  const handler = actionMap[lower];
+  if (handler !== undefined) {
+    handler();
+    return true;
+  }
+  return false;
 };
 
 /**
@@ -667,12 +654,16 @@ export const createDashboardViewOptions = (
 ): Pick<AppOptions, 'keys' | 'mouse' | 'view'> => {
   const nav = new FocusNavRegistry();
   let compactPane: CompactPane = 'list';
+  let attentionDetailScroll: ((key: Key) => boolean) | undefined;
 
   return {
     keys: (key, frame) => {
       if (matchesShortcut(key, 'ctrl+c')) {
         callbacks.onQuit();
         return true;
+      }
+      if (callbacks.getState().viewMode === 'attention') {
+        return handleAttentionKey(key, frame, callbacks, attentionDetailScroll);
       }
       if (key.name === 'escape') {
         const layout = computeDashboardLayout(frame.rect.columns);
@@ -722,8 +713,15 @@ export const createDashboardViewOptions = (
     mouse: { motion: false },
     view: (frame) => {
       nav.reset();
+      attentionDetailScroll = undefined;
       const state = callbacks.getState();
       const layout = computeDashboardLayout(frame.rect.columns);
+      if (state.viewMode === 'attention') {
+        drawAttentionView(frame, state, layout, callbacks, (handler) => {
+          attentionDetailScroll = handler;
+        });
+        return;
+      }
       const [headerRect, bodyRect, footerRect] = split(
         frame.rect,
         'rows',
