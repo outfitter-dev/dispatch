@@ -350,6 +350,7 @@ export type RexEventStreamState = Readonly<{
 export type RexEventStreamOptions = Readonly<{
   baseBackoffMs?: number;
   maxBackoffMs?: number;
+  onError?: (error: unknown) => void;
   onEvent: (event: RexEvent) => void | Promise<void>;
   onStateChange?: (state: RexEventStreamState) => void;
   server: string;
@@ -483,6 +484,7 @@ export const createRexEventStream = (
         }
         activeProcess = child;
         let receivedAnyLine = false;
+        let streamFailed = false;
         try {
           receivedAnyLine = await consumeLines(
             child.stdout,
@@ -490,14 +492,20 @@ export const createRexEventStream = (
             async (line) => {
               const event = parseRexEventLine(line);
               if (event !== null) {
-                await options.onEvent(event);
+                try {
+                  await options.onEvent(event);
+                } catch (callbackError) {
+                  // Isolate transient callback failures so consumption never stalls.
+                  options.onError?.(callbackError);
+                }
               }
             }
           );
-        } catch {
-          // Stream closed or aborted; wait for child exit before deciding reconnect.
+        } catch (streamError) {
+          streamFailed = true;
+          options.onError?.(streamError);
         } finally {
-          if (controller.signal.aborted) {
+          if (controller.signal.aborted || streamFailed) {
             child.kill();
           }
           await child.exited.catch(() => -1);

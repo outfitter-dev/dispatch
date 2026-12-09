@@ -221,6 +221,48 @@ describe('Rex event stream parser and consumer', () => {
     expect(states.at(-1)?.state).toBe('stopped');
   });
 
+  test('continues consuming events without stalling when onEvent rejects', async () => {
+    const events: RexEvent[] = [];
+    const errors: unknown[] = [];
+    const controller = new AbortController();
+    const first = JSON.stringify({
+      payload: {
+        event: { payload: { block_id: 'block:1' }, type: 'block_created' },
+        session_id: 'session:1',
+      },
+      type: 'session_event',
+    });
+    const second = JSON.stringify({
+      payload: {
+        event: { payload: { block_id: 'block:2' }, type: 'block_created' },
+        session_id: 'session:1',
+      },
+      type: 'session_event',
+    });
+
+    const handle = createRexEventStream({
+      baseBackoffMs: 10,
+      onError: (err) => {
+        errors.push(err);
+      },
+      onEvent: (event) => {
+        events.push(event);
+        if (events.length === 1) {
+          return Promise.reject(new Error('transient callback failure'));
+        }
+        controller.abort();
+      },
+      server: 'unix:///tmp/rex.sock',
+      signal: controller.signal,
+      spawn: () => fakeProcessFromChunks([`${first}\n${second}\n`]),
+    });
+
+    await handle.done;
+
+    expect(events).toHaveLength(2);
+    expect(errors).toHaveLength(1);
+  });
+
   test('event-driven reconciler corroborates cross-session transfer before closing', async () => {
     const identity = openIdentityStore(':memory:').unwrap();
     try {
