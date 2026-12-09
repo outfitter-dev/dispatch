@@ -40,6 +40,16 @@ A second isolated trial upgraded a pre-policy database, held its retained exited
 - **Persistent event stream (`src/runtime/rex-events.ts`)**: Streams `rex events --all --json` (`block_closed`, `block_created`, `window_closed`, `window_created`, `program_status_changed`, `program_resume_changed`, `child_exited`, `process_changed`, and session/client lifecycle events) with chunk-safe NDJSON framing and bounded exponential-backoff reconnect when the Rex server restarts.
 - **Transfer-safe exit corroboration (`src/runtime/rex-event-reconciler.ts`, `src/runtime/managed-reconcile.ts`)**: Because `session.transfer_window` emits `block_closed` on the source session and `block_created` on the destination while keeping the same `block_id`, `window_id`, and live process running, Dispatch never marks a launch closed from a single-session `block_closed` event alone. It corroborates cross-session `session.list_blocks` and process identity across all sessions on the server instance, preserves the active binding when the window moved sessions, and resolves live follow-up routing via `target.resolve` (with cross-session `session.list_blocks` fallback).
 
+## Detached and floating block lifecycle
+
+[DIS-142](https://linear.app/outfitter/issue/DIS-142) extends managed launches and exposes Trails for live pane attachment without restarting processes:
+
+- **Headless launch placements (`runtime.agent.launch --placement`)**: Supports `window` (default), `detached` (`session.new_block`), and `float` (`session.new_layer` + `session.set_layer_state` minimized) inside the station's owned Rex workspace.
+- **Attach, detach, and focus trails (`runtime.agent.attach`, `runtime.agent.detach`, `runtime.agent.focus`)**:
+  - `runtime.agent.attach` supports one-action floating-layer toggle (`session.float_block` / `session.set_layer_state` `normal` ↔ `minimized`), split placement (`session.move_block` after verifying the anchor block is currently placed), and window transfer (`session.transfer_window`).
+  - `runtime.agent.detach` detaches (`session.detach_block`) or minimizes a live block while preserving the running process.
+  - `runtime.agent.focus` resolves a `block_id`'s current `session_id` directly through `target.resolve({ kinds = { "session" }, queries = { block_id } })` (transfer-safe across sessions), restores minimized floating layers, focuses the block on the server, and optionally runs single-shot decoupled client surfacing (`client.list` → `client.inspect` → `client.perform`) that never retries on timeout.
+
 ## Interactive Antigravity activity
 
 [DIS-134](https://linear.app/outfitter/issue/DIS-134) adds a CLI roster for interactive `agy` panes in a station's recorded Dispatch-owned Rex session. Each invocation reads a fresh snapshot. It reports the active process and its native terminal status, including when it is working, waiting for input, ready, or exited. A live `agy` process without a matching report shows `unknown`. Dispatch checks the process named by a retained status report before showing an exit. An interactive shell can remain running after its foreground agent exits. The roster includes timestamps and the kind of attention requested, and omits the terminal text and prompt contents.

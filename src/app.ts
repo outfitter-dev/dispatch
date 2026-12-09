@@ -12,6 +12,7 @@ import * as messageDeliver from './trails/message-deliver.js';
 import * as observationImport from './trails/observation-import.js';
 import { operatorMessagingTrails } from './trails/operator-messaging.js';
 import * as rexActivity from './trails/rex-activity.js';
+import * as rexBlockLifecycle from './trails/rex-block-lifecycle.js';
 import * as runtimeAdmin from './trails/runtime-admin.js';
 import * as stationAdmin from './trails/station-admin.js';
 import * as systemStatus from './trails/system-status.js';
@@ -28,6 +29,7 @@ export const app = topo(
   stationAdmin,
   runtimeAdmin,
   rexActivity,
+  rexBlockLifecycle,
   managedLaunch,
   managedReconcile,
   messageDeliver,

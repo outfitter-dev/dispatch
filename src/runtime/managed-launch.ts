@@ -14,10 +14,13 @@ import { transactionResult } from '../store/identity/transaction.js';
 import type { OwnedWorkspace } from './rex-workspace.js';
 import { migrateManagedLaunches } from './managed-launch-schema.js';
 
+export type RexLaunchPlacement = 'detached' | 'float' | 'window';
+
 export type ManagedLaunchRequest = AuthorizeAgentInput &
   Readonly<{
     cwd: string;
     idempotencyKey: string;
+    placement?: RexLaunchPlacement;
     workspace: OwnedWorkspace;
   }>;
 
@@ -26,6 +29,7 @@ export type ManagedLaunchTarget = Readonly<{
   cwd: string;
   generation: number;
   nativeSessionId: string;
+  placement?: RexLaunchPlacement;
   profileKey: string;
   provider: 'claude' | 'codex';
   stationId: string;
@@ -34,12 +38,17 @@ export type ManagedLaunchTarget = Readonly<{
 
 export type RexLaunchReceipt = Readonly<{
   blockId: string;
-  windowId: string;
+  layerId?: string | null;
+  placement?: RexLaunchPlacement;
+  windowId: string | null;
   processPid: number;
   processGeneration: string;
 }>;
 
-export type RexLaunchWindow = Pick<RexLaunchReceipt, 'blockId' | 'windowId'>;
+export type RexLaunchWindow = Pick<
+  RexLaunchReceipt,
+  'blockId' | 'layerId' | 'placement' | 'windowId'
+>;
 
 export type ManagedLaunchClient = Readonly<{
   /** Null guarantees the mutation was refused before creating a resource. */
@@ -70,6 +79,9 @@ const targetFor = (request: ManagedLaunchRequest): ManagedLaunchTarget => ({
   cwd: request.cwd,
   generation: request.expectedGeneration + 1,
   nativeSessionId: request.nativeSessionId,
+  ...(request.placement !== undefined && request.placement !== 'window'
+    ? { placement: request.placement }
+    : {}),
   profileKey: request.profileKey,
   provider: request.provider,
   stationId: request.stationId,
@@ -86,7 +98,10 @@ const targetFor = (request: ManagedLaunchRequest): ManagedLaunchTarget => ({
 
 const validReceipt = (receipt: RexLaunchReceipt): boolean =>
   receipt.blockId.startsWith('block:') &&
-  receipt.windowId.startsWith('window:') &&
+  (receipt.windowId === null || receipt.windowId.startsWith('window:')) &&
+  (receipt.layerId === undefined ||
+    receipt.layerId === null ||
+    receipt.layerId.startsWith('layer:')) &&
   Number.isSafeInteger(receipt.processPid) &&
   receipt.processPid > 0 &&
   receipt.processGeneration.length > 0;

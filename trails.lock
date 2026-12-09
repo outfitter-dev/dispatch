@@ -6,7 +6,7 @@
     "entities": 0,
     "resources": 1,
     "signals": 0,
-    "trails": 26
+    "trails": 29
   },
   "topoGraph": {
     "activationGraph": {
@@ -3919,6 +3919,456 @@
           "path": [
             "runtime",
             "agent",
+            "attach"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "runtime",
+                "agent",
+                "attach"
+              ],
+              "source": "derived",
+              "target": "runtime.agent.attach"
+            }
+          ]
+        },
+        "description": "Attach, float-toggle, split-place, or transfer a live Rex agent block without restarting its process",
+        "exampleCount": 0,
+        "id": "runtime.agent.attach",
+        "input": {
+          "properties": {
+            "anchorBlockId": {
+              "description": "Placed anchor block ID for split attachment or floating lift",
+              "type": "string"
+            },
+            "blockId": {
+              "description": "Server-side Rex block ID to attach",
+              "type": "string"
+            },
+            "bounds": {
+              "description": "Optional normalized floating-layer bounds [0..1]",
+              "properties": {
+                "h": {
+                  "type": "number"
+                },
+                "w": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "h",
+                "w",
+                "x",
+                "y"
+              ],
+              "type": "object"
+            },
+            "direction": {
+              "description": "Split direction when attaching in split mode",
+              "enum": [
+                "horizontal",
+                "vertical"
+              ],
+              "type": "string"
+            },
+            "focus": {
+              "description": "Whether to focus the attached block",
+              "type": "boolean"
+            },
+            "layerState": {
+              "description": "Target floating-layer state (defaults to toggle when floating)",
+              "enum": [
+                "minimized",
+                "normal",
+                "toggle"
+              ],
+              "type": "string"
+            },
+            "mode": {
+              "default": "float",
+              "description": "Attachment mode: float (toggle/lift floating layer), split (anchored move_block), or transfer (session.transfer_window)",
+              "enum": [
+                "float",
+                "split",
+                "transfer"
+              ],
+              "type": "string"
+            },
+            "ratio": {
+              "description": "Split ratio between 0 and 1 when attaching in split mode",
+              "type": "number"
+            },
+            "side": {
+              "description": "Split side relative to anchorBlockId",
+              "enum": [
+                "after",
+                "before"
+              ],
+              "type": "string"
+            },
+            "stationId": {
+              "description": "Exact station with an existing Dispatch-owned Rex workspace",
+              "type": "string"
+            },
+            "toSessionId": {
+              "description": "Destination Rex session ID when mode is transfer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "blockId",
+            "stationId"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
+        "output": {
+          "properties": {
+            "action": {
+              "enum": [
+                "floated",
+                "minimized",
+                "split",
+                "transferred"
+              ],
+              "type": "string"
+            },
+            "blockId": {
+              "type": "string"
+            },
+            "layerId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "layerState": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "minimized",
+                    "normal"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "windowId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "blockId",
+            "layerId",
+            "layerState",
+            "sessionId",
+            "windowId"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "runtime",
+            "agent",
+            "detach"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "runtime",
+                "agent",
+                "detach"
+              ],
+              "source": "derived",
+              "target": "runtime.agent.detach"
+            }
+          ]
+        },
+        "description": "Detach or minimize a live Rex agent block while keeping its process running",
+        "exampleCount": 0,
+        "id": "runtime.agent.detach",
+        "idempotent": true,
+        "input": {
+          "properties": {
+            "blockId": {
+              "description": "Server-side Rex block ID to detach or minimize without stopping its process",
+              "type": "string"
+            },
+            "mode": {
+              "default": "detach",
+              "description": "Park mode: detach (session.detach_block) or minimize (floating layer minimized)",
+              "enum": [
+                "detach",
+                "minimize"
+              ],
+              "type": "string"
+            },
+            "stationId": {
+              "description": "Exact station with an existing Dispatch-owned Rex workspace",
+              "type": "string"
+            }
+          },
+          "required": [
+            "blockId",
+            "stationId"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
+        "output": {
+          "properties": {
+            "action": {
+              "enum": [
+                "detached",
+                "minimized"
+              ],
+              "type": "string"
+            },
+            "blockId": {
+              "type": "string"
+            },
+            "layerId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "windowId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "blockId",
+            "layerId",
+            "sessionId",
+            "windowId"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "runtime",
+            "agent",
+            "focus"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "runtime",
+                "agent",
+                "focus"
+              ],
+              "source": "derived",
+              "target": "runtime.agent.focus"
+            }
+          ]
+        },
+        "description": "Resolve a block’s current session via target.resolve, focus it on the server, and optionally invoke single-shot client surfacing",
+        "exampleCount": 0,
+        "id": "runtime.agent.focus",
+        "idempotent": true,
+        "input": {
+          "properties": {
+            "blockId": {
+              "description": "Server-side Rex block ID resolved transfer-safely via target.resolve",
+              "type": "string"
+            },
+            "clientAction": {
+              "description": "Optional single-shot client.perform action name for decoupled client surfacing",
+              "type": "string"
+            },
+            "clientId": {
+              "description": "Optional target Rex client ID for decoupled surfacing",
+              "type": "string"
+            },
+            "clientTimeoutMs": {
+              "description": "Timeout for the single-shot client.perform surfacing call",
+              "type": "number"
+            },
+            "stationId": {
+              "description": "Exact station with an existing Dispatch-owned Rex workspace",
+              "type": "string"
+            }
+          },
+          "required": [
+            "blockId",
+            "stationId"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
+        "output": {
+          "properties": {
+            "blockId": {
+              "type": "string"
+            },
+            "clientSurface": {
+              "properties": {
+                "action": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "attempted": {
+                  "type": "boolean"
+                },
+                "clientId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "performedBy": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "retried": {
+                  "const": false
+                },
+                "status": {
+                  "enum": [
+                    "failed",
+                    "performed",
+                    "skipped",
+                    "timed_out",
+                    "unavailable",
+                    "unsupported_action"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "attempted",
+                "clientId",
+                "performedBy",
+                "retried",
+                "status"
+              ],
+              "type": "object"
+            },
+            "layerId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "restoredLayer": {
+              "type": "boolean"
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "windowId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "blockId",
+            "clientSurface",
+            "layerId",
+            "restoredLayer",
+            "sessionId",
+            "windowId"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "runtime",
+            "agent",
             "launch"
           ],
           "routes": [
@@ -3966,6 +4416,16 @@
             },
             "operatorReference": {
               "description": "Reference to the operator approval for this launch",
+              "type": "string"
+            },
+            "placement": {
+              "default": "window",
+              "description": "Initial Rex placement: window (new tab), detached (headless block), or float (minimized floating layer)",
+              "enum": [
+                "window",
+                "detached",
+                "float"
+              ],
               "type": "string"
             },
             "profileKey": {
@@ -4035,6 +4495,24 @@
                 "blockId": {
                   "type": "string"
                 },
+                "layerId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "placement": {
+                  "enum": [
+                    "window",
+                    "detached",
+                    "float"
+                  ],
+                  "type": "string"
+                },
                 "processGeneration": {
                   "type": "string"
                 },
@@ -4042,7 +4520,14 @@
                   "type": "number"
                 },
                 "windowId": {
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -8382,6 +8867,385 @@
           "trailId": "observation.import"
         },
         {
+          "description": "Attach, float-toggle, split-place, or transfer a live Rex agent block without restarting its process",
+          "exportName": "runtimeAgentAttach",
+          "input": {
+            "properties": {
+              "anchorBlockId": {
+                "description": "Placed anchor block ID for split attachment or floating lift",
+                "type": "string"
+              },
+              "blockId": {
+                "description": "Server-side Rex block ID to attach",
+                "type": "string"
+              },
+              "bounds": {
+                "description": "Optional normalized floating-layer bounds [0..1]",
+                "properties": {
+                  "h": {
+                    "type": "number"
+                  },
+                  "w": {
+                    "type": "number"
+                  },
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "h",
+                  "w",
+                  "x",
+                  "y"
+                ],
+                "type": "object"
+              },
+              "direction": {
+                "description": "Split direction when attaching in split mode",
+                "enum": [
+                  "horizontal",
+                  "vertical"
+                ],
+                "type": "string"
+              },
+              "focus": {
+                "description": "Whether to focus the attached block",
+                "type": "boolean"
+              },
+              "layerState": {
+                "description": "Target floating-layer state (defaults to toggle when floating)",
+                "enum": [
+                  "minimized",
+                  "normal",
+                  "toggle"
+                ],
+                "type": "string"
+              },
+              "mode": {
+                "default": "float",
+                "description": "Attachment mode: float (toggle/lift floating layer), split (anchored move_block), or transfer (session.transfer_window)",
+                "enum": [
+                  "float",
+                  "split",
+                  "transfer"
+                ],
+                "type": "string"
+              },
+              "ratio": {
+                "description": "Split ratio between 0 and 1 when attaching in split mode",
+                "type": "number"
+              },
+              "side": {
+                "description": "Split side relative to anchorBlockId",
+                "enum": [
+                  "after",
+                  "before"
+                ],
+                "type": "string"
+              },
+              "stationId": {
+                "description": "Exact station with an existing Dispatch-owned Rex workspace",
+                "type": "string"
+              },
+              "toSessionId": {
+                "description": "Destination Rex session ID when mode is transfer",
+                "type": "string"
+              }
+            },
+            "required": [
+              "blockId",
+              "stationId"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "floated",
+                  "minimized",
+                  "split",
+                  "transferred"
+                ],
+                "type": "string"
+              },
+              "blockId": {
+                "type": "string"
+              },
+              "layerId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "layerState": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "minimized",
+                      "normal"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "windowId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "blockId",
+              "layerId",
+              "layerState",
+              "sessionId",
+              "windowId"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "runtime.agent.attach"
+        },
+        {
+          "description": "Detach or minimize a live Rex agent block while keeping its process running",
+          "exportName": "runtimeAgentDetach",
+          "input": {
+            "properties": {
+              "blockId": {
+                "description": "Server-side Rex block ID to detach or minimize without stopping its process",
+                "type": "string"
+              },
+              "mode": {
+                "default": "detach",
+                "description": "Park mode: detach (session.detach_block) or minimize (floating layer minimized)",
+                "enum": [
+                  "detach",
+                  "minimize"
+                ],
+                "type": "string"
+              },
+              "stationId": {
+                "description": "Exact station with an existing Dispatch-owned Rex workspace",
+                "type": "string"
+              }
+            },
+            "required": [
+              "blockId",
+              "stationId"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "detached",
+                  "minimized"
+                ],
+                "type": "string"
+              },
+              "blockId": {
+                "type": "string"
+              },
+              "layerId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "windowId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "blockId",
+              "layerId",
+              "sessionId",
+              "windowId"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "runtime.agent.detach"
+        },
+        {
+          "description": "Resolve a block’s current session via target.resolve, focus it on the server, and optionally invoke single-shot client surfacing",
+          "exportName": "runtimeAgentFocus",
+          "input": {
+            "properties": {
+              "blockId": {
+                "description": "Server-side Rex block ID resolved transfer-safely via target.resolve",
+                "type": "string"
+              },
+              "clientAction": {
+                "description": "Optional single-shot client.perform action name for decoupled client surfacing",
+                "type": "string"
+              },
+              "clientId": {
+                "description": "Optional target Rex client ID for decoupled surfacing",
+                "type": "string"
+              },
+              "clientTimeoutMs": {
+                "description": "Timeout for the single-shot client.perform surfacing call",
+                "type": "number"
+              },
+              "stationId": {
+                "description": "Exact station with an existing Dispatch-owned Rex workspace",
+                "type": "string"
+              }
+            },
+            "required": [
+              "blockId",
+              "stationId"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "blockId": {
+                "type": "string"
+              },
+              "clientSurface": {
+                "properties": {
+                  "action": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "attempted": {
+                    "type": "boolean"
+                  },
+                  "clientId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "performedBy": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "retried": {
+                    "const": false
+                  },
+                  "status": {
+                    "enum": [
+                      "failed",
+                      "performed",
+                      "skipped",
+                      "timed_out",
+                      "unavailable",
+                      "unsupported_action"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "attempted",
+                  "clientId",
+                  "performedBy",
+                  "retried",
+                  "status"
+                ],
+                "type": "object"
+              },
+              "layerId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "restoredLayer": {
+                "type": "boolean"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "windowId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "blockId",
+              "clientSurface",
+              "layerId",
+              "restoredLayer",
+              "sessionId",
+              "windowId"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "runtime.agent.focus"
+        },
+        {
           "description": "Resume one exact registered native conversation in its station’s owned Rex workspace",
           "exportName": "runtimeAgentLaunch",
           "input": {
@@ -8412,6 +9276,16 @@
               },
               "operatorReference": {
                 "description": "Reference to the operator approval for this launch",
+                "type": "string"
+              },
+              "placement": {
+                "default": "window",
+                "description": "Initial Rex placement: window (new tab), detached (headless block), or float (minimized floating layer)",
+                "enum": [
+                  "window",
+                  "detached",
+                  "float"
+                ],
                 "type": "string"
               },
               "profileKey": {
@@ -8479,6 +9353,24 @@
                   "blockId": {
                     "type": "string"
                   },
+                  "layerId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "placement": {
+                    "enum": [
+                      "window",
+                      "detached",
+                      "float"
+                    ],
+                    "type": "string"
+                  },
                   "processGeneration": {
                     "type": "string"
                   },
@@ -8486,7 +9378,14 @@
                     "type": "number"
                   },
                   "windowId": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -9220,6 +10119,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "1dedc63db9c5bea577c62344936035c12fcdfc20428901a0242bab38015af64a",
+  "topoGraphHash": "70e48bd23572fe1273f7f17d5defaab532e38d293261f769bcae1c4e07431c0d",
   "version": 5
 }
