@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { createAttentionQueueStore } from '../src/tui/attention-queue.js';
 import type { AttentionItemKind } from '../src/tui/attention-queue.js';
+import type { DashboardViewMode } from '../src/tui/dashboard-state.js';
 import {
   createDashboardDataSource,
   resolveDispatchDbPath,
@@ -29,6 +30,7 @@ interface ParsedFlags {
   sessionId?: string;
   stationId?: string;
   summary?: string;
+  view?: DashboardViewMode;
   windowId?: string;
 }
 
@@ -120,6 +122,13 @@ const parseFlags = (args: readonly string[]): ParsedFlags => {
       index += 1;
       continue;
     }
+    if (arg === '--view' && next !== undefined) {
+      if (next === 'attention' || next === 'overview') {
+        flags.view = next;
+      }
+      index += 1;
+      continue;
+    }
     const mapped = STRING_FLAG_MAP[arg];
     if (mapped !== undefined && next !== undefined) {
       flags[mapped] = mapped === 'dbPath' ? resolve(next) : next;
@@ -133,8 +142,8 @@ const printUsage = (): void => {
   process.stdout.write(
     [
       'Usage:',
-      '  bun bin/tui.ts [--server <unix://...>] [--station-id <id>] [--operator-actor-id <id>] [--db <path>] [--poll-ms <ms>]',
-      '  bun bin/tui.ts toggle-dashboard --server <unix://...> --session-id <session:...> [--window-id <window:...>] [--station-id <id>] [--db <path>] [--label <label>] [--json]',
+      '  bun bin/tui.ts [--server <unix://...>] [--station-id <id>] [--operator-actor-id <id>] [--db <path>] [--poll-ms <ms>] [--view <overview|attention>]',
+      '  bun bin/tui.ts toggle-dashboard --server <unix://...> --session-id <session:...> [--window-id <window:...>] [--station-id <id>] [--db <path>] [--label <label>] [--view <overview|attention>] [--json]',
       '  bun bin/tui.ts enqueue-attention --agent-id <conversation-id> --kind <approval|question|completion> --summary <text> [--context <text>] [--choice <label> ...] [--impact <n>] [--block-id <id>] [--station-id <id>] [--db <path>] [--json]',
       '',
     ].join('\n')
@@ -222,6 +231,7 @@ if (subcommand === 'toggle-dashboard') {
     server: flags.server,
     sessionId: flags.sessionId,
     stationId: flags.stationId,
+    view: flags.view,
     windowId: flags.windowId,
   });
   if (result.isErr()) {
@@ -256,6 +266,7 @@ const resumeArgv = [process.execPath, tuiScriptPath, ...rawArgs];
 
 const runtime = runDashboardTui({
   cwd: process.cwd(),
+  initialViewMode: flags.view,
   listAttentionItems: () => dataSource.listAttentionItems(),
   loadSnapshot: () => dataSource.loadSnapshot(),
   onAgentFocused: (agentId) => {

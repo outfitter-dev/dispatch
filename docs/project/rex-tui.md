@@ -143,8 +143,38 @@ rex.set("resume.trust.dispatch-tui", {
 
 Validate with `rex config check` and apply with `rex config reload`.
 
+## Rex Command Palette Actions (`fixtures/rex-palette/init.lua`)
+
+[DIS-151](https://linear.app/outfitter/issue/DIS-151) ships an opt-in Rex Lua palette module at `fixtures/rex-palette/init.lua` (with helper catalog and snippet generator in `src/runtime/rex-palette.ts` and setup guide in `fixtures/rex-palette/README.md`). Dispatch never auto-edits `~/.config/rex/init.lua`; operators load it explicitly via `dofile("/absolute/path/to/dispatch-next/fixtures/rex-palette/init.lua")`.
+
+- **Seven named `rex.action` entries** (using Rex 1.0.1-legal `[a-z0-9_]+` action names): `dispatch_list`, `dispatch_toggle_float`, `dispatch_attach`, `dispatch_spawn`, `dispatch_message`, `dispatch_stop`, and `dispatch_attention_queue`.
+- **Multi-device `rex.ui.pick` / `rex.ui.input` broadcast**: Prompts broadcast to eligible connected Rex apps (Mac/iOS) so the first answer or cancellation settles everywhere. Commands execute via `rex.exec.session` (with `rex.exec` fallback) so remote sessions run against the host owning the repository.
+
+## Guarded Agent-to-Human Attention Handoff (`src/runtime/attention-handoff.ts`)
+
+`handoffAttentionToHuman` allows an orchestrating agent to surface a specific live worker pane on the operator's Rex client safely:
+
+1. **Workspace & block authority**: Requires `confirm: true`, non-empty `requestedBy` / `reason`, an owned Rex workspace (`getOwnedRexWorkspace`), and an active managed block or authorized workspace session.
+2. **Server-side state tracked by `block_id`**: Attaches/un-minimizes the live block and focuses it server-side via `target.resolve` (transfer-safe across sessions).
+3. **Decoupled single-shot client surfacing**: Invokes `client.perform` (`session.select` or explicit `clientAction`) once via `client.list` → `client.inspect` → `client.perform`, recording an explicit `clientSurface` receipt (`performed | timed_out | unavailable | unsupported_action | skipped | failed`, `retried: false`). Timeouts are **never retried**, avoiding duplicate opens when a slow client completes after timeout.
+4. **Durable audit trail**: Persists every handoff to `managed_attention_handoffs` in SQLite.
+
+## Evaluation: Should Dispatch Connect as a Custom Rex Client Answering `client.reply`?
+
+We evaluated whether the Dispatch worker daemon should maintain a persistent custom Rex client connection that advertises custom actions and answers `client_perform_requested` events via `client.reply`.
+
+| Dimension | Custom `client.reply` daemon | Phase 1 Lua `init.lua` + CLI/MCP (Chosen) |
+|---|---|---|
+| **Command plane** | Any Rex client (Mac/iOS) can invoke Dispatch actions via `client.perform` without local CLI execution | Named `rex.action` entries in `init.lua` run on the Rex server host via `rex.exec.session` / `rex.exec` |
+| **Lifecycle & reconnect** | Requires maintaining a separate persistent custom-client session, heartbeat/reconnect state, and action-catalog registration alongside the `rex events` stream | Zero extra persistent client connection; Rex server already owns `init.lua` action routing and `rex.ui` multi-device broadcast |
+| **Trust & failure modes** | `client.perform` timeouts can still complete asynchronously (`retried: false`), and advertising write actions on a shared Rex server expands the client-facing mutation surface | Dispatch keeps write authority behind explicit operator CLI/MCP trails and workspace ownership checks; `init.lua` is explicitly opt-in |
+| **Remote Mac ↔ iOS support** | Valuable if an iOS client needs to trigger actions on a headless daemon running on a different host than the Rex server | Covered in Phase 1 whenever Rex server runs on the worker host (Mac Mini) via `rex.exec.session` |
+
+**Decision:** Do **not** connect the Dispatch daemon as a custom `client.reply` Rex client in Phase 1. Server-hosted `init.lua` actions with `rex.exec.session` + `rex.ui.pick`/`input` broadcast already reach Mac and iOS Rex apps without adding a second persistent client lifecycle or widening the mutation surface. Revisit a narrow, read-only or confirmation-gated `client.reply` adapter in Phase 2 only if Dispatch runs on a separate host from the Rex server and cannot be reached through `rex.exec.session` or `rex forward`.
+
 ## Verification evidence
 
 - **Unit and headless TUI (`__tests__/tui-dashboard.test.ts`)**: Verified priority grouping, passive vs explicit-focus `completionSeq` semantics, artifact extraction and bounds, official Rex OSC 7577 test vectors and redaction, hierarchical OSC 7501 formatting, and interactive `tui` `createTestApp` navigation, tab switching, responsive `wide`/`medium`/`compact` resizing, and float/split surfacing.
 - **Attention Queue store and interactive triage (`__tests__/attention-queue.test.ts`)**: Verified urgency/impact sorting, deterministic SHA-256 digest pinning (`stale_digest` refusal and re-prompt banner on scope mutation), generation-bound one-time delivery via `InboxStore` (failing closed on generation change and preventing double delivery), separation of `completion_confirmed` from `inbox_message_facts` ACK rows, and single-keystroke `createTestApp` triage (`!`/`t`, `a`, `1`–`9`, `c`, `s`, `f`, `Esc`) with auto-advance and OSC 7501 blocked clearing.
-- **Isolated `radio-test` Rex acceptance (`__tests__/tui-dashboard.test.ts`, `__tests__/attention-queue.test.ts`)**: Verified against ephemeral `rex server run` instances (`--restore=false --config /dev/null`) that launching `bin/tui.ts` via `createRexWorkspaceClient(endpoint, { starterCommand })` emits live root `app=dispatch` and hierarchical `blocked:permission` / `working` child OSC 7501 records readable via `com.superlogical.terminal.program_status`, that `toggleFloatingDashboard` creates, minimizes, and restores a floating Dashboard layer, and that spawning 2+ concurrent waiting agents emitting `blocked` OSC 7501 in `radio-test` lets the Attention Queue attach a live float on `f` and resolve each agent once while clearing blocked status.
+- **Rex palette & guarded attention handoff (`__tests__/rex-palette-handoff.test.ts`)**: Verified all 7 named `rex.action` entries, `rex.ui.pick`/`input` usage, live `rex server run --config fixtures/rex-palette/init.lua` config load with zero Lua errors, decoupled single-shot `client.perform` (`retried: false` on timeout), and durable `managed_attention_handoffs` audit persistence in `radio-test`.
+- **Isolated `radio-test` Rex acceptance (`__tests__/tui-dashboard.test.ts`, `__tests__/attention-queue.test.ts`, `__tests__/rex-palette-handoff.test.ts`)**: Verified against ephemeral `rex server run` instances (`--restore=false`) that launching `bin/tui.ts` via `createRexWorkspaceClient(endpoint, { starterCommand })` emits live root `app=dispatch` and hierarchical `blocked:permission` / `working` child OSC 7501 records readable via `com.superlogical.terminal.program_status`, that `toggleFloatingDashboard` creates, minimizes, and restores a floating Dashboard layer, that spawning 2+ concurrent waiting agents emitting `blocked` OSC 7501 in `radio-test` lets the Attention Queue attach a live float on `f` and resolve each agent once while clearing blocked status, and that `handoffAttentionToHuman` floats and focuses a live detached block cleanly while auditing the handoff.

@@ -11,6 +11,7 @@ import {
   rexWindowIdSchema,
 } from '../runtime/rex-block-lifecycle.js';
 import { createRexInvoker } from '../runtime/rex-client.js';
+import type { DashboardViewMode } from './dashboard-state.js';
 
 export const DEFAULT_DASHBOARD_LAYER_LABEL = 'dispatch-dashboard';
 
@@ -166,6 +167,7 @@ export type ToggleFloatingDashboardInput = Readonly<{
   server: string;
   sessionId: string;
   stationId?: string;
+  view?: DashboardViewMode;
   windowId?: string;
 }>;
 
@@ -187,6 +189,7 @@ export const resolveDefaultDashboardCommand = (input: {
   server: string;
   sessionId?: string;
   stationId?: string;
+  view?: DashboardViewMode;
 }): readonly string[] => {
   const tuiBinPath = fileURLToPath(
     new URL('../../bin/tui.ts', import.meta.url)
@@ -200,6 +203,9 @@ export const resolveDefaultDashboardCommand = (input: {
   }
   if (input.dbPath !== undefined) {
     command.push('--db', input.dbPath);
+  }
+  if (input.view !== undefined) {
+    command.push('--view', input.view);
   }
   return command;
 };
@@ -270,6 +276,7 @@ export const toggleFloatingDashboard = (
       server: input.server,
       sessionId: input.sessionId,
       stationId: input.stationId,
+      view: input.view,
     });
   if (
     command.length === 0 ||
