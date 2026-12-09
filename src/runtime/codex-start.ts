@@ -87,12 +87,16 @@ export type CodexStartClient = Readonly<{
   spawnColdCodex: (input: {
     cwd: string;
     idempotencyKey: string;
+    initialPrompt?: string;
     launchToken: string;
     mode: CodexStartMode;
     placement: RexLaunchPlacement;
     hostId: string;
     workspace: OwnedWorkspace;
-  }) => RexLaunchReceipt | null;
+  }) =>
+    | (RexLaunchReceipt &
+        Readonly<{ initialPromptDeliveredAtLaunch?: boolean }>)
+    | null;
   waitForReadiness: (input: {
     blockId: string;
     cwd: string;
@@ -285,7 +289,8 @@ const registerAndAuthorizeReadyCodex = (
     placement: RexLaunchPlacement;
     readiness: CodexReadinessSignal;
     request: CodexStartRequest;
-    spawned: RexLaunchReceipt;
+    spawned: RexLaunchReceipt &
+      Readonly<{ initialPromptDeliveredAtLaunch?: boolean }>;
   }>
 ): Trails.Result<
   Readonly<{ canonicalConversationId: string; generation: number }>,
@@ -415,7 +420,8 @@ const finishOneshotStart = async (
     generation: number;
     readiness: CodexReadinessSignal;
     request: CodexStartRequest;
-    spawned: RexLaunchReceipt;
+    spawned: RexLaunchReceipt &
+      Readonly<{ initialPromptDeliveredAtLaunch?: boolean }>;
   }>
 ): Promise<string | null> => {
   const {
@@ -576,7 +582,8 @@ const finalizeReadyStart = async (
     placement: RexLaunchPlacement;
     readiness: CodexReadinessSignal;
     request: CodexStartRequest;
-    spawned: RexLaunchReceipt;
+    spawned: RexLaunchReceipt &
+      Readonly<{ initialPromptDeliveredAtLaunch?: boolean }>;
   }>
 ): Promise<Trails.Result<CodexStartReceipt, Trails.TrailsError>> => {
   const {
@@ -617,16 +624,21 @@ const finalizeReadyStart = async (
     ]
   );
 
-  const firstMessageSent =
-    request.initialPrompt && client.deliverPrompt
-      ? await client.deliverPrompt({
-          canonicalConversationId,
-          hostId: request.hostId,
-          nativeSessionId: readiness.nativeSessionId,
-          parentConversationId: request.parentConversationId,
-          prompt: request.initialPrompt,
-        })
-      : false;
+  const hasInitialPrompt =
+    typeof request.initialPrompt === 'string' &&
+    request.initialPrompt.trim().length > 0;
+  let firstMessageSent = false;
+  if (hasInitialPrompt && spawned.initialPromptDeliveredAtLaunch === true) {
+    firstMessageSent = true;
+  } else if (request.initialPrompt && client.deliverPrompt) {
+    firstMessageSent = await client.deliverPrompt({
+      canonicalConversationId,
+      hostId: request.hostId,
+      nativeSessionId: readiness.nativeSessionId,
+      parentConversationId: request.parentConversationId,
+      prompt: request.initialPrompt,
+    });
+  }
 
   const artifactPath =
     mode === 'oneshot'
@@ -714,6 +726,9 @@ export const startColdCodexAgent = async (
       cwd: request.cwd,
       hostId: request.hostId,
       idempotencyKey: request.idempotencyKey,
+      ...(request.initialPrompt === undefined
+        ? {}
+        : { initialPrompt: request.initialPrompt }),
       launchToken,
       mode,
       placement,

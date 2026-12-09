@@ -345,6 +345,70 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
     ).toBe(true);
   });
 
+  test('passes initialPrompt to spawnColdCodex and skips duplicate deliverPrompt when delivered on argv', async () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    try {
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
+      const workspace = {
+        created: false,
+        hostId: host.id,
+        instanceId: 'inst-argv',
+        server: 'unix:///tmp/argv.sock',
+        sessionId: 'session:argv',
+        sessionLabel: 'dispatch',
+        starterBlockId: 'block:starter',
+        starterWindowId: 'window:starter',
+      };
+      let capturedPrompt: string | undefined;
+      let deliverCalls = 0;
+
+      const started = await startColdCodexAgent(
+        identity,
+        {
+          confirm: true,
+          cwd: '/tmp',
+          hostId: host.id,
+          idempotencyKey: 'argv-start-1',
+          initialPrompt: 'Reply with OK',
+          operatorReference: 'operator:argv-test',
+          workspace,
+        },
+        {
+          deliverPrompt: () => {
+            deliverCalls += 1;
+            return Promise.resolve(true);
+          },
+          spawnColdCodex: (input) => {
+            capturedPrompt = input.initialPrompt;
+            return {
+              blockId: 'block:argv-1',
+              initialPromptDeliveredAtLaunch: true,
+              layerId: null,
+              placement: 'detached',
+              processGeneration: 'gen-argv',
+              processPid: 4400,
+              windowId: null,
+            };
+          },
+          waitForReadiness: () =>
+            Promise.resolve({
+              nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad899',
+              source: 'hook_session_start',
+            }),
+        }
+      );
+
+      expect(started.isOk()).toBe(true);
+      const receipt = started.unwrap();
+      expect(capturedPrompt).toBe('Reply with OK');
+      expect(receipt.readiness).toBe('ready');
+      expect(receipt.firstMessageSent).toBe(true);
+      expect(deliverCalls).toBe(0);
+    } finally {
+      identity.close();
+    }
+  });
+
   test.skipIf(rexExecutable === null)(
     'isolated radio-test integration: inspectTerminalScreen reads live block output via terminal.format',
     async () => {

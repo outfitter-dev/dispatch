@@ -539,9 +539,18 @@ export const createRexCodexStartClient = (
       if (executable === null) {
         return null;
       }
+      const hasInitialPrompt =
+        typeof input.initialPrompt === 'string' &&
+        input.initialPrompt.trim().length > 0;
       const command = [
         executable,
         ...buildActorMcpCodexArgs(actorMcpBin, resolvedDbPath),
+        // Codex v0.175+ defers SessionStart until the first prompt is submitted,
+        // so pass the opening prompt directly on argv to unblock readiness gating
+        // while keeping the interactive TUI open for subsequent turns.
+        ...(hasInitialPrompt && input.initialPrompt !== undefined
+          ? ['--', input.initialPrompt]
+          : []),
       ];
       const scriptByPlacement = {
         detached: spawnDetachedScript,
@@ -586,6 +595,7 @@ export const createRexCodexStartClient = (
       }
       return {
         blockId: spawned.block_id,
+        ...(hasInitialPrompt ? { initialPromptDeliveredAtLaunch: true } : {}),
         layerId: spawned.layer_id ?? null,
         placement: input.placement,
         processGeneration: generation,
