@@ -6,6 +6,7 @@ import {
   defaultHookStateDir,
   startWorkerDaemon,
 } from '../src/daemon/worker-daemon.js';
+import { createLifecycleWebhookEmitter } from '../src/events/webhooks.js';
 import { invocationId } from '../src/hosted/gateway.js';
 import { hostedSocketPath, startDispatchServer } from '../src/hosted/server.js';
 import { startOperatorMcpHttpServer } from '../src/http/operator-mcp.js';
@@ -31,6 +32,9 @@ const {
   DISPATCH_POLL_MS: pollMsRaw,
   DISPATCH_REX_SERVER: rexServer,
   DISPATCH_STATION_NAME: stationName,
+  DISPATCH_WEBHOOK_ALLOW_PRIVATE: webhookAllowPrivate,
+  DISPATCH_WEBHOOK_SECRET: webhookSecret,
+  DISPATCH_WEBHOOK_URL: webhookUrl,
 } = process.env;
 
 const parseCsvList = (raw: string | undefined): string[] | undefined => {
@@ -103,6 +107,19 @@ try {
         );
       }
       const approvedList = parseCsvList(autoSendersRaw);
+      const webhookEmitter =
+        webhookUrl && webhookSecret
+          ? createLifecycleWebhookEmitter({
+              database: identity.databaseConnection(),
+              targets: [
+                {
+                  allowPrivateNetwork: webhookAllowPrivate === '1',
+                  secret: webhookSecret,
+                  url: webhookUrl,
+                },
+              ],
+            }).unwrap()
+          : undefined;
       const daemon =
         command === 'worker'
           ? startWorkerDaemon({
@@ -114,6 +131,7 @@ try {
               pollIntervalMs: parseOptionalNonNegativeInt(pollMsRaw),
               rexServer,
               stationId: ensuredStation.id,
+              webhookEmitter,
             })
           : null;
       if (daemon !== null) {

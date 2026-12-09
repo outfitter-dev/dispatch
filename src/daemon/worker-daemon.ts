@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { deliverCodexMessage } from '../delivery/codex.js';
 import type { CodexQueueSubmitter } from '../delivery/codex.js';
+import type { LifecycleWebhookEmitter } from '../events/webhooks.js';
 import {
   canonicalHookSourceKey,
   importHookFile,
@@ -95,6 +96,7 @@ export type WorkerDaemonOptions = Readonly<{
   inbox?: InboxStore;
   maxDraftDeferMs?: number;
   observations?: ObservationStore;
+  observeOnly?: boolean;
   onLifecycleEvent?: LifecycleEventListener;
   onRexStreamState?: (state: RexEventStreamState) => void;
   pollIntervalMs?: number;
@@ -107,6 +109,7 @@ export type WorkerDaemonOptions = Readonly<{
   stationId: string;
   stopClient?: AgentStopClient;
   submitCodexQueue?: CodexQueueSubmitter;
+  webhookEmitter?: LifecycleWebhookEmitter;
 }>;
 
 export interface WorkerDaemonHandle {
@@ -330,23 +333,125 @@ export const startWorkerDaemon = (
       .get(senderActorId, recipientActorId);
     return parentLink !== null;
   };
-  let lastObservedSequence =
+  const observeOnly = options.observeOnly === true;
+
+  const ensureCursorTable = (): void => {
+    database.run(`
+      CREATE TABLE IF NOT EXISTS worker_event_cursors (
+        station_id TEXT NOT NULL,
+        source TEXT NOT NULL,
+        last_cursor INTEGER NOT NULL CHECK(last_cursor >= 0),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY(station_id, source)
+      ) STRICT
+    `);
+  };
+
+  const loadOrInitCursor = (
+    source: 'observations' | 'replies',
+    currentMax: number
+  ): number => {
+    if (observeOnly) {
+      return currentMax;
+    }
+    const existing = database
+      .query<{ last_cursor: number }, [string, string]>(
+        `SELECT last_cursor FROM worker_event_cursors
+         WHERE station_id = ? AND source = ?`
+      )
+      .get(options.stationId, source);
+    if (existing !== null) {
+      return existing.last_cursor;
+    }
+    const nowIso = clock().toISOString();
+    database.run(
+      `INSERT INTO worker_event_cursors(station_id, source, last_cursor, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(station_id, source) DO NOTHING`,
+      [options.stationId, source, currentMax, nowIso]
+    );
+    const saved = database
+      .query<{ last_cursor: number }, [string, string]>(
+        `SELECT last_cursor FROM worker_event_cursors
+         WHERE station_id = ? AND source = ?`
+      )
+      .get(options.stationId, source);
+    return saved?.last_cursor ?? currentMax;
+  };
+
+  const persistCursor = (
+    source: 'observations' | 'replies',
+    value: number
+  ): void => {
+    if (observeOnly) {
+      return;
+    }
+    database.run(
+      `INSERT INTO worker_event_cursors(station_id, source, last_cursor, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(station_id, source) DO UPDATE SET
+         last_cursor = CASE WHEN excluded.last_cursor > worker_event_cursors.last_cursor THEN excluded.last_cursor ELSE worker_event_cursors.last_cursor END,
+         updated_at = excluded.updated_at`,
+      [options.stationId, source, value, clock().toISOString()]
+    );
+  };
+
+  if (!observeOnly) {
+    ensureCursorTable();
+  }
+
+  const initialMaxObserved =
     database
       .query<{ seq: number | null }, []>(
         'SELECT max(sequence) AS seq FROM observation_events'
       )
       .get()?.seq ?? 0;
-  let lastReplyFactId =
+  const initialMaxReply =
     database
       .query<{ id: number | null }, []>(
         "SELECT max(id) AS id FROM inbox_message_facts WHERE fact_type = 'reply'"
       )
       .get()?.id ?? 0;
 
+  let lastObservedSequence = loadOrInitCursor(
+    'observations',
+    initialMaxObserved
+  );
+  let lastReplyFactId = loadOrInitCursor('replies', initialMaxReply);
+
   let stopped = false;
   let tickInFlight: Promise<WorkerDaemonTickSummary> | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let webhookFlushInFlight: Promise<void> | null = null;
+  let webhookFlushPending = false;
+  let webhookTimer: ReturnType<typeof setInterval> | null = null;
   let rexStream: RexEventStreamHandle | null = null;
+
+  const triggerWebhookFlush = (): void => {
+    const emitter = options.webhookEmitter;
+    if (emitter === undefined || stopped) {
+      return;
+    }
+    if (webhookFlushInFlight !== null) {
+      webhookFlushPending = true;
+      return;
+    }
+    const run = (async (): Promise<void> => {
+      try {
+        do {
+          webhookFlushPending = false;
+          try {
+            await emitter.flushDue();
+          } catch {
+            // Isolate webhook network failures from daemon loop.
+          }
+        } while (webhookFlushPending);
+      } finally {
+        webhookFlushInFlight = null;
+      }
+    })();
+    webhookFlushInFlight = run;
+  };
 
   const resolveRexServer = (): string | null => {
     if (options.rexServer !== undefined) {
@@ -356,7 +461,7 @@ export const startWorkerDaemon = (
     return workspace.isOk() ? workspace.value.server : null;
   };
 
-  const emitLifecycle = async (
+  const notifyListeners = async (
     event: DispatchLifecycleEvent
   ): Promise<void> => {
     for (const listener of listeners) {
@@ -366,6 +471,30 @@ export const startWorkerDaemon = (
         // Isolate subscriber failures so the daemon loop never stalls.
       }
     }
+  };
+
+  const emitLifecycle = async (
+    event: DispatchLifecycleEvent,
+    cursorUpdate?: Readonly<{
+      source: 'observations' | 'replies';
+      value: number;
+    }>
+  ): Promise<void> => {
+    if (cursorUpdate !== undefined || options.webhookEmitter !== undefined) {
+      const commitStep = database.transaction(() => {
+        if (options.webhookEmitter !== undefined) {
+          options.webhookEmitter.enqueue(event);
+        }
+        if (cursorUpdate !== undefined) {
+          persistCursor(cursorUpdate.source, cursorUpdate.value);
+        }
+      });
+      commitStep.immediate();
+      if (options.webhookEmitter !== undefined) {
+        triggerWebhookFlush();
+      }
+    }
+    await notifyListeners(event);
   };
 
   const tailHooks = (): { errors: number; files: number; ingested: number } => {
@@ -427,7 +556,6 @@ export const startWorkerDaemon = (
       .all(lastObservedSequence);
     let emitted = 0;
     for (const row of rows) {
-      lastObservedSequence = row.sequence;
       const detail = parseDetailJson(row.metadata_json);
       const kind = mapObservationToLifecycleKind(row.event_name);
       if (
@@ -435,6 +563,8 @@ export const startWorkerDaemon = (
         (kind === 'session.blocked' &&
           !isBlockingNotificationType(detail.notification_type))
       ) {
+        lastObservedSequence = row.sequence;
+        persistCursor('observations', row.sequence);
         continue;
       }
       const block =
@@ -451,28 +581,37 @@ export const startWorkerDaemon = (
               const proj = observations.getProjection(row.conversation_id);
               return proj.isOk() ? proj.value.completion.completionSeq : null;
             })();
-      await emitLifecycle({
-        blockId: block?.blockId ?? null,
-        completionSeq,
-        conversationId: row.conversation_id,
-        correlationId:
-          typeof detail.correlation_id === 'string'
-            ? detail.correlation_id
-            : null,
-        detail: { ...detail, hookEventName: row.event_name },
-        eventId: `obs:${row.sequence}`,
-        kind,
-        occurredAt: row.captured_at,
-        provider: row.provider,
-        stationId: options.stationId,
-      });
+      await emitLifecycle(
+        {
+          blockId: block?.blockId ?? null,
+          completionSeq,
+          conversationId: row.conversation_id,
+          correlationId:
+            typeof detail.correlation_id === 'string'
+              ? detail.correlation_id
+              : null,
+          detail: { ...detail, hookEventName: row.event_name },
+          eventId: `obs:${row.sequence}`,
+          kind,
+          occurredAt: row.captured_at,
+          provider: row.provider,
+          stationId: options.stationId,
+        },
+        { source: 'observations', value: row.sequence }
+      );
+      lastObservedSequence = row.sequence;
       emitted += 1;
 
-      if (row.conversation_id !== null && kind === 'session.turn_stopped') {
+      if (
+        !observeOnly &&
+        row.conversation_id !== null &&
+        kind === 'session.turn_stopped'
+      ) {
         await maybeRunArmedTeardown(row.conversation_id, block?.server);
       }
 
       if (
+        !observeOnly &&
         row.conversation_id !== null &&
         (kind === 'session.blocked' || kind === 'session.exited')
       ) {
@@ -502,26 +641,29 @@ export const startWorkerDaemon = (
       .all(lastReplyFactId);
     let count = 0;
     for (const row of rows) {
-      lastReplyFactId = row.id;
       const block = currentManagedBlockForConversation(
         options.identity,
         row.actor_id
       );
-      await emitLifecycle({
-        blockId: block?.blockId ?? null,
-        completionSeq: null,
-        conversationId: row.actor_id,
-        correlationId: row.message_id,
-        detail: {
-          messageId: row.message_id,
-          replyMessageId: row.related_message_id,
+      await emitLifecycle(
+        {
+          blockId: block?.blockId ?? null,
+          completionSeq: null,
+          conversationId: row.actor_id,
+          correlationId: row.message_id,
+          detail: {
+            messageId: row.message_id,
+            replyMessageId: row.related_message_id,
+          },
+          eventId: `reply:${row.id}`,
+          kind: 'session.replied',
+          occurredAt: row.recorded_at,
+          provider: null,
+          stationId: options.stationId,
         },
-        eventId: `reply:${row.id}`,
-        kind: 'session.replied',
-        occurredAt: row.recorded_at,
-        provider: null,
-        stationId: options.stationId,
-      });
+        { source: 'replies', value: row.id }
+      );
+      lastReplyFactId = row.id;
       count += 1;
     }
     return count;
@@ -728,12 +870,14 @@ export const startWorkerDaemon = (
               provider: null,
               stationId: options.stationId,
             });
-            notifyParentOfChildTransition(options.identity, inbox, {
-              childConversationId: item.conversationId,
-              detail: `Managed Rex worker closed (${item.state})`,
-              eventId: `rex-exit:${item.idempotencyKey}:${item.generation}`,
-              kind: 'exited',
-            });
+            if (!observeOnly) {
+              notifyParentOfChildTransition(options.identity, inbox, {
+                childConversationId: item.conversationId,
+                detail: `Managed Rex worker closed (${item.state})`,
+                eventId: `rex-exit:${item.idempotencyKey}:${item.generation}`,
+                kind: 'exited',
+              });
+            }
           }
         }
       },
@@ -749,7 +893,13 @@ export const startWorkerDaemon = (
     const hooks = tailHooks();
     const obsEmitted = await emitNewObservationEvents();
     const repliesObserved = await emitNewReplyEvents();
-    const delivery = await autoDeliverPending();
+    const delivery = observeOnly
+      ? { deferred: 0, delivered: 0, emitted: 0, probeFailures: 0 }
+      : await autoDeliverPending();
+    // Kick off single-flight background webhook delivery without stalling ticks.
+    if (options.webhookEmitter !== undefined) {
+      triggerWebhookFlush();
+    }
     return {
       autoDelivered: delivery.delivered,
       deferredByDraftWait: delivery.deferred,
@@ -792,6 +942,13 @@ export const startWorkerDaemon = (
         })();
       }
     }, pollIntervalMs);
+    if (options.webhookEmitter !== undefined) {
+      webhookTimer = setInterval(() => {
+        if (!stopped) {
+          triggerWebhookFlush();
+        }
+      }, pollIntervalMs);
+    }
   }
 
   return {
@@ -811,12 +968,19 @@ export const startWorkerDaemon = (
         clearInterval(timer);
         timer = null;
       }
+      if (webhookTimer !== null) {
+        clearInterval(webhookTimer);
+        webhookTimer = null;
+      }
       if (rexStream !== null) {
         await rexStream.close();
         rexStream = null;
       }
       if (tickInFlight !== null) {
         await tickInFlight.catch(() => null);
+      }
+      if (webhookFlushInFlight !== null) {
+        await webhookFlushInFlight.catch(() => null);
       }
     },
   };
