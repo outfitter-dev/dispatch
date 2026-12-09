@@ -17,6 +17,7 @@ export interface LifecycleCursor {
 
 export interface LifecycleWaitRequest {
   readonly afterEventId?: string;
+  readonly hostId?: string;
   readonly limit?: number;
   readonly pollIntervalMs: number;
   readonly timeoutMs: number;
@@ -138,13 +139,35 @@ const readCurrentCursor = (database: Database): LifecycleCursor => {
   return { obsSeq, replyId };
 };
 
-const readDefaultHostId = (database: Database): string => {
-  const row = database
-    .query<{ id: string }, []>(
-      'SELECT id FROM hosts ORDER BY created_at ASC, id ASC LIMIT 1'
-    )
-    .get();
-  return row?.id ?? 'local';
+const resolveHookImportHostId = (
+  database: Database,
+  explicitHostId?: string
+): string | null => {
+  const configuredId =
+    explicitHostId?.trim() || process.env.DISPATCH_HOST_ID?.trim();
+  if (configuredId !== undefined && configuredId.length > 0) {
+    const row = database
+      .query<{ id: string }, [string]>(
+        'SELECT id FROM hosts WHERE id = ? LIMIT 1'
+      )
+      .get(configuredId);
+    return row?.id ?? null;
+  }
+  const configuredName =
+    process.env.DISPATCH_HOST_NAME?.trim() ||
+    process.env.DISPATCH_STATION_NAME?.trim();
+  if (configuredName !== undefined && configuredName.length > 0) {
+    const row = database
+      .query<{ id: string }, [string]>(
+        'SELECT id FROM hosts WHERE name_norm = ? LIMIT 1'
+      )
+      .get(configuredName.toLocaleLowerCase('en-US'));
+    return row?.id ?? null;
+  }
+  const rows = database
+    .query<{ id: string }, []>('SELECT id FROM hosts LIMIT 2')
+    .all();
+  return rows.length === 1 ? (rows[0]?.id ?? null) : null;
 };
 
 const readConversationHostId = (
@@ -308,11 +331,9 @@ export const waitForLifecycleEvents = async (
     1,
     Math.min(200, request.limit ?? DEFAULT_LIFECYCLE_LIMIT)
   );
-  if (request.afterEventId === undefined) {
-    const initialHostId = readDefaultHostId(database);
-    if (initialHostId !== 'local') {
-      importHooks(initialHostId);
-    }
+  const initialHostId = resolveHookImportHostId(database, request.hostId);
+  if (request.afterEventId === undefined && initialHostId !== null) {
+    importHooks(initialHostId);
   }
   const initialCursorResult =
     request.afterEventId === undefined
@@ -327,10 +348,11 @@ export const waitForLifecycleEvents = async (
   const deadline = startedAtMs + request.timeoutMs;
 
   const pollOnce = (): DispatchLifecycleEvent[] => {
-    const fallbackHostId = readDefaultHostId(database);
-    if (fallbackHostId !== 'local') {
-      importHooks(fallbackHostId);
+    const hookHostId = resolveHookImportHostId(database, request.hostId);
+    if (hookHostId !== null) {
+      importHooks(hookHostId);
     }
+    const fallbackHostId = hookHostId ?? 'local';
     const obsBatch = readObservationLifecycleBatch(
       identity,
       observations,

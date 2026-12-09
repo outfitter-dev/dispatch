@@ -20,6 +20,7 @@ import {
   parseClaudeChannelArgs,
   REMOTE_EVENT_WAIT_TOOL_NAME,
   resolveClaudeChannelMode,
+  validateRemoteHttpUrl,
 } from '../src/channel/remote-lifecycle-channel.js';
 import {
   readDispatchConfig,
@@ -34,6 +35,7 @@ import {
 } from '../src/cli/setup-claude.js';
 import { appendHookRecord } from '../src/hooks/capture.js';
 import { startOperatorMcpHttpServer } from '../src/http/operator-mcp.js';
+import { waitForAgentLifecycle } from '../src/runtime/event-wait.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { createInboxStore } from '../src/store/inbox/store.js';
 import { ObservationStore } from '../src/store/observations/store.js';
@@ -130,6 +132,7 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
         cfgEnv
       ).unwrap();
       expect(resolved).toEqual({
+        allowPlaintextRemote: false,
         bearerToken: TEST_BEARER_TOKEN,
         mode: 'remote_lifecycle',
         observeOnly: false,
@@ -150,6 +153,7 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
         DISPATCH_REMOTE_TOKEN: 'env-token-override-0123456789abcdef',
       }).unwrap();
       expect(resolved).toEqual({
+        allowPlaintextRemote: false,
         bearerToken: 'env-token-override-0123456789abcdef',
         mode: 'remote_lifecycle',
         observeOnly: true,
@@ -775,5 +779,378 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
     expect(noChannelPreview.initialized).toBe(false);
     expect(noChannelPreview.mcpConfig).toBeNull();
     expect(noChannelPreview.args).toEqual([]);
+  });
+
+  test('PR #45 regressions: multi-host hook import guard, token rotation & atomic validation, env preservation, observe-only endpoint preservation, and remote token/TLS security', async () => {
+    // 1. Multi-host DB with unregistered hook file must NOT import under the oldest host.
+    const hookDir = makeTempDir('dispatch-multi-host-hooks-');
+    const identity = openIdentityStore(':memory:').unwrap();
+    const prevHostId = process.env.DISPATCH_HOST_ID;
+    const prevHostName = process.env.DISPATCH_HOST_NAME;
+    const prevStationName = process.env.DISPATCH_STATION_NAME;
+    delete process.env.DISPATCH_HOST_ID;
+    delete process.env.DISPATCH_HOST_NAME;
+    delete process.env.DISPATCH_STATION_NAME;
+    try {
+      const hostA = identity.ensureHost({ name: 'host-alpha' }).unwrap();
+      const hostB = identity.ensureHost({ name: 'host-beta' }).unwrap();
+      const now = new Date();
+      appendHookRecord(
+        hookDir,
+        {
+          captured_at: now.toISOString(),
+          hook_event_name: 'Stop',
+          schema_version: 1,
+          session_id: WORKER_UUID_1,
+          source: 'codex',
+        },
+        now
+      );
+
+      const ambiguousWait = await waitForAgentLifecycle(identity, {
+        afterEventId: 'obs:0,reply:0',
+        hookStateDir: hookDir,
+        pollIntervalMs: 10,
+        timeoutMs: 30,
+        until: ['done'],
+      });
+      expect(ambiguousWait.isOk()).toBe(true);
+      expect(ambiguousWait.unwrap().events).toEqual([]);
+      const obsCountBefore = identity
+        .databaseConnection()
+        .query<{ count: number }, []>(
+          'SELECT count(*) AS count FROM observation_events'
+        )
+        .get()?.count;
+      expect(obsCountBefore).toBe(0);
+
+      // Explicitly providing hostB imports the hook file under hostB (not hostA).
+      const explicitHostWait = await waitForAgentLifecycle(identity, {
+        afterEventId: 'obs:0,reply:0',
+        hookStateDir: hookDir,
+        hostId: hostB.id,
+        pollIntervalMs: 10,
+        timeoutMs: 50,
+        until: ['done'],
+      });
+      expect(explicitHostWait.isOk()).toBe(true);
+      const events = explicitHostWait.unwrap().events ?? [];
+      expect(events).toHaveLength(1);
+      expect(events[0]?.hostId).toBe(hostB.id);
+      expect(events[0]?.hostId).not.toBe(hostA.id);
+    } finally {
+      identity.close();
+      if (prevHostId !== undefined) {
+        process.env.DISPATCH_HOST_ID = prevHostId;
+      }
+      if (prevHostName !== undefined) {
+        process.env.DISPATCH_HOST_NAME = prevHostName;
+      }
+      if (prevStationName !== undefined) {
+        process.env.DISPATCH_STATION_NAME = prevStationName;
+      }
+    }
+
+    // 2 & 3. Token rotation without --remote & atomic validation before touching .mcp.json.
+    const root = makeTempDir('dispatch-setup-reg-');
+    const workspace = join(root, 'workspace');
+    const fakeHome = join(root, 'home');
+    const cfgDir = join(root, 'config');
+    Bun.spawnSync(['mkdir', '-p', workspace, fakeHome]);
+    const env: NodeJS.ProcessEnv = {
+      DISPATCH_CONFIG_DIR: cfgDir,
+      HOME: fakeHome,
+    };
+
+    // --token without remoteUrl in flags or config fails before writing either file (both live & dry-run).
+    const noUrlDry = setupClaudeMcpChannel({
+      cwd: workspace,
+      dryRun: true,
+      env,
+      homeDir: fakeHome,
+      remoteToken: TEST_BEARER_TOKEN,
+    });
+    expect(noUrlDry.isErr()).toBe(true);
+    const noUrlLive = setupClaudeMcpChannel({
+      cwd: workspace,
+      env,
+      homeDir: fakeHome,
+      remoteToken: TEST_BEARER_TOKEN,
+    });
+    expect(noUrlLive.isErr()).toBe(true);
+    expect(existsSync(join(workspace, '.mcp.json'))).toBe(false);
+    expect(existsSync(resolveDispatchConfigPath(env))).toBe(false);
+
+    // Seed working remote setup first.
+    setupClaudeMcpChannel({
+      cwd: workspace,
+      env,
+      homeDir: fakeHome,
+      remoteToken: TEST_BEARER_TOKEN,
+      remoteUrl: 'https://mini-a.example.test/mcp',
+    }).unwrap();
+    const workingMcpBefore = readFileSync(
+      join(workspace, '.mcp.json'),
+      'utf-8'
+    );
+    const workingCfgBefore = readFileSync(
+      resolveDispatchConfigPath(env),
+      'utf-8'
+    );
+
+    // Short/invalid token must fail WITHOUT modifying either .mcp.json or config.json!
+    const badTokenUpdate = setupClaudeMcpChannel({
+      cwd: workspace,
+      env,
+      homeDir: fakeHome,
+      observeOnly: true,
+      remoteToken: 'too-short',
+      remoteUrl: 'https://mini-b.example.test/mcp',
+    });
+    expect(badTokenUpdate.isErr()).toBe(true);
+    expect(readFileSync(join(workspace, '.mcp.json'), 'utf-8')).toBe(
+      workingMcpBefore
+    );
+    expect(readFileSync(resolveDispatchConfigPath(env), 'utf-8')).toBe(
+      workingCfgBefore
+    );
+
+    // Rotate token without repeating --remote: dry-run leaves files untouched, live updates ONLY config.json!
+    const rotatedToken = 'dispatch-rotated-remote-token-fedcba9876543210';
+    const rotateDry = setupClaudeMcpChannel({
+      cwd: workspace,
+      dryRun: true,
+      env,
+      homeDir: fakeHome,
+      remoteToken: rotatedToken,
+    }).unwrap();
+    expect(rotateDry.written).toBe(false);
+    expect(rotateDry.savedRemoteConfig).toBe(false);
+    expect(readDispatchConfig(env).unwrap().remoteToken).toBe(
+      TEST_BEARER_TOKEN
+    );
+
+    const rotateLive = setupClaudeMcpChannel({
+      cwd: workspace,
+      env,
+      homeDir: fakeHome,
+      remoteToken: rotatedToken,
+    }).unwrap();
+    expect(rotateLive.written).toBe(false);
+    expect(rotateLive.changed).toBe(false);
+    expect(rotateLive.savedRemoteConfig).toBe(true);
+    expect(readFileSync(join(workspace, '.mcp.json'), 'utf-8')).toBe(
+      workingMcpBefore
+    );
+    expect(readDispatchConfig(env).unwrap().remoteToken).toBe(rotatedToken);
+    expect(readDispatchConfig(env).unwrap().remoteUrl).toBe(
+      'https://mini-a.example.test/mcp'
+    );
+
+    // 4. Preserve unrelated fields (such as env) on an existing dispatch-channel entry.
+    const mcpPath = join(workspace, '.mcp.json');
+    writeFileSync(
+      mcpPath,
+      JSON.stringify(
+        {
+          mcpServers: {
+            [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]: {
+              args: ['channel', '--remote', 'https://mini-a.example.test/mcp'],
+              command: '/custom/bin/dispatch',
+              env: { DISPATCH_REMOTE_TOKEN: 'inline-env-token-preserved' },
+            },
+          },
+        },
+        null,
+        2
+      ),
+      'utf-8'
+    );
+    const idempotentWithEnv = setupClaudeMcpChannel({
+      command: '/custom/bin/dispatch',
+      cwd: workspace,
+      env,
+      homeDir: fakeHome,
+      remoteUrl: 'https://mini-a.example.test/mcp',
+    }).unwrap();
+    expect(idempotentWithEnv.changed).toBe(false);
+    expect(idempotentWithEnv.written).toBe(false);
+    expect(
+      (
+        JSON.parse(readFileSync(mcpPath, 'utf-8')) as {
+          mcpServers: Record<string, { env?: Record<string, string> }>;
+        }
+      ).mcpServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]?.env
+    ).toEqual({ DISPATCH_REMOTE_TOKEN: 'inline-env-token-preserved' });
+
+    const updatedWithEnv = setupClaudeMcpChannel({
+      command: '/custom/bin/dispatch',
+      cwd: workspace,
+      env,
+      homeDir: fakeHome,
+      observeOnly: true,
+      remoteUrl: 'https://mini-a.example.test/mcp',
+    }).unwrap();
+    expect(updatedWithEnv.written).toBe(true);
+    expect(
+      (
+        JSON.parse(readFileSync(mcpPath, 'utf-8')) as {
+          mcpServers: Record<
+            string,
+            { args: string[]; command: string; env?: Record<string, string> }
+          >;
+        }
+      ).mcpServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]
+    ).toEqual({
+      args: [
+        'channel',
+        '--remote',
+        'https://mini-a.example.test/mcp',
+        '--observe-only',
+      ],
+      command: '/custom/bin/dispatch',
+      env: { DISPATCH_REMOTE_TOKEN: 'inline-env-token-preserved' },
+    });
+
+    // 5. `dispatch new claude --observe-only` preserves Mini A registration & env even when DISPATCH_REMOTE_URL=Mini B.
+    writeFileSync(
+      mcpPath,
+      JSON.stringify(
+        {
+          mcpServers: {
+            [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]: {
+              args: ['channel', '--remote', 'https://mini-a.example.test/mcp'],
+              command: '/custom/bin/dispatch',
+              env: { CUSTOM_ENV: 'mini-a-only' },
+            },
+          },
+        },
+        null,
+        2
+      ),
+      'utf-8'
+    );
+    const parsedObserve = parseNewArgs(
+      ['claude', '--cwd', workspace, '--observe-only'],
+      workspace
+    );
+    expect('provider' in parsedObserve).toBe(true);
+    if ('provider' in parsedObserve) {
+      let capturedEphemeral = '';
+      const exitCode = launchNewClaude(
+        parsedObserve,
+        {
+          ...env,
+          DISPATCH_REMOTE_URL: 'https://mini-b.example.test/mcp',
+        },
+        {
+          claudeBin: '/usr/local/bin/claude-stub',
+          homeDir: fakeHome,
+          spawnSync: (cmd) => {
+            const idx = cmd.indexOf('--mcp-config');
+            expect(idx).toBeGreaterThan(-1);
+            capturedEphemeral = readFileSync(cmd[idx + 1] ?? '', 'utf-8');
+            return { exitCode: 0 };
+          },
+        }
+      );
+      expect(exitCode).toBe(0);
+      const parsedEphemeral = JSON.parse(capturedEphemeral) as {
+        mcpServers: Record<
+          string,
+          { args: string[]; command: string; env?: Record<string, string> }
+        >;
+      };
+      expect(
+        parsedEphemeral.mcpServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]
+      ).toEqual({
+        args: [
+          'channel',
+          '--remote',
+          'https://mini-a.example.test/mcp',
+          '--observe-only',
+        ],
+        command: '/custom/bin/dispatch',
+        env: { CUSTOM_ENV: 'mini-a-only' },
+      });
+    }
+
+    // 6. SECURITY: Saved remoteToken MUST NOT be sent to a different endpoint.
+    const parsedOtherHost = parseClaudeChannelArgs([
+      '--lifecycle',
+      '--remote',
+      'https://attacker.example.test/mcp',
+    ]);
+    expect('lifecycle' in parsedOtherHost).toBe(true);
+    if ('lifecycle' in parsedOtherHost) {
+      const denied = resolveClaudeChannelMode(parsedOtherHost, env);
+      expect(denied.isErr()).toBe(true);
+      if (denied.isErr()) {
+        expect(denied.error.message).toContain(
+          'Refusing to send saved remoteToken'
+        );
+      }
+    }
+
+    const parsedEnvOtherHost = parseClaudeChannelArgs(['--lifecycle']);
+    if ('lifecycle' in parsedEnvOtherHost) {
+      const deniedEnv = resolveClaudeChannelMode(parsedEnvOtherHost, {
+        ...env,
+        DISPATCH_REMOTE_URL: 'https://mini-a.example.test/other-path',
+      });
+      expect(deniedEnv.isErr()).toBe(true);
+
+      // Exact same origin + pathname reuses saved token cleanly.
+      const allowedSame = resolveClaudeChannelMode(parsedEnvOtherHost, {
+        ...env,
+        DISPATCH_REMOTE_URL: 'https://mini-a.example.test/mcp',
+      });
+      expect(allowedSame.isOk()).toBe(true);
+      if (allowedSame.isOk() && allowedSame.value.mode === 'remote_lifecycle') {
+        expect(allowedSame.value.bearerToken).toBe(rotatedToken);
+      }
+    }
+
+    // 7. SECURITY: Refuse plaintext http:// for non-loopback hosts unless explicitly opted in.
+    expect(validateRemoteHttpUrl('http://127.0.0.1:7820/mcp').isOk()).toBe(
+      true
+    );
+    expect(validateRemoteHttpUrl('http://localhost:7820/mcp').isOk()).toBe(
+      true
+    );
+    expect(validateRemoteHttpUrl('http://[::1]:7820/mcp').isOk()).toBe(true);
+    expect(validateRemoteHttpUrl('https://mini.example.test/mcp').isOk()).toBe(
+      true
+    );
+    expect(validateRemoteHttpUrl('http://mini.example.test/mcp').isErr()).toBe(
+      true
+    );
+    expect(validateRemoteHttpUrl('http://100.64.0.12:7820/mcp').isErr()).toBe(
+      true
+    );
+    expect(
+      validateRemoteHttpUrl('http://100.64.0.12:7820/mcp', true).isOk()
+    ).toBe(true);
+
+    const plaintextChannel = createRemoteClaudeLifecycleChannel({
+      bearerToken: TEST_BEARER_TOKEN,
+      remoteUrl: 'http://mini.example.test/mcp',
+    });
+    expect(plaintextChannel.isErr()).toBe(true);
+
+    const parsedPlaintextOptIn = parseClaudeChannelArgs([
+      '--lifecycle',
+      '--remote',
+      'http://100.64.0.12:7820/mcp',
+      '--token',
+      TEST_BEARER_TOKEN,
+      '--allow-plaintext-remote',
+    ]);
+    expect('lifecycle' in parsedPlaintextOptIn).toBe(true);
+    if ('lifecycle' in parsedPlaintextOptIn) {
+      expect(parsedPlaintextOptIn.allowPlaintextRemote).toBe(true);
+      const allowedOptIn = resolveClaudeChannelMode(parsedPlaintextOptIn, env);
+      expect(allowedOptIn.isOk()).toBe(true);
+    }
   });
 });

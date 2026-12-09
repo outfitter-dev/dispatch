@@ -33,6 +33,7 @@ export type EventWaitRequest = Readonly<{
   agentId?: string;
   children?: 'all' | 'any';
   hookStateDir?: string;
+  hostId?: string;
   includeScreen?: boolean;
   includeTranscript?: boolean;
   limit?: number;
@@ -263,6 +264,7 @@ const waitForGlobalLifecycleResult = async (
     obs,
     {
       afterEventId: request.afterEventId,
+      hostId: request.hostId,
       limit: request.limit,
       pollIntervalMs: pollMs,
       timeoutMs,

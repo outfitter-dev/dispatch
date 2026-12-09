@@ -7,6 +7,7 @@ import { connectStdio, createServer } from '@ontrails/mcp';
 import * as appModule from '../app.js';
 import { readDispatchConfig } from '../cli/config.js';
 import type { DispatchLifecycleEvent } from '../daemon/worker-daemon.js';
+import { isLoopbackBindHostname } from '../http/operator-mcp.js';
 import { formatLifecycleChannelNotification } from './lifecycle-channel.js';
 import type { ClaudeLifecycleChannelNotification } from './lifecycle-channel.js';
 
@@ -30,6 +31,7 @@ const MAX_SEEN_EVENT_IDS = 1000;
 type RemoteChannelMcpServer = ReturnType<typeof createServer>;
 
 export interface ParsedClaudeChannelArgs {
+  readonly allowPlaintextRemote: boolean;
   readonly forceLocal: boolean;
   readonly lifecycle: boolean;
   readonly observeOnly: boolean;
@@ -41,6 +43,7 @@ export type ResolvedClaudeChannelMode =
   | Readonly<{ mode: 'actor' }>
   | Readonly<{ mode: 'local_lifecycle'; observeOnly: boolean }>
   | Readonly<{
+      allowPlaintextRemote: boolean;
       bearerToken: string;
       mode: 'remote_lifecycle';
       observeOnly: boolean;
@@ -48,6 +51,7 @@ export type ResolvedClaudeChannelMode =
     }>;
 
 export type RemoteClaudeLifecycleChannelOptions = Readonly<{
+  allowPlaintextRemote?: boolean;
   bearerToken: string;
   connect?: (
     factory: () => RemoteChannelMcpServer
@@ -109,6 +113,7 @@ const parseValueFlag = (
 export const parseClaudeChannelArgs = (
   argv: readonly string[]
 ): ParsedClaudeChannelArgs | { error: string } | { help: true } => {
+  let allowPlaintextRemote = false;
   let forceLocal = false;
   let lifecycle = false;
   let observeOnly = false;
@@ -122,6 +127,10 @@ export const parseClaudeChannelArgs = (
     }
     if (arg === '-h' || arg === '--help') {
       return { help: true };
+    }
+    if (arg === '--allow-plaintext-remote') {
+      allowPlaintextRemote = true;
+      continue;
     }
     if (arg === '--lifecycle') {
       lifecycle = true;
@@ -173,12 +182,66 @@ export const parseClaudeChannelArgs = (
   }
 
   return {
+    allowPlaintextRemote,
     forceLocal,
     lifecycle,
     observeOnly,
     ...(remoteUrl === undefined ? {} : { remoteUrl }),
     ...(token === undefined ? {} : { token }),
   };
+};
+
+const remoteEndpointsMatch = (left: string, right: string): boolean => {
+  try {
+    const parsedLeft = new URL(left);
+    const parsedRight = new URL(right);
+    return (
+      parsedLeft.origin === parsedRight.origin &&
+      parsedLeft.pathname === parsedRight.pathname
+    );
+  } catch {
+    return false;
+  }
+};
+
+const isPlaintextRemoteAllowed = (
+  flag: boolean,
+  env: NodeJS.ProcessEnv
+): boolean =>
+  flag ||
+  env.DISPATCH_ALLOW_PLAINTEXT_REMOTE === '1' ||
+  env.DISPATCH_ALLOW_PLAINTEXT_REMOTE === 'true';
+
+export const validateRemoteHttpUrl = (
+  rawUrl: string,
+  allowPlaintextRemote = false
+): Trails.Result<string, Trails.ValidationError> => {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return Trails.Result.err(
+        new Trails.ValidationError(
+          `Remote MCP URL must use http or https protocol: "${rawUrl}"`
+        )
+      );
+    }
+    if (
+      parsed.protocol === 'http:' &&
+      !isLoopbackBindHostname(parsed.hostname) &&
+      !allowPlaintextRemote
+    ) {
+      return Trails.Result.err(
+        new Trails.ValidationError(
+          `Refusing plaintext HTTP remote MCP URL "${rawUrl}" for non-loopback host "${parsed.hostname}"; use https://, tunnel to loopback (127.0.0.1 / localhost), or opt in explicitly with --allow-plaintext-remote or DISPATCH_ALLOW_PLAINTEXT_REMOTE=1`
+        )
+      );
+    }
+    return Trails.Result.ok(parsed.toString());
+  } catch {
+    return Trails.Result.err(
+      new Trails.ValidationError(`Invalid remote MCP URL: "${rawUrl}"`)
+    );
+  }
 };
 
 export const resolveClaudeChannelMode = (
@@ -203,12 +266,34 @@ export const resolveClaudeChannelMode = (
     });
   }
 
+  const allowPlaintextRemote = isPlaintextRemoteAllowed(
+    parsed.allowPlaintextRemote,
+    env
+  );
+  const validUrl = validateRemoteHttpUrl(remoteUrl, allowPlaintextRemote);
+  if (validUrl.isErr()) {
+    return validUrl;
+  }
+
+  const explicitToken =
+    nonEmpty(parsed.token) ?? nonEmpty(env.DISPATCH_REMOTE_TOKEN);
+  const savedRemoteUrl = nonEmpty(config.remoteUrl);
+  const savedRemoteToken = nonEmpty(config.remoteToken);
+  const matchesSavedEndpoint =
+    savedRemoteUrl !== undefined &&
+    remoteEndpointsMatch(validUrl.value, savedRemoteUrl);
+
   const bearerToken =
-    nonEmpty(parsed.token) ??
-    nonEmpty(env.DISPATCH_REMOTE_TOKEN) ??
-    nonEmpty(config.remoteToken);
+    explicitToken ?? (matchesSavedEndpoint ? savedRemoteToken : undefined);
 
   if (bearerToken === undefined) {
+    if (savedRemoteToken !== undefined && !matchesSavedEndpoint) {
+      return Trails.Result.err(
+        new Trails.ValidationError(
+          `Refusing to send saved remoteToken to "${validUrl.value}" because it belongs to configured remoteUrl "${savedRemoteUrl ?? 'unset'}"; supply --token or DISPATCH_REMOTE_TOKEN for this endpoint`
+        )
+      );
+    }
     return Trails.Result.err(
       new Trails.ValidationError(
         'Remote Claude channel requires a bearer token via --token, DISPATCH_REMOTE_TOKEN, or remoteToken in ~/.config/dispatch/config.json'
@@ -217,31 +302,12 @@ export const resolveClaudeChannelMode = (
   }
 
   return Trails.Result.ok({
+    allowPlaintextRemote,
     bearerToken,
     mode: 'remote_lifecycle',
     observeOnly: parsed.observeOnly,
-    remoteUrl,
+    remoteUrl: validUrl.value,
   });
-};
-
-const validateRemoteHttpUrl = (
-  rawUrl: string
-): Trails.Result<string, Trails.ValidationError> => {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return Trails.Result.err(
-        new Trails.ValidationError(
-          `Remote MCP URL must use http or https protocol: "${rawUrl}"`
-        )
-      );
-    }
-    return Trails.Result.ok(parsed.toString());
-  } catch {
-    return Trails.Result.err(
-      new Trails.ValidationError(`Invalid remote MCP URL: "${rawUrl}"`)
-    );
-  }
 };
 
 const parseMcpHttpBody = async (
@@ -346,7 +412,10 @@ const defaultNotify = async (
 export const createRemoteClaudeLifecycleChannel = (
   options: RemoteClaudeLifecycleChannelOptions
 ): Trails.Result<RemoteClaudeLifecycleChannel, Trails.TrailsError> => {
-  const validUrl = validateRemoteHttpUrl(options.remoteUrl);
+  const validUrl = validateRemoteHttpUrl(
+    options.remoteUrl,
+    options.allowPlaintextRemote === true
+  );
   if (validUrl.isErr()) {
     return validUrl;
   }

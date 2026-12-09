@@ -200,6 +200,7 @@ export interface ClaudeLaunchMcpConfig {
   readonly ephemeral: boolean;
   readonly mcpServers?: Readonly<Record<string, ClaudeChannelMcpEntry>>;
   readonly path?: string;
+  readonly rawEntry?: Readonly<Record<string, unknown>>;
   readonly scope?: ClaudeSetupScope;
   readonly source: 'ephemeral' | 'existing';
 }
@@ -213,6 +214,90 @@ export interface ClaudeLaunchRuntimeOverrides {
   ) => { exitCode: number };
 }
 
+const stripEndpointArgs = (args: readonly string[]): string[] => {
+  const result: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === undefined) {
+      continue;
+    }
+    if (arg === '--local' || arg.startsWith('--remote=')) {
+      continue;
+    }
+    if (arg === '--remote') {
+      i += 1;
+      continue;
+    }
+    result.push(arg);
+  }
+  return result;
+};
+
+const extractRemoteArg = (args: readonly string[]): string | undefined => {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === undefined) {
+      continue;
+    }
+    if (arg.startsWith('--remote=')) {
+      return arg.slice('--remote='.length);
+    }
+    if (arg === '--remote') {
+      return args[i + 1];
+    }
+  }
+  return undefined;
+};
+
+const mergeExistingEntryWithLaunchFlags = (
+  existingEntry: ClaudeChannelMcpEntry,
+  existingRaw: Readonly<Record<string, unknown>> | undefined,
+  parsed: ParsedNewOptions
+): {
+  entry: ClaudeChannelMcpEntry;
+  rawEntry: Readonly<Record<string, unknown>>;
+} => {
+  let args = [...existingEntry.args];
+  let env =
+    existingEntry.env === undefined ? undefined : { ...existingEntry.env };
+
+  if (parsed.remoteUrl !== undefined) {
+    const previousRemote = extractRemoteArg(args);
+    args = stripEndpointArgs(args);
+    args.push('--remote', parsed.remoteUrl);
+    if (
+      env !== undefined &&
+      previousRemote !== parsed.remoteUrl &&
+      'DISPATCH_REMOTE_TOKEN' in env
+    ) {
+      const { DISPATCH_REMOTE_TOKEN: _dropped, ...restEnv } = env;
+      env = Object.keys(restEnv).length > 0 ? restEnv : undefined;
+    }
+  }
+
+  if (parsed.observeOnly && !args.includes('--observe-only')) {
+    args.push('--observe-only');
+  }
+
+  const entry: ClaudeChannelMcpEntry = {
+    args,
+    command: existingEntry.command,
+    ...(env === undefined ? {} : { env }),
+  };
+
+  const baseRaw: Record<string, unknown> =
+    existingRaw === undefined ? {} : { ...existingRaw };
+  if (env === undefined) {
+    delete baseRaw.env;
+  } else {
+    baseRaw.env = env;
+  }
+  baseRaw.command = entry.command;
+  baseRaw.args = [...entry.args];
+
+  return { entry, rawEntry: baseRaw };
+};
+
 const entryMatchesLaunchFlags = (
   entry: ClaudeChannelMcpEntry,
   parsed: ParsedNewOptions
@@ -221,11 +306,8 @@ const entryMatchesLaunchFlags = (
     return false;
   }
   if (parsed.remoteUrl !== undefined) {
-    const inlineMatch = entry.args.includes(`--remote=${parsed.remoteUrl}`);
-    const flagIndex = entry.args.indexOf('--remote');
-    const splitMatch =
-      flagIndex !== -1 && entry.args[flagIndex + 1] === parsed.remoteUrl;
-    if (!inlineMatch && !splitMatch) {
+    const existingRemote = extractRemoteArg(entry.args);
+    if (existingRemote !== parsed.remoteUrl) {
       return false;
     }
   }
@@ -270,19 +352,33 @@ const resolveClaudeChannelPlan = (
       needsEphemeralConfig: false,
     };
   }
-  const entry = buildClaudeChannelMcpEntry({
-    observeOnly: parsed.observeOnly,
-    remoteUrl: parsed.remoteUrl,
-  });
+  const merged =
+    registration.configured && registration.entry !== undefined
+      ? mergeExistingEntryWithLaunchFlags(
+          registration.entry,
+          registration.rawEntry,
+          parsed
+        )
+      : (() => {
+          const built = buildClaudeChannelMcpEntry({
+            observeOnly: parsed.observeOnly,
+            remoteUrl: parsed.remoteUrl,
+          });
+          return {
+            entry: built,
+            rawEntry: { args: [...built.args], command: built.command },
+          };
+        })();
   return {
     initialized: registration.configured,
     mcpConfig: {
-      entry,
+      entry: merged.entry,
       ephemeral: true,
       mcpServers: {
-        [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]: entry,
+        [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]: merged.entry,
       },
       path: '<ephemeral>',
+      rawEntry: merged.rawEntry,
       source: 'ephemeral',
     },
     needsEphemeralConfig: true,
@@ -290,14 +386,15 @@ const resolveClaudeChannelPlan = (
 };
 
 const writeEphemeralMcpConfig = (
-  entry: ClaudeChannelMcpEntry
+  mcpConfig: ClaudeLaunchMcpConfig
 ): { configPath: string; tempDir: string } => {
   const tempDir = mkdtempSync(join(tmpdir(), 'dispatch-claude-mcp-'));
   chmodSync(tempDir, 0o700);
   const configPath = join(tempDir, 'mcp-config.json');
   const payload = {
     mcpServers: {
-      [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]: entry,
+      [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]:
+        mcpConfig.rawEntry ?? mcpConfig.entry,
     },
   };
   writeFileSync(configPath, `${JSON.stringify(payload, null, 2)}\n`, {
@@ -362,7 +459,7 @@ export const launchNewClaude = (
   const claudeArgs: string[] = [];
   try {
     if (plan.needsEphemeralConfig && plan.mcpConfig !== null) {
-      const created = writeEphemeralMcpConfig(plan.mcpConfig.entry);
+      const created = writeEphemeralMcpConfig(plan.mcpConfig);
       ephemeralDir = created.tempDir;
       claudeArgs.push('--mcp-config', created.configPath);
     }

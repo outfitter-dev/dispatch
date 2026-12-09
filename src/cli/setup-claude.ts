@@ -14,10 +14,12 @@ import { dirname, join, resolve } from 'node:path';
 import * as Trails from '@ontrails/core';
 
 import {
+  dispatchConfigSchema,
   readDispatchConfig,
   resolveDispatchConfigPath,
   writeDispatchConfig,
 } from './config.js';
+import type { DispatchConfig } from './config.js';
 
 export const DISPATCH_CLAUDE_CHANNEL_SERVER_NAME = 'dispatch-channel';
 
@@ -26,6 +28,7 @@ export type ClaudeSetupScope = 'local' | 'user';
 export interface ClaudeChannelMcpEntry {
   readonly args: readonly string[];
   readonly command: string;
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface SetupClaudeOptions {
@@ -58,6 +61,7 @@ export interface ClaudeChannelRegistration {
   readonly configured: boolean;
   readonly entry?: ClaudeChannelMcpEntry;
   readonly path?: string;
+  readonly rawEntry?: Readonly<Record<string, unknown>>;
   readonly scope?: ClaudeSetupScope;
 }
 
@@ -103,6 +107,7 @@ const validateSafeRemoteUrl = (
 
 export const buildClaudeChannelMcpEntry = (options: {
   readonly command?: string;
+  readonly env?: Readonly<Record<string, string>>;
   readonly observeOnly?: boolean;
   readonly remoteUrl?: string;
 }): ClaudeChannelMcpEntry => {
@@ -116,32 +121,36 @@ export const buildClaudeChannelMcpEntry = (options: {
   return {
     args,
     command: options.command ?? 'dispatch',
+    ...(options.env === undefined ? {} : { env: { ...options.env } }),
   };
 };
 
-const entriesEqual = (
+const managedFieldsEqual = (
   existing: unknown,
   expected: ClaudeChannelMcpEntry
 ): boolean => {
   if (!isPlainObject(existing)) {
     return false;
   }
-  if (existing.command !== expected.command) {
-    return false;
-  }
-  if (!Array.isArray(existing.args)) {
-    return false;
-  }
-  const existingKeys = Object.keys(existing).filter(
-    (key) => existing[key] !== undefined
-  );
-  if (existingKeys.length !== 2) {
+  if (existing.command !== expected.command || !Array.isArray(existing.args)) {
     return false;
   }
   return (
     existing.args.length === expected.args.length &&
     existing.args.every((item, idx) => item === expected.args[idx])
   );
+};
+
+const extractStringEnv = (
+  raw: unknown
+): Readonly<Record<string, string>> | undefined => {
+  if (!isPlainObject(raw)) {
+    return undefined;
+  }
+  const entries = Object.entries(raw).filter(
+    (pair): pair is [string, string] => typeof pair[1] === 'string'
+  );
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 };
 
 const parseEntry = (raw: unknown): ClaudeChannelMcpEntry | undefined => {
@@ -151,7 +160,12 @@ const parseEntry = (raw: unknown): ClaudeChannelMcpEntry | undefined => {
   const args = Array.isArray(raw.args)
     ? raw.args.filter((item): item is string => typeof item === 'string')
     : [];
-  return { args, command: raw.command };
+  const env = extractStringEnv(raw.env);
+  return {
+    args,
+    command: raw.command,
+    ...(env === undefined ? {} : { env }),
+  };
 };
 
 const checkTargetNotSymlink = (
@@ -252,7 +266,12 @@ export const resolveClaudeTargetPath = (
 
 const readRegisteredEntryFromFile = (
   filePath: string
-): ClaudeChannelMcpEntry | undefined => {
+):
+  | {
+      entry: ClaudeChannelMcpEntry;
+      rawEntry: Readonly<Record<string, unknown>>;
+    }
+  | undefined => {
   if (!existsSync(filePath)) {
     return undefined;
   }
@@ -268,7 +287,12 @@ const readRegisteredEntryFromFile = (
   if (!isPlainObject(mcpServers)) {
     return undefined;
   }
-  return parseEntry(mcpServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]);
+  const rawEntry = mcpServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME];
+  const entry = parseEntry(rawEntry);
+  if (entry === undefined || !isPlainObject(rawEntry)) {
+    return undefined;
+  }
+  return { entry, rawEntry };
 };
 
 export const detectClaudeChannelRegistration = (options: {
@@ -278,45 +302,28 @@ export const detectClaudeChannelRegistration = (options: {
 }): ClaudeChannelRegistration => {
   const home = resolveClaudeConfigHome(options.env, options.homeDir);
   const localPath = resolveClaudeTargetPath('local', options.cwd, home);
-  const localEntry = readRegisteredEntryFromFile(localPath);
-  if (localEntry !== undefined) {
+  const localMatch = readRegisteredEntryFromFile(localPath);
+  if (localMatch !== undefined) {
     return {
       configured: true,
-      entry: localEntry,
+      entry: localMatch.entry,
       path: localPath,
+      rawEntry: localMatch.rawEntry,
       scope: 'local',
     };
   }
   const userPath = resolveClaudeTargetPath('user', options.cwd, home);
-  const userEntry = readRegisteredEntryFromFile(userPath);
-  if (userEntry !== undefined) {
+  const userMatch = readRegisteredEntryFromFile(userPath);
+  if (userMatch !== undefined) {
     return {
       configured: true,
-      entry: userEntry,
+      entry: userMatch.entry,
       path: userPath,
+      rawEntry: userMatch.rawEntry,
       scope: 'user',
     };
   }
   return { configured: false };
-};
-
-const persistRemoteSettings = (
-  env: NodeJS.ProcessEnv,
-  remoteUrl: string,
-  remoteToken: string | undefined
-): Trails.Result<string, Trails.TrailsError> => {
-  const loaded = readDispatchConfig(env);
-  if (loaded.isErr()) {
-    return loaded;
-  }
-  return writeDispatchConfig(
-    {
-      ...loaded.value,
-      remoteUrl,
-      ...(remoteToken === undefined ? {} : { remoteToken }),
-    },
-    env
-  );
 };
 
 const resolveOptionalRemoteUrl = (
@@ -328,12 +335,97 @@ const resolveOptionalRemoteUrl = (
   return validateSafeRemoteUrl(rawUrl);
 };
 
+const validateCandidateDispatchConfig = (
+  candidate: DispatchConfig
+): Trails.Result<DispatchConfig, Trails.ValidationError> => {
+  const parsed = dispatchConfigSchema.safeParse(candidate);
+  if (!parsed.success) {
+    return Trails.Result.err(
+      new Trails.ValidationError(
+        `Invalid Dispatch config: ${parsed.error.issues
+          .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+          .join('; ')}`
+      )
+    );
+  }
+  return Trails.Result.ok(parsed.data);
+};
+
+const prepareRemoteDispatchConfig = (
+  env: NodeJS.ProcessEnv,
+  normalizedRemoteUrl: string | undefined,
+  remoteToken: string | undefined,
+  saveRemoteFlag: boolean
+): Trails.Result<
+  {
+    candidateConfig?: DispatchConfig;
+    configPath?: string;
+    existingRemoteUrl?: string;
+    tokenOnlyRotation: boolean;
+  },
+  Trails.TrailsError
+> => {
+  const needsDispatchConfig =
+    remoteToken !== undefined ||
+    (normalizedRemoteUrl !== undefined &&
+      (saveRemoteFlag || normalizedRemoteUrl.length > 0));
+  if (!needsDispatchConfig) {
+    return Trails.Result.ok({ tokenOnlyRotation: false });
+  }
+  const loaded = readDispatchConfig(env);
+  if (loaded.isErr()) {
+    return loaded;
+  }
+  const existing = loaded.value;
+
+  if (remoteToken !== undefined && normalizedRemoteUrl === undefined) {
+    if (existing.remoteUrl === undefined) {
+      return Trails.Result.err(
+        new Trails.ValidationError(
+          'Cannot save --token without a remote URL; pass --remote <url> or configure remoteUrl in ~/.config/dispatch/config.json first'
+        )
+      );
+    }
+    const validated = validateCandidateDispatchConfig({
+      ...existing,
+      remoteToken,
+    });
+    if (validated.isErr()) {
+      return validated;
+    }
+    return Trails.Result.ok({
+      candidateConfig: validated.value,
+      configPath: resolveDispatchConfigPath(env),
+      existingRemoteUrl: existing.remoteUrl,
+      tokenOnlyRotation: true,
+    });
+  }
+
+  const validated = validateCandidateDispatchConfig({
+    ...existing,
+    ...(normalizedRemoteUrl === undefined
+      ? {}
+      : { remoteUrl: normalizedRemoteUrl }),
+    ...(remoteToken === undefined ? {} : { remoteToken }),
+  });
+  if (validated.isErr()) {
+    return validated;
+  }
+  return Trails.Result.ok({
+    candidateConfig: validated.value,
+    configPath: resolveDispatchConfigPath(env),
+    existingRemoteUrl: existing.remoteUrl,
+    tokenOnlyRotation: false,
+  });
+};
+
 const loadMergedMcpTarget = (
   targetPath: string,
   entry: ClaudeChannelMcpEntry
 ): Trails.Result<
   {
     changed: boolean;
+    effectiveEntry: ClaudeChannelMcpEntry;
     fileMode?: number;
     merged: Record<string, unknown>;
   },
@@ -363,33 +455,43 @@ const loadMergedMcpTarget = (
   const existingServers = isPlainObject(existing.mcpServers)
     ? existing.mcpServers
     : {};
+  const existingEntryRaw = existingServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME];
   const alreadyEqual =
-    symlinkCheck.value.exists &&
-    entriesEqual(existingServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME], entry);
+    symlinkCheck.value.exists && managedFieldsEqual(existingEntryRaw, entry);
+  const mergedEntry: Record<string, unknown> = {
+    ...(isPlainObject(existingEntryRaw) ? existingEntryRaw : {}),
+    args: [...entry.args],
+    command: entry.command,
+  };
+  const preservedEnv = extractStringEnv(mergedEntry.env);
+  const effectiveEntry: ClaudeChannelMcpEntry = {
+    args: entry.args,
+    command: entry.command,
+    ...(preservedEnv === undefined ? {} : { env: preservedEnv }),
+  };
   return Trails.Result.ok({
     changed: !alreadyEqual,
+    effectiveEntry,
     fileMode: symlinkCheck.value.mode,
     merged: {
       ...existing,
       mcpServers: {
         ...existingServers,
-        [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]: entry,
+        [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]: mergedEntry,
       },
     },
   });
 };
 
-const maybeSaveRemoteConfig = (
+const commitRemoteDispatchConfig = (
+  candidateConfig: DispatchConfig | undefined,
   env: NodeJS.ProcessEnv,
-  dryRun: boolean,
-  normalizedRemoteUrl: string | undefined,
-  remoteToken: string | undefined,
-  saveRemote: boolean
+  dryRun: boolean
 ): Trails.Result<
   { configPath?: string; savedRemoteConfig: boolean },
   Trails.TrailsError
 > => {
-  if (normalizedRemoteUrl === undefined || !saveRemote) {
+  if (candidateConfig === undefined) {
     return Trails.Result.ok({ savedRemoteConfig: false });
   }
   if (dryRun) {
@@ -398,13 +500,54 @@ const maybeSaveRemoteConfig = (
       savedRemoteConfig: false,
     });
   }
-  const saved = persistRemoteSettings(env, normalizedRemoteUrl, remoteToken);
+  const saved = writeDispatchConfig(candidateConfig, env);
   if (saved.isErr()) {
     return saved;
   }
   return Trails.Result.ok({
     configPath: saved.value,
     savedRemoteConfig: true,
+  });
+};
+
+const runTokenOnlyRotation = (input: {
+  readonly candidateConfig: DispatchConfig | undefined;
+  readonly command?: string;
+  readonly dryRun: boolean;
+  readonly env: NodeJS.ProcessEnv;
+  readonly existingRemoteUrl?: string;
+  readonly observeOnly?: boolean;
+  readonly scope: ClaudeSetupScope;
+  readonly targetPath: string;
+}): Trails.Result<SetupClaudeResult, Trails.TrailsError> => {
+  const existingRegistered = readRegisteredEntryFromFile(input.targetPath);
+  const committed = commitRemoteDispatchConfig(
+    input.candidateConfig,
+    input.env,
+    input.dryRun
+  );
+  if (committed.isErr()) {
+    return committed;
+  }
+  return Trails.Result.ok({
+    changed: false,
+    ...(committed.value.configPath === undefined
+      ? {}
+      : { configPath: committed.value.configPath }),
+    dryRun: input.dryRun,
+    entry:
+      existingRegistered?.entry ??
+      buildClaudeChannelMcpEntry({
+        command: input.command,
+        observeOnly: input.observeOnly,
+        remoteUrl: input.existingRemoteUrl,
+      }),
+    savedRemoteConfig: committed.value.savedRemoteConfig,
+    scope: input.scope,
+    serverName: DISPATCH_CLAUDE_CHANNEL_SERVER_NAME,
+    target: 'claude',
+    targetPath: input.targetPath,
+    written: false,
   });
 };
 
@@ -416,23 +559,60 @@ export const setupClaudeMcpChannel = (
   const cwd = resolve(options.cwd ?? process.cwd());
   const home = resolveClaudeConfigHome(env, options.homeDir);
   const dryRun = options.dryRun === true;
+  const targetPath = resolveClaudeTargetPath(scope, cwd, home);
 
   const validatedRemote = resolveOptionalRemoteUrl(options.remoteUrl);
   if (validatedRemote.isErr()) {
     return validatedRemote;
   }
   const normalizedRemoteUrl = validatedRemote.value;
+
+  const remotePrep = prepareRemoteDispatchConfig(
+    env,
+    normalizedRemoteUrl,
+    options.remoteToken,
+    options.saveRemote === true
+  );
+  if (remotePrep.isErr()) {
+    return remotePrep;
+  }
+
+  // Token-only rotation (`--token` without `--remote`) updates Dispatch config
+  // without modifying `.mcp.json` / `.claude.json`.
+  if (remotePrep.value.tokenOnlyRotation) {
+    return runTokenOnlyRotation({
+      candidateConfig: remotePrep.value.candidateConfig,
+      command: options.command,
+      dryRun,
+      env,
+      existingRemoteUrl: remotePrep.value.existingRemoteUrl,
+      observeOnly: options.observeOnly,
+      scope,
+      targetPath,
+    });
+  }
+
   const entry = buildClaudeChannelMcpEntry({
     command: options.command,
     observeOnly: options.observeOnly,
     remoteUrl: normalizedRemoteUrl,
   });
-  const targetPath = resolveClaudeTargetPath(scope, cwd, home);
   const prepared = loadMergedMcpTarget(targetPath, entry);
   if (prepared.isErr()) {
     return prepared;
   }
-  const { changed, fileMode, merged } = prepared.value;
+  const { changed, effectiveEntry, fileMode, merged } = prepared.value;
+
+  // Commit private Dispatch config FIRST so a failed config write never
+  // overwrites a working Claude MCP entry.
+  const committed = commitRemoteDispatchConfig(
+    remotePrep.value.candidateConfig,
+    env,
+    dryRun
+  );
+  if (committed.isErr()) {
+    return committed;
+  }
 
   let written = false;
   if (!dryRun && changed) {
@@ -449,24 +629,14 @@ export const setupClaudeMcpChannel = (
     }
   }
 
-  const remoteSaved = maybeSaveRemoteConfig(
-    env,
-    dryRun,
-    normalizedRemoteUrl,
-    options.remoteToken,
-    options.saveRemote === true || options.remoteUrl !== undefined
-  );
-  if (remoteSaved.isErr()) {
-    return remoteSaved;
-  }
-  const { configPath, savedRemoteConfig } = remoteSaved.value;
-
   return Trails.Result.ok({
     changed,
-    ...(configPath === undefined ? {} : { configPath }),
+    ...(committed.value.configPath === undefined
+      ? {}
+      : { configPath: committed.value.configPath }),
     dryRun,
-    entry,
-    savedRemoteConfig,
+    entry: effectiveEntry,
+    savedRemoteConfig: committed.value.savedRemoteConfig,
     scope,
     serverName: DISPATCH_CLAUDE_CHANNEL_SERVER_NAME,
     target: 'claude',
@@ -485,7 +655,7 @@ const printSetupClaudeUsage = (): void => {
       'Options:',
       '  --scope <local|user>  Write to <cwd>/.mcp.json (default) or ~/.claude.json',
       '  --remote <url>        Configure remote HTTP MCP URL (also saves remoteUrl to Dispatch config)',
-      '  --token <token>       Save remote bearer token to 0600 ~/.config/dispatch/config.json (never .mcp.json)',
+      '  --token <token>       Save or rotate remote bearer token in 0600 ~/.config/dispatch/config.json (never .mcp.json)',
       '  --save-remote         Persist --remote URL in ~/.config/dispatch/config.json',
       '  --observe-only        Configure channel in observe-only mode',
       '  --dry-run             Preview changes without writing files',

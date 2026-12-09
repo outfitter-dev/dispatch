@@ -26,13 +26,14 @@ const printChannelUsage = (): void => {
       'Run the Claude Code stdio lifecycle channel (local or remote Streamable HTTP MCP).',
       '',
       'Options:',
-      '  --lifecycle         Run in lifecycle channel mode (default via `dispatch channel`)',
-      '  --observe-only      Run lifecycle channel in observe-only mode',
-      '  --remote <url>      Stream lifecycle events from a remote Dispatch HTTP MCP URL',
-      '  --token <token>     Bearer token for remote MCP (prefer DISPATCH_REMOTE_TOKEN or config.json)',
-      '  --local             Force local lifecycle mode even if remoteUrl is configured',
-      '  --actor             Run the legacy actor-bound UDS channel surface',
-      '  -h, --help          Show this help',
+      '  --lifecycle               Run in lifecycle channel mode (default via `dispatch channel`)',
+      '  --observe-only            Run lifecycle channel in observe-only mode',
+      '  --remote <url>            Stream lifecycle events from a remote Dispatch HTTP MCP URL',
+      '  --token <token>           Bearer token for remote MCP (prefer DISPATCH_REMOTE_TOKEN or config.json)',
+      '  --allow-plaintext-remote  Allow plaintext http:// on non-loopback remote URLs',
+      '  --local                   Force local lifecycle mode even if remoteUrl is configured',
+      '  --actor                   Run the legacy actor-bound UDS channel surface',
+      '  -h, --help                Show this help',
     ].join('\n')}\n`
   );
 };
@@ -99,11 +100,13 @@ const runLocalLifecycleChannel = async (
 };
 
 const runRemoteLifecycleChannel = async (options: {
+  allowPlaintextRemote: boolean;
   bearerToken: string;
   observeOnly: boolean;
   remoteUrl: string;
 }): Promise<void> => {
   const created = createRemoteClaudeLifecycleChannel({
+    allowPlaintextRemote: options.allowPlaintextRemote,
     bearerToken: options.bearerToken,
     observeOnly: options.observeOnly,
     remoteUrl: options.remoteUrl,
