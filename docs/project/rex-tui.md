@@ -28,6 +28,7 @@ Passive reads (periodic refreshes, `r`, `j`/`k` cursor movement, and `Tab` log/a
 The `tui` view adapts across three widths (`wide >= 100`, `medium 72–99`, `compact < 72`):
 
 - `j` / `k` / `↑` / `↓` — move selection in the focused roster or scroll the detail viewport (passive).
+- `!` / `t` — toggle/open the **Attention Queue** triage view for waiting approvals, questions, and agent-proposed completions.
 - `Enter` / `f` — surface the selected agent's live Rex block in a floating layer (`createRexBlockLifecycleClient().attach({ mode: 'float', layerState: 'toggle' })`) and mark `completionSeq` seen.
 - `s` — place the selected agent's live Rex block in a split beside the starter/anchor pane and mark `completionSeq` seen.
 - `Tab` — toggle the detail pane between bounded **Logs** (events + inbox snippets) and **Artifacts**.
@@ -43,6 +44,38 @@ The `tui` view adapts across three widths (`wide >= 100`, `medium 72–99`, `com
 - **Linear issues** — Linear URLs and team keys (`DIS-149`, `POST-54`, etc.), filtering common technical identifiers (`UTF-8`, `SHA-256`, `OSC-7501`, etc.).
 - **Outpost threads** — Outpost URLs (`/threads/<id>`), `outpost:thread/<id>` / `outpost:<id>` URIs, and `thr_*` tokens.
 - **Local file paths** — absolute and relative file paths (with optional `:line` / `#Lstart-Lend` suffixes), masked against URL paths so URL segments are never misclassified as local files.
+
+## Attention Queue triage (`DIS-150`)
+
+[DIS-150](https://linear.app/outfitter/issue/DIS-150) adds a single-hotkey **Attention Queue** triage mode (`!` or `t` from Overview) backed by durable SQLite tables (`attention_queue_items` and `attention_queue_resolutions` in `src/tui/attention-queue.ts`, created with `CREATE TABLE IF NOT EXISTS ... STRICT`).
+
+### Urgency/impact ordering
+
+Pending items are sorted strictly by:
+
+1. **Kind** — `approval` → `question` → `completion` (agent-proposed completion).
+2. **Impact weight** — higher `impact` first.
+3. **Age** — oldest `createdAt` first (tie-broken by item `id`).
+
+Each item renders who is asking (agent label, provider, conversation ID, pinned binding generation, and live Rex block ID when present), pinned context/diff/command summary, a SHA-256 content/scope digest preview (`sha256:...`), and valid single-keystroke choices.
+
+### Attention Queue hotkeys and auto-advance
+
+- `a` — **Approve** a pending `approval` item using its currently previewed SHA-256 digest.
+- `1`–`9` — **Answer** a pending `question` item with the corresponding numbered choice.
+- `c` — **Confirm** an agent-proposed `completion` item.
+- `f` / `Enter` — open a live Rex floating layer for the asking worker.
+- `s` — **Skip** the current item without delivering a decision to the worker.
+- `j` / `k` / `↑` / `↓` — move between pending queue items.
+- `Esc` / `t` / `!` — return to the Dashboard Overview.
+
+Resolving (`a`, `1`–`9`, `c`) clears the worker's blocked indicator (emitting updated hierarchical OSC 7501 child status when no blocking items remain for that agent) and immediately auto-advances selection to the next waiting item.
+
+### Digest pinning, generation-bound one-time delivery, and completion vs ACK
+
+- **Deterministic SHA-256 digest pinning**: `computeAttentionDigest({ kind, summary, context, choices, targetGeneration })` pins the exact previewed command, diff/context, choices, and worker generation. `resolveAttentionItem` requires `expectedDigest` whenever `kind === 'approval'` or `requiresDigestPin === true`. If the worker mutates content, context, choices, or generation between preview and confirmation, resolution is refused with a typed `stale_digest` conflict containing the refreshed item and new digest; the TUI surfaces a `! SCOPE CHANGED` banner and refreshes the preview for explicit re-confirmation.
+- **Generation-bound one-time delivery**: Non-skip resolutions verify that `targetGeneration` still matches the worker's active `IdentityStore` binding generation (failing closed with `generation_mismatch` if generation changed) and deliver the decision once via `InboxStore` (idempotency key `attention-resolve:<itemId>:gen:<targetGeneration>`) or an injected delivery callback. A unique constraint on `delivery_idempotency_key` and atomic claim state prevent double delivery.
+- **Proposed completions distinct from delivery ACK**: Agent-proposed completions remain pending until confirmed with `c`, which writes a distinct `completion_confirmed` row in `attention_queue_resolutions` without mutating `inbox_message_facts` (`ack` / `read` / `reply`).
 
 ## Floating Dashboard toggle
 
@@ -113,4 +146,5 @@ Validate with `rex config check` and apply with `rex config reload`.
 ## Verification evidence
 
 - **Unit and headless TUI (`__tests__/tui-dashboard.test.ts`)**: Verified priority grouping, passive vs explicit-focus `completionSeq` semantics, artifact extraction and bounds, official Rex OSC 7577 test vectors and redaction, hierarchical OSC 7501 formatting, and interactive `tui` `createTestApp` navigation, tab switching, responsive `wide`/`medium`/`compact` resizing, and float/split surfacing.
-- **Isolated `radio-test` Rex acceptance (`__tests__/tui-dashboard.test.ts`)**: Verified against an ephemeral `rex server run` instance (`--restore=false --config /dev/null`) that launching `bin/tui.ts` via `createRexWorkspaceClient(endpoint, { starterCommand })` emits live root `app=dispatch` and hierarchical `blocked:permission` / `working` child OSC 7501 records readable via `com.superlogical.terminal.program_status`, and that `toggleFloatingDashboard` creates, minimizes, and restores a floating Dashboard layer in a separate isolated session.
+- **Attention Queue store and interactive triage (`__tests__/attention-queue.test.ts`)**: Verified urgency/impact sorting, deterministic SHA-256 digest pinning (`stale_digest` refusal and re-prompt banner on scope mutation), generation-bound one-time delivery via `InboxStore` (failing closed on generation change and preventing double delivery), separation of `completion_confirmed` from `inbox_message_facts` ACK rows, and single-keystroke `createTestApp` triage (`!`/`t`, `a`, `1`–`9`, `c`, `s`, `f`, `Esc`) with auto-advance and OSC 7501 blocked clearing.
+- **Isolated `radio-test` Rex acceptance (`__tests__/tui-dashboard.test.ts`, `__tests__/attention-queue.test.ts`)**: Verified against ephemeral `rex server run` instances (`--restore=false --config /dev/null`) that launching `bin/tui.ts` via `createRexWorkspaceClient(endpoint, { starterCommand })` emits live root `app=dispatch` and hierarchical `blocked:permission` / `working` child OSC 7501 records readable via `com.superlogical.terminal.program_status`, that `toggleFloatingDashboard` creates, minimizes, and restores a floating Dashboard layer, and that spawning 2+ concurrent waiting agents emitting `blocked` OSC 7501 in `radio-test` lets the Attention Queue attach a live float on `f` and resolve each agent once while clearing blocked status.

@@ -1,5 +1,10 @@
 import { extractArtifacts } from './artifacts.js';
 import type { ExtractedArtifact } from './artifacts.js';
+import { sortAttentionItems } from './attention-queue.js';
+import type {
+  AttentionQueueItem,
+  AttentionResolutionType,
+} from './attention-queue.js';
 import type { Osc7501AttentionKind, Osc7501ChildInput } from './osc.js';
 
 export type DashboardGroupId = 'needs_you' | 'working' | 'done' | 'idle';
@@ -39,6 +44,13 @@ export type DashboardAgentProvider =
 
 export type DashboardDetailTab = 'artifacts' | 'logs';
 
+export type DashboardViewMode = 'attention' | 'overview';
+
+export type AttentionBanner = Readonly<{
+  kind: 'error' | 'info' | 'stale_digest';
+  message: string;
+}>;
+
 export type DashboardLogEntry = Readonly<{
   kind: 'event' | 'message';
   summary: string;
@@ -47,6 +59,7 @@ export type DashboardLogEntry = Readonly<{
 
 export type DashboardAgentInput = Readonly<{
   attention: Osc7501AttentionKind | null;
+  bindingGeneration?: number | null;
   blockId: string | null;
   completionSeq: number;
   cwd: string | null;
@@ -72,6 +85,8 @@ export type DashboardAgentView = DashboardAgentInput &
   }>;
 
 export type DashboardState = Readonly<{
+  attentionBanner: AttentionBanner | null;
+  attentionItems: readonly AttentionQueueItem[];
   detailTab: DashboardDetailTab;
   groups: Readonly<Record<DashboardGroupId, readonly DashboardAgentView[]>>;
   lastRefreshedAt: string | null;
@@ -79,7 +94,9 @@ export type DashboardState = Readonly<{
   orderedAgents: readonly DashboardAgentView[];
   quitting: boolean;
   selectedAgentId: string | null;
+  selectedAttentionId: string | null;
   statusMessage: string | null;
+  viewMode: DashboardViewMode;
 }>;
 
 export type DashboardKeyAction =
@@ -88,6 +105,7 @@ export type DashboardKeyAction =
   | 'refresh'
   | 'surface_float'
   | 'surface_split'
+  | 'toggle_attention'
   | 'toggle_tab'
   | 'up';
 
@@ -232,8 +250,10 @@ const buildGroupedViews = (
 export const createInitialDashboardState = (
   options: Readonly<{
     initialAgents?: readonly DashboardAgentInput[];
+    initialAttentionItems?: readonly AttentionQueueItem[];
     lastSeenCompletionSeq?: Readonly<Record<string, number>>;
     refreshedAt?: string | null;
+    viewMode?: DashboardViewMode;
   }> = {}
 ): DashboardState => {
   const seen = { ...options.lastSeenCompletionSeq };
@@ -241,7 +261,12 @@ export const createInitialDashboardState = (
     options.initialAgents ?? [],
     seen
   );
+  const sortedAttention = sortAttentionItems(
+    options.initialAttentionItems ?? []
+  );
   return {
+    attentionBanner: null,
+    attentionItems: sortedAttention,
     detailTab: 'logs',
     groups,
     lastRefreshedAt: options.refreshedAt ?? null,
@@ -249,7 +274,9 @@ export const createInitialDashboardState = (
     orderedAgents,
     quitting: false,
     selectedAgentId: orderedAgents[0]?.id ?? null,
+    selectedAttentionId: sortedAttention[0]?.id ?? null,
     statusMessage: null,
+    viewMode: options.viewMode ?? 'overview',
   };
 };
 
@@ -261,6 +288,7 @@ export const applyDashboardSnapshot = (
   state: DashboardState,
   agents: readonly DashboardAgentInput[],
   options: Readonly<{
+    attentionItems?: readonly AttentionQueueItem[];
     refreshedAt?: string | null;
     statusMessage?: string | null;
   }> = {}
@@ -272,14 +300,25 @@ export const applyDashboardSnapshot = (
   const selectionStillPresent =
     state.selectedAgentId !== null &&
     orderedAgents.some((agent) => agent.id === state.selectedAgentId);
+  const nextAttentionItems =
+    options.attentionItems === undefined
+      ? state.attentionItems
+      : sortAttentionItems(options.attentionItems);
+  const attentionStillPresent =
+    state.selectedAttentionId !== null &&
+    nextAttentionItems.some((item) => item.id === state.selectedAttentionId);
   return {
     ...state,
+    attentionItems: nextAttentionItems,
     groups,
     lastRefreshedAt: options.refreshedAt ?? state.lastRefreshedAt,
     orderedAgents,
     selectedAgentId: selectionStillPresent
       ? state.selectedAgentId
       : (orderedAgents[0]?.id ?? null),
+    selectedAttentionId: attentionStillPresent
+      ? state.selectedAttentionId
+      : (nextAttentionItems[0]?.id ?? null),
     statusMessage:
       options.statusMessage === undefined
         ? state.statusMessage
@@ -367,48 +406,247 @@ export const setDashboardDetailTab = (
 ): DashboardState =>
   state.detailTab === detailTab ? state : { ...state, detailTab };
 
+export const getSelectedAttentionItem = (
+  state: DashboardState
+): AttentionQueueItem | null => {
+  if (state.selectedAttentionId === null) {
+    return null;
+  }
+  return (
+    state.attentionItems.find(
+      (item) => item.id === state.selectedAttentionId
+    ) ?? null
+  );
+};
+
+export const setDashboardViewMode = (
+  state: DashboardState,
+  viewMode: DashboardViewMode
+): DashboardState => {
+  if (state.viewMode === viewMode) {
+    return state;
+  }
+  return {
+    ...state,
+    attentionBanner: viewMode === 'overview' ? null : state.attentionBanner,
+    selectedAttentionId:
+      viewMode === 'attention'
+        ? (state.selectedAttentionId ?? state.attentionItems[0]?.id ?? null)
+        : state.selectedAttentionId,
+    viewMode,
+  };
+};
+
+export const toggleAttentionView = (state: DashboardState): DashboardState =>
+  setDashboardViewMode(
+    state,
+    state.viewMode === 'attention' ? 'overview' : 'attention'
+  );
+
+export const setAttentionBanner = (
+  state: DashboardState,
+  attentionBanner: AttentionBanner | null
+): DashboardState => ({
+  ...state,
+  attentionBanner,
+});
+
+export const selectAttentionItem = (
+  state: DashboardState,
+  itemId: string
+): DashboardState => {
+  if (
+    state.selectedAttentionId === itemId ||
+    !state.attentionItems.some((item) => item.id === itemId)
+  ) {
+    return state;
+  }
+  return {
+    ...state,
+    attentionBanner: null,
+    selectedAttentionId: itemId,
+  };
+};
+
+export const moveAttentionSelection = (
+  state: DashboardState,
+  delta: -1 | 1
+): DashboardState => {
+  const count = state.attentionItems.length;
+  if (count === 0) {
+    return state;
+  }
+  const currentIndex = state.attentionItems.findIndex(
+    (item) => item.id === state.selectedAttentionId
+  );
+  const baseIndex = currentIndex === -1 ? 0 : currentIndex;
+  const nextIndex = (baseIndex + delta + count) % count;
+  const nextItem = state.attentionItems[nextIndex];
+  if (nextItem === undefined) {
+    return state;
+  }
+  return {
+    ...state,
+    attentionBanner: null,
+    selectedAttentionId: nextItem.id,
+  };
+};
+
+export const refreshStaleAttentionItem = (
+  state: DashboardState,
+  refreshed: AttentionQueueItem,
+  message: string
+): DashboardState => {
+  const withoutOld = state.attentionItems.filter(
+    (item) => item.id !== refreshed.id
+  );
+  const nextItems = sortAttentionItems([...withoutOld, refreshed]);
+  return {
+    ...state,
+    attentionBanner: {
+      kind: 'stale_digest',
+      message,
+    },
+    attentionItems: nextItems,
+    selectedAttentionId: refreshed.id,
+    statusMessage: message,
+  };
+};
+
+const clearAgentStatusAfterResolution = (
+  state: DashboardState,
+  agentId: string,
+  resolutionType: AttentionResolutionType,
+  remainingItems: readonly AttentionQueueItem[]
+): Readonly<{
+  groups: Readonly<Record<DashboardGroupId, readonly DashboardAgentView[]>>;
+  lastSeenCompletionSeq: Readonly<Record<string, number>>;
+  orderedAgents: readonly DashboardAgentView[];
+}> => {
+  if (resolutionType === 'skipped') {
+    return {
+      groups: state.groups,
+      lastSeenCompletionSeq: state.lastSeenCompletionSeq,
+      orderedAgents: state.orderedAgents,
+    };
+  }
+  const stillHasBlocking = remainingItems.some(
+    (item) =>
+      item.agentId === agentId &&
+      (item.kind === 'approval' || item.kind === 'question')
+  );
+  let nextSeen = state.lastSeenCompletionSeq;
+  const updatedInputs: DashboardAgentInput[] = state.orderedAgents.map(
+    (agent) => {
+      if (agent.id !== agentId) {
+        return agent;
+      }
+      if (resolutionType === 'completion_confirmed') {
+        if (agent.completionSeq > (nextSeen[agentId] ?? 0)) {
+          nextSeen = { ...nextSeen, [agentId]: agent.completionSeq };
+        }
+        if (stillHasBlocking) {
+          return agent;
+        }
+        return {
+          ...agent,
+          attention: null,
+          state: agent.state === 'working' ? 'working' : 'idle',
+        };
+      }
+      if (stillHasBlocking || agent.state !== 'blocked') {
+        return agent;
+      }
+      return {
+        ...agent,
+        attention: null,
+        state: 'working',
+      };
+    }
+  );
+  const rebuilt = buildGroupedViews(updatedInputs, nextSeen);
+  return {
+    groups: rebuilt.groups,
+    lastSeenCompletionSeq: nextSeen,
+    orderedAgents: rebuilt.orderedAgents,
+  };
+};
+
+/**
+ * Applies a successful Attention Queue resolution: removes the item, clears the
+ * worker's blocked indicator when no blocking items remain, and auto-advances
+ * straight to the next waiting item.
+ */
+export const applyAttentionResolution = (
+  state: DashboardState,
+  input: Readonly<{
+    agentId: string;
+    itemId: string;
+    remainingItems: readonly AttentionQueueItem[];
+    resolutionType: AttentionResolutionType;
+    statusMessage: string;
+  }>
+): DashboardState => {
+  const previousIndex = state.attentionItems.findIndex(
+    (item) => item.id === input.itemId
+  );
+  const sortedRemaining = sortAttentionItems(input.remainingItems);
+  let nextSelectedId: string | null = null;
+  if (sortedRemaining.length > 0) {
+    const targetIndex =
+      previousIndex === -1
+        ? 0
+        : Math.min(previousIndex, sortedRemaining.length - 1);
+    nextSelectedId = sortedRemaining[targetIndex]?.id ?? null;
+  }
+  const updatedRoster = clearAgentStatusAfterResolution(
+    state,
+    input.agentId,
+    input.resolutionType,
+    sortedRemaining
+  );
+  return {
+    ...state,
+    attentionBanner: null,
+    attentionItems: sortedRemaining,
+    groups: updatedRoster.groups,
+    lastSeenCompletionSeq: updatedRoster.lastSeenCompletionSeq,
+    orderedAgents: updatedRoster.orderedAgents,
+    selectedAttentionId: nextSelectedId,
+    statusMessage: input.statusMessage,
+  };
+};
+
+const DASHBOARD_KEY_MAP: Readonly<Record<string, DashboardKeyAction>> = {
+  '\u0003': 'quit',
+  '\t': 'toggle_tab',
+  '\n': 'surface_float',
+  '\r': 'surface_float',
+  '\u001BOA': 'up',
+  '\u001BOB': 'down',
+  '\u001B[A': 'up',
+  '\u001B[B': 'down',
+  '!': 'toggle_attention',
+  F: 'surface_float',
+  Q: 'quit',
+  R: 'refresh',
+  S: 'surface_split',
+  T: 'toggle_attention',
+  f: 'surface_float',
+  j: 'down',
+  k: 'up',
+  q: 'quit',
+  r: 'refresh',
+  s: 'surface_split',
+  t: 'toggle_attention',
+};
+
 /** Parses raw stdin bytes into a DashboardKeyAction, or null if unbound. */
 export const parseDashboardKey = (
   input: Buffer | string
 ): DashboardKeyAction | null => {
   const raw = typeof input === 'string' ? input : input.toString('utf-8');
-  switch (raw) {
-    case '\u0003':
-    case 'q':
-    case 'Q': {
-      return 'quit';
-    }
-    case 'j':
-    case '\u001B[B':
-    case '\u001BOB': {
-      return 'down';
-    }
-    case 'k':
-    case '\u001B[A':
-    case '\u001BOA': {
-      return 'up';
-    }
-    case '\r':
-    case '\n':
-    case 'f':
-    case 'F': {
-      return 'surface_float';
-    }
-    case 's':
-    case 'S': {
-      return 'surface_split';
-    }
-    case '\t': {
-      return 'toggle_tab';
-    }
-    case 'r':
-    case 'R': {
-      return 'refresh';
-    }
-    default: {
-      return null;
-    }
-  }
+  return DASHBOARD_KEY_MAP[raw] ?? null;
 };
 
 const moveSelection = (
@@ -460,6 +698,12 @@ export const reduceDashboardAction = (
           ...state,
           detailTab: state.detailTab === 'logs' ? 'artifacts' : 'logs',
         },
+      };
+    }
+    case 'toggle_attention': {
+      return {
+        effect: { type: 'none' },
+        state: toggleAttentionView(state),
       };
     }
     case 'refresh': {

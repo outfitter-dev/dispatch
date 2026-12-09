@@ -11,11 +11,21 @@ import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
 import type { OwnedWorkspace } from '../runtime/rex-workspace.js';
 import { openIdentityStore } from '../store/identity/store.js';
 import type { IdentityStore } from '../store/identity/store.js';
+import { createInboxStore } from '../store/inbox/store.js';
+import type { InboxStore } from '../store/inbox/store.js';
 import { ObservationStore } from '../store/observations/store.js';
 import type {
   ObservationEvent,
   ObservationProjection,
 } from '../store/observations/types.js';
+import { createAttentionQueueStore } from './attention-queue.js';
+import type {
+  AttentionQueueItem,
+  AttentionQueueResolution,
+  AttentionQueueStore,
+  ResolveAttentionItemInput,
+  ResolveAttentionOutcome,
+} from './attention-queue.js';
 import type {
   DashboardAgentInput,
   DashboardAgentStatus,
@@ -35,6 +45,7 @@ interface InboxSnippetRow {
 
 export type DashboardSnapshotResult = Readonly<{
   agents: readonly DashboardAgentInput[];
+  attentionItems?: readonly AttentionQueueItem[];
   refreshedAt: string;
   warning: string | null;
   workspace: OwnedWorkspace | null;
@@ -46,6 +57,7 @@ export type DashboardDataSourceOptions = Readonly<{
   maxAgents?: number;
   maxLogsPerAgent?: number;
   maxMessagesPerAgent?: number;
+  operatorActorId?: string;
   server?: string;
   stationId?: string;
 }>;
@@ -280,8 +292,10 @@ const resolveAgentBindingFields = (
       : null);
   const fallbackUpdated =
     model.observation?.freshness.capturedAt ?? model.createdAt;
+  const bindingGeneration = binding?.generation ?? null;
   if (liveRow === null) {
     return {
+      bindingGeneration,
       blockId: binding?.rexBlockId ?? null,
       cwd: null,
       origin,
@@ -293,6 +307,7 @@ const resolveAgentBindingFields = (
     };
   }
   return {
+    bindingGeneration,
     blockId: liveRow.blockId,
     cwd: liveRow.resume?.cwd ?? null,
     origin,
@@ -304,10 +319,70 @@ const resolveAgentBindingFields = (
   };
 };
 
+const isResolutionAtOrAfter = (
+  resolvedAt: string,
+  observedAt: string | null
+): boolean => {
+  if (observedAt === null) {
+    return true;
+  }
+  const resolvedMs = Date.parse(resolvedAt);
+  const observedMs = Date.parse(observedAt);
+  if (Number.isFinite(resolvedMs) && Number.isFinite(observedMs)) {
+    return resolvedMs >= observedMs;
+  }
+  return resolvedAt >= observedAt;
+};
+
+const applyResolvedAttentionOverride = (
+  agentId: string,
+  state: DashboardAgentStatus,
+  attention: Osc7501AttentionKind | null,
+  updatedAt: string | null,
+  pendingBlockingAgents: ReadonlySet<string>,
+  latestResolutions: ReadonlyMap<string, AttentionQueueResolution>
+): Readonly<{
+  attention: Osc7501AttentionKind | null;
+  state: DashboardAgentStatus;
+}> => {
+  if (pendingBlockingAgents.has(agentId)) {
+    return { attention, state };
+  }
+  const resolution = latestResolutions.get(agentId);
+  if (
+    resolution === undefined ||
+    !isResolutionAtOrAfter(resolution.resolvedAt, updatedAt)
+  ) {
+    return { attention, state };
+  }
+  if (
+    state === 'blocked' &&
+    (resolution.resolutionType === 'approved' ||
+      resolution.resolutionType === 'answered')
+  ) {
+    return { attention: null, state: 'working' };
+  }
+  if (
+    resolution.resolutionType === 'completion_confirmed' &&
+    (state === 'done' || state === 'blocked')
+  ) {
+    return { attention: null, state: 'idle' };
+  }
+  return { attention, state };
+};
+
 export interface DashboardDataSource {
+  attentionQueue: () => AttentionQueueStore | null;
   close: () => void;
+  listAttentionItems: () => readonly AttentionQueueItem[];
   loadSnapshot: () => DashboardSnapshotResult;
+<<<<<<< HEAD
   markConversationSeen: (conversationId: string) => void;
+=======
+  resolveAttention: (
+    input: ResolveAttentionItemInput
+  ) => ResolveAttentionOutcome;
+>>>>>>> ae0dc5b (feat(tui): add one-hotkey Attention Queue triage with digest-pinned approvals and completion confirmation)
 }
 
 /**
@@ -324,6 +399,8 @@ export const createDashboardDataSource = (
   const maxMessages = options.maxMessagesPerAgent ?? DEFAULT_MAX_MESSAGES;
 
   let identity: IdentityStore | null = null;
+  let inboxStore: InboxStore | null = null;
+  let attentionQueue: AttentionQueueStore | null = null;
   let observations: ObservationStore | null = null;
   let reader: InspectionReader | null = null;
 
@@ -342,6 +419,12 @@ export const createDashboardDataSource = (
       return false;
     }
     identity = opened.value;
+    const inbox = createInboxStore(identity);
+    inboxStore = inbox.isOk() ? inbox.value : null;
+    attentionQueue = createAttentionQueueStore(identity, {
+      inboxStore: inboxStore ?? undefined,
+      operatorActorId: options.operatorActorId,
+    });
     observations = new ObservationStore(identity);
     reader = new InspectionReader(identity, observations);
     return true;
@@ -399,26 +482,41 @@ export const createDashboardDataSource = (
     database: Database,
     activeReader: InspectionReader,
     workspace: OwnedWorkspace | null,
-    liveRow: RexActivityRow | null
+    liveRow: RexActivityRow | null,
+    pendingBlockingAgents: ReadonlySet<string>,
+    latestResolutions: ReadonlyMap<string, AttentionQueueResolution>
   ): DashboardAgentInput => {
     const derivedStatus = projectionToStatus(model.observation);
-    const state: DashboardAgentStatus =
+    const rawState: DashboardAgentStatus =
       liveRow === null ? derivedStatus.state : liveRow.state;
-    const attention: Osc7501AttentionKind | null =
+    const rawAttention: Osc7501AttentionKind | null =
       liveRow === null ? derivedStatus.attention : liveRow.attention;
+    const fields = resolveAgentBindingFields(model, workspace, liveRow);
+    const reconciled = applyResolvedAttentionOverride(
+      model.id,
+      rawState,
+      rawAttention,
+      fields.updatedAt,
+      pendingBlockingAgents,
+      latestResolutions
+    );
     let completionSeq: number;
     let persistedSeenCompletionSeq = 0;
     if (model.observation === null) {
-      completionSeq = trackCompletionSeq(model.id, state, null);
+      completionSeq = trackCompletionSeq(model.id, reconciled.state, null);
     } else {
       const canonicalSeq = model.observation.completion.completionSeq;
       persistedSeenCompletionSeq =
         model.observation.completion.lastSeenCompletionSeq;
-      if (state === 'done' && liveRow !== null && canonicalSeq === 0) {
-        completionSeq = trackCompletionSeq(model.id, state, null);
+      if (
+        reconciled.state === 'done' &&
+        liveRow !== null &&
+        canonicalSeq === 0
+      ) {
+        completionSeq = trackCompletionSeq(model.id, reconciled.state, null);
       } else {
         completionSeq = canonicalSeq;
-        lastLiveState.set(model.id, state);
+        lastLiveState.set(model.id, reconciled.state);
       }
     }
     const { logs, messageTexts } = collectLogsForAgent(
@@ -428,34 +526,48 @@ export const createDashboardDataSource = (
       maxLogs,
       maxMessages
     );
-    const fields = resolveAgentBindingFields(model, workspace, liveRow);
     return {
       ...fields,
-      attention,
+      attention: reconciled.attention,
       completionSeq,
       id: model.id,
       label: shortLabel(model),
       logs,
       messageTexts,
       persistedSeenCompletionSeq,
-      state,
+      state: reconciled.state,
     };
   };
 
   const buildObservedRexAgent = (
     blockId: string,
     row: RexActivityRow,
-    workspace: OwnedWorkspace | null
+    workspace: OwnedWorkspace | null,
+    pendingBlockingAgents: ReadonlySet<string>,
+    latestResolutions: ReadonlyMap<string, AttentionQueueResolution>
   ): DashboardAgentInput => {
     const syntheticId = `rex-${blockId.replace(/^block:/, '')}`;
-    const completionSeq = trackCompletionSeq(syntheticId, row.state, null);
+    const reconciled = applyResolvedAttentionOverride(
+      syntheticId,
+      row.state,
+      row.attention,
+      row.reportedAt,
+      pendingBlockingAgents,
+      latestResolutions
+    );
+    const completionSeq = trackCompletionSeq(
+      syntheticId,
+      reconciled.state,
+      null
+    );
     const childLogs: DashboardLogEntry[] = row.children.map((child) => ({
       kind: 'event',
       summary: `child ${child.id}: ${child.state}${child.attention === null ? '' : ` (${child.attention})`}`,
       timestamp: child.reportedAt,
     }));
     return {
-      attention: row.attention,
+      attention: reconciled.attention,
+      bindingGeneration: null,
       blockId: row.blockId,
       completionSeq,
       cwd: row.resume?.cwd ?? null,
@@ -467,29 +579,54 @@ export const createDashboardDataSource = (
       progress: row.progress,
       provider: row.provider,
       sessionId: workspace?.sessionId ?? null,
-      state: row.state,
+      state: reconciled.state,
       updatedAt: row.reportedAt,
       windowId: row.windowId,
     };
   };
 
   return {
+    attentionQueue: () => {
+      ensureStore();
+      return attentionQueue;
+    },
     close: () => {
       identity?.close();
       identity = null;
+      inboxStore = null;
+      attentionQueue = null;
       observations = null;
       reader = null;
+    },
+    listAttentionItems: () => {
+      if (!ensureStore() || attentionQueue === null) {
+        return [];
+      }
+      return attentionQueue.listPending();
     },
     loadSnapshot: (): DashboardSnapshotResult => {
       const refreshedAt = new Date().toISOString();
       const warnings: string[] = [];
       let workspace: OwnedWorkspace | null = null;
       const agents: DashboardAgentInput[] = [];
+      let attentionItems: AttentionQueueItem[] = [];
+      let latestResolutions = new Map<string, AttentionQueueResolution>();
 
       if (!ensureStore()) {
         warnings.push(`Store unavailable at ${dbPath}`);
       } else if (identity !== null && reader !== null) {
         workspace = resolveStationWorkspace(identity, options.stationId);
+        if (attentionQueue !== null) {
+          attentionItems = attentionQueue.listPending();
+          latestResolutions = attentionQueue.latestResolutionByAgent();
+        }
+      }
+
+      const pendingBlockingAgents = new Set<string>();
+      for (const item of attentionItems) {
+        if (item.kind === 'approval' || item.kind === 'question') {
+          pendingBlockingAgents.add(item.agentId);
+        }
       }
 
       const liveByBlockId = collectLiveActivity(workspace, warnings);
@@ -516,7 +653,15 @@ export const createDashboardDataSource = (
               matchedBlockIds.add(liveRow.blockId);
             }
             agents.push(
-              buildStoreAgent(model, database, reader, workspace, liveRow)
+              buildStoreAgent(
+                model,
+                database,
+                reader,
+                workspace,
+                liveRow,
+                pendingBlockingAgents,
+                latestResolutions
+              )
             );
           }
         } else {
@@ -526,22 +671,44 @@ export const createDashboardDataSource = (
 
       for (const [blockId, row] of liveByBlockId.entries()) {
         if (!matchedBlockIds.has(blockId)) {
-          agents.push(buildObservedRexAgent(blockId, row, workspace));
+          agents.push(
+            buildObservedRexAgent(
+              blockId,
+              row,
+              workspace,
+              pendingBlockingAgents,
+              latestResolutions
+            )
+          );
         }
       }
 
       return {
         agents,
+        attentionItems,
         refreshedAt,
         warning: warnings.length > 0 ? warnings.join(' · ') : null,
         workspace,
       };
     },
+<<<<<<< HEAD
     markConversationSeen: (conversationId: string) => {
       if (observations === null) {
         return;
       }
       observations.markConversationSeen(conversationId);
+=======
+    resolveAttention: (input) => {
+      if (!ensureStore() || attentionQueue === null) {
+        return {
+          item: null,
+          message: `Store unavailable at ${dbPath}`,
+          ok: false,
+          reason: 'not_found',
+        };
+      }
+      return attentionQueue.resolve(input);
+>>>>>>> ae0dc5b (feat(tui): add one-hotkey Attention Queue triage with digest-pinned approvals and completion confirmation)
     },
   };
 };

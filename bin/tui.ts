@@ -131,6 +131,7 @@ const resumeArgv = [process.execPath, tuiScriptPath, ...rawArgs];
 
 const runtime = runDashboardTui({
   cwd: process.cwd(),
+  listAttentionItems: () => dataSource.listAttentionItems(),
   loadSnapshot: () => dataSource.loadSnapshot(),
   onAgentFocused: (agentId) => {
     dataSource.markConversationSeen(agentId);
@@ -139,6 +140,7 @@ const runtime = runDashboardTui({
     dataSource.close();
   },
   pollIntervalMs: flags.pollMs,
+  resolveAttention: (input) => dataSource.resolveAttention(input),
   resumeArgv,
   server: flags.server,
 });
