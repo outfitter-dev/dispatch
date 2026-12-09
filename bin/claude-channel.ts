@@ -4,12 +4,14 @@ import {
   createClaudeChannelSurface,
   readClaudeChannelSocketEnvironment,
 } from '../src/channel/claude.js';
+import type { ClaudeChannelSurface } from '../src/channel/claude.js';
+import { createClaudeLifecycleChannelShim } from '../src/channel/lifecycle-channel.js';
+import { defaultHookStateDir } from '../src/daemon/worker-daemon.js';
 import { authorizeClaudeChannelDelivery } from '../src/delivery/claude-channel-authorization.js';
 import { actorMessagingApp, createActorMcpBoundary } from '../src/mcp-actor.js';
 import { ActorService } from '../src/services/actor.js';
 import { identityStoreResource } from '../src/services/identity.js';
 import { createInboxServices } from '../src/services/inbox.js';
-import type { ClaudeChannelSurface } from '../src/channel/claude.js';
 
 const shutdownRequested = (): Promise<null> => {
   if (process.stdin.readableEnded || process.stdin.destroyed) {
@@ -23,7 +25,52 @@ const shutdownRequested = (): Promise<null> => {
   return requested.promise;
 };
 
+const runLifecycleChannel = async (): Promise<void> => {
+  const cwd = process.cwd();
+  const opened = await identityStoreResource.create({
+    config: undefined,
+    cwd,
+    env: process.env,
+    workspaceRoot: cwd,
+  });
+  if (opened.isErr()) {
+    process.stderr.write('Claude lifecycle channel store is unavailable.\n');
+    process.exitCode = 1;
+    return;
+  }
+  const identityStore = opened.value;
+  try {
+    const station = identityStore
+      .ensureStation({ name: process.env.DISPATCH_STATION_NAME ?? 'local' })
+      .unwrap();
+    const shim = createClaudeLifecycleChannelShim({
+      hookStateDir: defaultHookStateDir(process.env),
+      identity: identityStore,
+      stationId: station.id,
+    });
+    const shutdown = shutdownRequested();
+    const connected = await shim.connect();
+    if (connected.isErr()) {
+      process.stderr.write(
+        'Claude lifecycle channel could not connect over stdio.\n'
+      );
+      process.exitCode = 1;
+      await shim.stop();
+      return;
+    }
+    await shim.daemon.runTick();
+    await shutdown;
+    await shim.stop();
+  } finally {
+    await identityStoreResource.dispose?.(identityStore);
+  }
+};
+
 const main = async (): Promise<void> => {
+  if (process.argv.includes('--lifecycle')) {
+    await runLifecycleChannel();
+    return;
+  }
   const boundary = createActorMcpBoundary(process.env);
   const socket = readClaudeChannelSocketEnvironment(process.env);
   if (

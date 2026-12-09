@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { deliverCodexMessage } from '../delivery/codex.js';
 import type { CodexQueueSubmitter } from '../delivery/codex.js';
+import type { LifecycleWebhookEmitter } from '../events/webhooks.js';
 import {
   canonicalHookSourceKey,
   importHookFile,
@@ -107,6 +108,7 @@ export type WorkerDaemonOptions = Readonly<{
   stationId: string;
   stopClient?: AgentStopClient;
   submitCodexQueue?: CodexQueueSubmitter;
+  webhookEmitter?: LifecycleWebhookEmitter;
 }>;
 
 export interface WorkerDaemonHandle {
@@ -359,6 +361,13 @@ export const startWorkerDaemon = (
   const emitLifecycle = async (
     event: DispatchLifecycleEvent
   ): Promise<void> => {
+    if (options.webhookEmitter !== undefined) {
+      try {
+        options.webhookEmitter.enqueue(event);
+      } catch {
+        // Isolate webhook enqueue errors from daemon loop.
+      }
+    }
     for (const listener of listeners) {
       try {
         await listener(event);
@@ -750,6 +759,13 @@ export const startWorkerDaemon = (
     const obsEmitted = await emitNewObservationEvents();
     const repliesObserved = await emitNewReplyEvents();
     const delivery = await autoDeliverPending();
+    if (options.webhookEmitter !== undefined) {
+      try {
+        await options.webhookEmitter.flushDue();
+      } catch {
+        // Isolate webhook network failures from daemon loop.
+      }
+    }
     return {
       autoDelivered: delivery.delivered,
       deferredByDraftWait: delivery.deferred,

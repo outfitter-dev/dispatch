@@ -57,3 +57,23 @@ claude mcp add --transport http dispatch-mini http://127.0.0.1:7820/mcp \
 ## Upgraded `event.wait`
 
 `event.wait` supports exact repeatable target states (`until: ['idle', 'done', 'blocked', 'exited', ...]`), never matches `'unknown'` unless explicitly requested, supports `afterCompletionSeq` for monotonic `completion_seq` waits, supports `children: 'all' | 'any'` to await owned child workers, and returns a bounded check-in receipt (`timedOut: true`, live `blockId`/`sessionId`/`state`/`completionSeq`) on timeout without disturbing the running worker. Optional `includeTranscript: true` and `includeScreen: true` attach bounded last-turn transcript or explicit `com.superlogical.terminal.format` debug snapshots on return.
+
+## Signed Lifecycle Standard Webhooks and Outpost Wake Bridge (`DIS-148`)
+
+[DIS-148](https://linear.app/outfitter/issue/DIS-148) adds durable, signed Standard Webhooks delivery (`src/events/webhooks.ts`) and an Outpost wake bridge (`src/events/outpost-bridge.ts`):
+
+- **Normalized lifecycle events**: `session.started`, `session.working`, `session.turn_stopped`, `session.blocked`, `session.replied`, and `session.exited`, each carrying a reserved `correlationId` field for end-to-end tracing across Rex → Dispatch → Outpost → reply.
+- **Standard Webhooks headers**: `webhook-id` (stable SHA-256 `msg_*` deduplication ID across retries), `webhook-timestamp` (Unix seconds), and `webhook-signature` (`v1,<base64 HMAC-SHA256>`, supporting `whsec_` base64 secrets and raw secrets).
+- **Durable retry & SSRF guards**: Persists deliveries in SQLite (`webhook_deliveries`) with bounded exponential backoff on `5xx`/network errors, immediately stops retrying on `4xx` / `410 Gone`, refuses redirects (`redirect: 'error'`), and enforces HTTPS + non-metadata/non-private-network SSRF checks on non-loopback URLs (with explicit `DISPATCH_WEBHOOK_ALLOW_PRIVATE=1` for private tailnet endpoints).
+- **Outpost SEP-3415 wake bridge (`POST-54`)**: Point `DISPATCH_WEBHOOK_URL` and `DISPATCH_WEBHOOK_SECRET` at the Outpost wake bridge (`createOutpostWakeBridgeHandler`), which verifies Standard Webhooks signatures, deduplicates `webhook-id`, and emits `dispatch.<kind>` SEP-3415 MCP Events wakes so ChatGPT desktop receives reactive notifications without Dispatch implementing OAuth 2.1 in Phase 1.
+
+```sh
+DISPATCH_WEBHOOK_URL="https://outpost.example.com/webhooks/dispatch" \
+DISPATCH_WEBHOOK_SECRET="whsec_..." \
+  bun bin/server.ts worker
+```
+
+## Opt-in Local Claude Code Stdio Lifecycle Channel Shim
+
+Interactive Claude Code sessions opting into `--dangerously-load-development-channels` can subscribe directly to local Dispatch lifecycle transitions via `bin/claude-channel.ts --lifecycle` (`src/channel/lifecycle-channel.ts`), which emits `notifications/claude/channel` wakes carrying `correlation_id`, `event_id`, `kind`, `station_id`, `conversation_id`, `provider`, and `block_id`. Standard non-channel Claude Code sessions continue to use `event.wait` and `Stop` hook notices with zero extra configuration.
+
