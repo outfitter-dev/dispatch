@@ -29,7 +29,11 @@ import {
   setDashboardStatusMessage,
   setDashboardViewMode,
 } from './dashboard-state.js';
-import type { DashboardDetailTab, DashboardState } from './dashboard-state.js';
+import type {
+  DashboardDetailTab,
+  DashboardState,
+  DashboardViewMode,
+} from './dashboard-state.js';
 import type { DashboardSnapshotResult } from './data-source.js';
 import {
   buildDashboardOsc7501,
@@ -49,6 +53,7 @@ export type RunDashboardTuiOptions = Readonly<{
   attentionQueue?: AttentionQueueStore;
   cwd?: string;
   env?: Readonly<Record<string, string | undefined>>;
+  initialViewMode?: DashboardViewMode;
   input?: TerminalInput;
   lifecycleClient?: RexBlockLifecycleClient;
   listAttentionItems?: () => readonly AttentionQueueItem[];
@@ -167,7 +172,9 @@ export const createDashboardSession = (
   const oscOut: OscWriter =
     options.oscOutput ?? options.output ?? process.stdout;
 
-  let currentState = createInitialDashboardState();
+  let currentState = createInitialDashboardState({
+    viewMode: options.initialViewMode,
+  });
   let currentWorkspace: OwnedWorkspace | null = null;
   let emittedChildIds = new Set<string>();
   let lastOscSignature = '';
