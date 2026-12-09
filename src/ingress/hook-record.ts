@@ -1,3 +1,9 @@
+import {
+  HOOK_ENUM_FIELDS,
+  HOOK_IDENTIFIER_FIELDS,
+  HOOK_PATH_FIELDS,
+  isSupportedHookEvent,
+} from '../hooks/legend.js';
 import type { Provider } from '../store/identity/types.js';
 import type { NativeObservationEnvelope } from '../store/observations/types.js';
 import { validateTimestamp } from '../store/observations/validation.js';
@@ -7,34 +13,6 @@ export type ParsedHookRecord = Readonly<{
   provider: Provider | null;
 }>;
 
-const identifierFields = [
-  'agent_id',
-  'agent_type',
-  'prompt_id',
-  'tool_name',
-  'tool_use_id',
-  'turn_id',
-] as const;
-const enumFields = [
-  'native_source',
-  'notification_type',
-  'permission_mode',
-  'reason',
-] as const;
-const pathFields = ['cwd', 'transcript_path'] as const;
-const commonEvents = new Set([
-  'PreToolUse',
-  'PostToolUse',
-  'SessionEnd',
-  'SessionStart',
-  'Stop',
-  'UserPromptSubmit',
-]);
-const claudeEvents = new Set([
-  'Notification',
-  'PostToolUseFailure',
-  'StopFailure',
-]);
 const allowedKeys = new Set([
   'captured_at',
   'hook_event_name',
@@ -42,9 +20,9 @@ const allowedKeys = new Set([
   'session_id',
   'source',
   'stop_hook_active',
-  ...identifierFields,
-  ...enumFields,
-  ...pathFields,
+  ...HOOK_IDENTIFIER_FIELDS,
+  ...HOOK_ENUM_FIELDS,
+  ...HOOK_PATH_FIELDS,
 ]);
 const tokenPattern = /^[A-Za-z0-9][A-Za-z0-9._:@/-]*$/;
 const encoder = new TextEncoder();
@@ -102,10 +80,7 @@ const hasValidRequiredFields = (
   }
   const eventSupported =
     typeof value.hook_event_name === 'string' &&
-    (commonEvents.has(value.hook_event_name) ||
-      (value.source === 'claude'
-        ? claudeEvents.has(value.hook_event_name)
-        : value.hook_event_name === 'Interrupt'));
+    isSupportedHookEvent(value.source, value.hook_event_name);
   return (
     value.schema_version === 1 &&
     isBoundedToken(value.session_id) &&
@@ -117,13 +92,13 @@ const hasValidRequiredFields = (
 };
 
 const hasValidOptionalFields = (value: Record<string, unknown>): boolean =>
-  identifierFields.every(
+  HOOK_IDENTIFIER_FIELDS.every(
     (field) => value[field] === undefined || isBoundedToken(value[field])
   ) &&
-  enumFields.every(
+  HOOK_ENUM_FIELDS.every(
     (field) => value[field] === undefined || isBoundedToken(value[field])
   ) &&
-  pathFields.every(
+  HOOK_PATH_FIELDS.every(
     (field) => value[field] === undefined || isBoundedString(value[field], 4096)
   ) &&
   (value.stop_hook_active === undefined ||

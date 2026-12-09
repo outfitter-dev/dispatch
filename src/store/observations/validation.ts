@@ -1,5 +1,6 @@
 import * as Trails from '@ontrails/core';
 
+import { isSupportedHookEvent } from '../../hooks/legend.js';
 import type { IdentityStoreError } from '../identity/errors.js';
 import type { Provider } from '../identity/types.js';
 import type {
@@ -9,18 +10,6 @@ import type {
 } from './types.js';
 
 const tokenPattern = /^[A-Za-z0-9][A-Za-z0-9._:@/-]*$/;
-const supportedNativeEvents = new Set([
-  'Interrupt',
-  'Notification',
-  'PostToolUse',
-  'PostToolUseFailure',
-  'PreToolUse',
-  'SessionEnd',
-  'SessionStart',
-  'Stop',
-  'StopFailure',
-  'UserPromptSubmit',
-]);
 
 export const validProvider = (value: string): value is Provider =>
   value === 'claude' || value === 'codex';
@@ -93,7 +82,7 @@ export const validateNativeEnvelope = (
   if (session.isErr()) {
     return session;
   }
-  if (!supportedNativeEvents.has(envelope.hook_event_name)) {
+  if (!isSupportedHookEvent(envelope.source, envelope.hook_event_name)) {
     return Trails.Result.err(
       new Trails.ValidationError('Invalid native event name')
     );

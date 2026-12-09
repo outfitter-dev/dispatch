@@ -11,6 +11,7 @@
         "@ontrails/commander": "0.5.0",
         "@ontrails/core": "0.5.0",
         "@ontrails/mcp": "0.5.0",
+        "@skillset/legend": "0.1.0",
         "zod": "^4.3.5",
       },
       "devDependencies": {
@@ -251,6 +252,8 @@
     "@oxlint/binding-win32-ia32-msvc": ["@oxlint/binding-win32-ia32-msvc@1.62.0", "", { "os": "win32", "cpu": "ia32" }, "sha512-IgOFvL73li1bFgab+hThXYA0N2Xms2kV2MvZN95cebV+fmrZ9AVui1JSxfeeqRLo3CpPxKZlzhyq4G0cnaAvIw=="],
 
     "@oxlint/binding-win32-x64-msvc": ["@oxlint/binding-win32-x64-msvc@1.62.0", "", { "os": "win32", "cpu": "x64" }, "sha512-6hMpyDWQ2zGA1OXFKBrdYMUveUCO8UJhkO6JdwZPd78xIdHZNhjx+pib+4fC2Cljuhjyl0QwA2F3df/bs4Bp6A=="],
+
+    "@skillset/legend": ["@skillset/legend@0.1.0", "", {}, "sha512-Pd0Ozjok+kiflYEHtCjbcA6je0UIidxX3aXp6IiWihS76fX8y8orG0NhKQMAgsqcj1nOFHN6yv4vZhh9wL0U0g=="],
 
     "@tybys/wasm-util": ["@tybys/wasm-util@0.10.4", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-W3c4gRigFS0T/Ma4qIYF3GDAc5AQdHb1yL5znJT1Zv1YaD9Kitx656wBjvr19qbiosmZT8lWDM5BEMynUqX65A=="],
 

@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { registeredHookEvents } from '../src/hooks/installation-config.js';
 import {
   HookInstallationError,
   installHookCapture,
@@ -22,6 +23,8 @@ import {
 
 const temporaryDirectories: string[] = [];
 const providers: readonly ('claude' | 'codex')[] = ['claude', 'codex'];
+const claudeEventCount = registeredHookEvents('claude').length;
+const codexEventCount = registeredHookEvents('codex').length;
 
 const makeTemporaryDirectory = (): string => {
   const directory = mkdtempSync(join(tmpdir(), 'dispatch-hook-install-'));
@@ -190,8 +193,8 @@ describe('global hook installation', () => {
       'existing claude'
     );
     expect(codex.hooks).toHaveProperty('Stop.0.hooks.0.custom', 1);
-    expect(ownedCommands(claude)).toHaveLength(9);
-    expect(ownedCommands(codex)).toHaveLength(7);
+    expect(ownedCommands(claude)).toHaveLength(claudeEventCount);
+    expect(ownedCommands(codex)).toHaveLength(codexEventCount);
     expect(report.providers).toEqual(['claude', 'codex']);
     expect(ownedCommands(claude)[0]).toContain(
       `'${join(paths.homeDirectory, '.local/share/dispatch-next/hooks/hook-capture-wrapper.sh')}'`
@@ -227,7 +230,7 @@ describe('global hook installation', () => {
       join(paths.homeDirectory, '.claude/settings.json')
     );
     const secondCommands = ownedCommands(secondClaude);
-    expect(secondCommands).toHaveLength(9);
+    expect(secondCommands).toHaveLength(claudeEventCount);
     expect(new Set(secondCommands).size).toBe(1);
     expect(secondCommands[0]).toContain(`'${replacementTimeout}'`);
     expect(secondCommands[0]).not.toBe(firstCommands[0]);
@@ -391,11 +394,13 @@ describe('global hook installation', () => {
       ownedCommands(
         readJsonObject(join(paths.homeDirectory, '.claude/settings.json'))
       )
-    ).toHaveLength(9);
+    ).toHaveLength(claudeEventCount);
     expect(readFileSync(codexPath, 'utf-8')).toBe('{"concurrent":true}\n');
 
     install(paths, new Date('2026-10-26T22:03:00.000Z'));
-    expect(ownedCommands(readJsonObject(codexPath))).toHaveLength(7);
+    expect(ownedCommands(readJsonObject(codexPath))).toHaveLength(
+      codexEventCount
+    );
   });
 
   test('reports committed providers when the final manifest write fails', () => {
@@ -422,12 +427,12 @@ describe('global hook installation', () => {
       ownedCommands(
         readJsonObject(join(paths.homeDirectory, '.claude/settings.json'))
       )
-    ).toHaveLength(9);
+    ).toHaveLength(claudeEventCount);
     expect(
       ownedCommands(
         readJsonObject(join(paths.homeDirectory, '.codex/hooks.json'))
       )
-    ).toHaveLength(7);
+    ).toHaveLength(codexEventCount);
   });
 
   test('rejects a config edit made after provider commits', () => {
@@ -532,5 +537,156 @@ describe('global hook installation', () => {
       wrapperSha256:
         '306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb',
     });
+  });
+
+  test('preserves existing rex skill setup --agent codex hooks and unrelated settings across installs', () => {
+    const paths = setup();
+    const codexPath = join(paths.homeDirectory, '.codex/hooks.json');
+    const rexCodexSessionStartGroup = {
+      hooks: [
+        {
+          command: 'rex hook session-start --agent codex',
+          timeout: 5,
+          type: 'command',
+        },
+      ],
+    };
+    const rexCodexPromptGroup = {
+      hooks: [
+        {
+          command: 'rex hook user-prompt-submit --agent codex',
+          timeout: 5,
+          type: 'command',
+        },
+      ],
+    };
+    const rexCodexStopGroup = {
+      hooks: [
+        {
+          command: 'rex hook stop --agent codex',
+          timeout: 5,
+          type: 'command',
+        },
+      ],
+    };
+    const rexCodexSubagentGroup = {
+      hooks: [
+        {
+          command: 'rex hook subagent-start --agent codex',
+          timeout: 5,
+          type: 'command',
+        },
+      ],
+    };
+    writeFileSync(
+      codexPath,
+      JSON.stringify(
+        {
+          hooks: {
+            SessionStart: [rexCodexSessionStartGroup],
+            Stop: [rexCodexStopGroup],
+            SubagentStart: [rexCodexSubagentGroup],
+            UserPromptSubmit: [rexCodexPromptGroup],
+          },
+          unrelatedCodexSetting: { preserve: true },
+        },
+        null,
+        2
+      )
+    );
+
+    install(paths, new Date('2026-12-09T00:00:00.000Z'));
+    // Re-running install must also keep every Rex hook group intact and duplicate-free.
+    install(paths, new Date('2026-12-09T00:01:00.000Z'));
+
+    const codex = readJsonObject(codexPath);
+    expect(codex.unrelatedCodexSetting).toEqual({ preserve: true });
+    expect(codex.hooks).toHaveProperty(
+      'SessionStart.0',
+      rexCodexSessionStartGroup
+    );
+    expect(codex.hooks).toHaveProperty(
+      'UserPromptSubmit.0',
+      rexCodexPromptGroup
+    );
+    expect(codex.hooks).toHaveProperty('Stop.0', rexCodexStopGroup);
+    expect(codex.hooks).toHaveProperty('SubagentStart', [
+      rexCodexSubagentGroup,
+    ]);
+    expect(codex.hooks).toHaveProperty(
+      'SessionStart.1.hooks.0.statusMessage',
+      'Dispatch Next metadata capture'
+    );
+    expect(codex.hooks).toHaveProperty(
+      'UserPromptSubmit.1.hooks.0.statusMessage',
+      'Dispatch Next metadata capture'
+    );
+    expect(codex.hooks).toHaveProperty(
+      'Stop.1.hooks.0.statusMessage',
+      'Dispatch Next metadata capture'
+    );
+    expect(ownedCommands(codex)).toHaveLength(codexEventCount);
+  });
+
+  test('prunes retired Dispatch-owned Codex handlers on upgrade while preserving unrelated hooks', () => {
+    const paths = setup();
+    const codexPath = join(paths.homeDirectory, '.codex/hooks.json');
+    const wrapperPath = join(
+      paths.homeDirectory,
+      '.local/share/dispatch-next/hooks/hook-capture-wrapper.sh'
+    );
+    const staleDispatchHandler = (event: string) => ({
+      hooks: [
+        {
+          ...(event === 'SessionEnd' ? {} : { async: true }),
+          command: `/bin/sh '${wrapperPath}' /old/bun /old/hook-capture.js codex /old/timeout >/dev/null 2>&1 || :`,
+          statusMessage: 'Dispatch Next metadata capture',
+          timeout: 2,
+          type: 'command',
+        },
+      ],
+    });
+    const unrelatedSessionEnd = {
+      hooks: [
+        {
+          command: 'rex hook session-end --agent codex',
+          timeout: 5,
+          type: 'command',
+        },
+      ],
+    };
+
+    // Seed legacy 7-event Codex installation with stale /old/bun paths.
+    writeFileSync(
+      codexPath,
+      JSON.stringify(
+        {
+          hooks: {
+            Interrupt: [staleDispatchHandler('Interrupt')],
+            PostToolUse: [staleDispatchHandler('PostToolUse')],
+            PreToolUse: [staleDispatchHandler('PreToolUse')],
+            SessionEnd: [
+              unrelatedSessionEnd,
+              staleDispatchHandler('SessionEnd'),
+            ],
+            SessionStart: [staleDispatchHandler('SessionStart')],
+            Stop: [staleDispatchHandler('Stop')],
+            UserPromptSubmit: [staleDispatchHandler('UserPromptSubmit')],
+          },
+        },
+        null,
+        2
+      )
+    );
+
+    install(paths, new Date('2026-12-09T01:00:00.000Z'));
+
+    const codex = readJsonObject(codexPath);
+    const commands = ownedCommands(codex);
+    expect(commands).toHaveLength(codexEventCount);
+    expect(commands.every((cmd) => !cmd.includes('/old/bun'))).toBe(true);
+    expect(commands.every((cmd) => cmd.includes(paths.runtimePath))).toBe(true);
+    expect(codex.hooks).not.toHaveProperty('Interrupt');
+    expect(codex.hooks).toHaveProperty('SessionEnd', [unrelatedSessionEnd]);
   });
 });

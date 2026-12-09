@@ -4,6 +4,15 @@ Later bounded evidence: [DIS-98 native provider probe](proofs/2026-10-26-native-
 proves idle Codex native queue delivery and Claude observation. It does not prove
 the full hook matrix below; automatic binding was not established in that probe.
 
+Machine-readable legend adoption (2026-12-09, DIS-136): Dispatch Next pins
+`@skillset/legend@0.1.0` as its source for provider hook event inventories,
+event-scoped payload field mappings (`readHookPayload` with `{ content: false }`),
+session environment detection (`readSessionEnv` with `{ personal: false }`), and
+host/multiplexer environment detection (`readHostEnv`). See
+[global-hook-capture.md](global-hook-capture.md) for current registered events
+and sanitization behavior; the 2026-10-26 research snapshot below is preserved
+as dated audit context.
+
 Date: 2026-10-26. Read-only documentation/source audit. Installed CLI versions:
 Claude Code 2.1.310 and Codex 0.164.0. No new hooks installed, sessions started,
 messages sent, or broad runtime conformance tests run. Earlier exploratory

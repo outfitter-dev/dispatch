@@ -1,23 +1,8 @@
-export type HookProvider = 'claude' | 'codex';
+import { registeredHookEvents } from './legend.js';
+import type { HookProvider } from './legend.js';
 
-const commonEvents = [
-  'SessionStart',
-  'SessionEnd',
-  'UserPromptSubmit',
-  'PreToolUse',
-  'PostToolUse',
-  'Stop',
-] as const;
-
-const providerEvents: Readonly<Record<HookProvider, readonly string[]>> = {
-  claude: [
-    ...commonEvents,
-    'PostToolUseFailure',
-    'StopFailure',
-    'Notification',
-  ],
-  codex: [...commonEvents, 'Interrupt'],
-};
+export type { HookProvider };
+export { registeredHookEvents };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -114,6 +99,65 @@ const createHandler = (command: string, event: string) => {
   return handler;
 };
 
+const isOwnedHandler = (handler: unknown, prefix: string): boolean =>
+  isObject(handler) &&
+  typeof handler.command === 'string' &&
+  handler.command.startsWith(prefix);
+
+const pruneRetiredEvent = (
+  groups: unknown[],
+  event: string,
+  prefix: string
+): boolean => {
+  let removedFromEvent = false;
+  for (let groupIndex = groups.length - 1; groupIndex >= 0; groupIndex -= 1) {
+    const group = groups[groupIndex];
+    if (!isObject(group) || !Array.isArray(group.hooks)) {
+      throw new Error(`validated hooks.${event} unexpectedly changed shape`);
+    }
+    let removedFromGroup = false;
+    for (
+      let handlerIndex = group.hooks.length - 1;
+      handlerIndex >= 0;
+      handlerIndex -= 1
+    ) {
+      if (isOwnedHandler(group.hooks[handlerIndex], prefix)) {
+        group.hooks.splice(handlerIndex, 1);
+        removedFromGroup = true;
+        removedFromEvent = true;
+      }
+    }
+    if (removedFromGroup && group.hooks.length === 0) {
+      groups.splice(groupIndex, 1);
+    }
+  }
+  return removedFromEvent;
+};
+
+// Reconcile retired Dispatch-owned handlers on upgrade (for example legacy
+// Codex SessionEnd/Interrupt entries omitted from the pinned legend) without
+// touching unrelated handlers or their trust positions.
+const pruneRetiredHandlers = (
+  hooks: Record<string, unknown>,
+  registeredSet: ReadonlySet<string>,
+  prefix: string
+): void => {
+  for (const event of Object.keys(hooks)) {
+    if (registeredSet.has(event)) {
+      continue;
+    }
+    const groups = hooks[event];
+    if (!Array.isArray(groups)) {
+      throw new TypeError(
+        `validated hooks.${event} unexpectedly changed shape`
+      );
+    }
+    if (pruneRetiredEvent(groups, event, prefix) && groups.length === 0) {
+      Reflect.deleteProperty(hooks, event);
+    }
+  }
+};
+
 export const mergeHookSettings = (input: {
   bundlePath: string;
   provider: HookProvider;
@@ -134,8 +178,11 @@ export const mergeHookSettings = (input: {
   const command = hookCommand(input);
   const prefix = hookCommandPrefix(input.wrapperPath);
   const addedEvents: string[] = [];
+  const registered = registeredHookEvents(input.provider);
 
-  for (const event of providerEvents[input.provider]) {
+  pruneRetiredHandlers(hooks, new Set<string>(registered), prefix);
+
+  for (const event of registered) {
     let groups = hooks[event];
     if (groups === undefined) {
       groups = [];
