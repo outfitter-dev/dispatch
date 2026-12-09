@@ -187,7 +187,15 @@ export const readManagedProcessGeneration = (
     return null;
   }
   const line = process.stdout.toString().trim();
-  if (!line.endsWith(` ${resumeArguments(target).join(' ')}`)) {
+  if (target.launchKind === 'cold_start') {
+    if (
+      !line.includes('codex') ||
+      !line.includes('--no-alt-screen') ||
+      !line.includes('mcp_servers.dispatch_next.')
+    ) {
+      return null;
+    }
+  } else if (!line.endsWith(` ${resumeArguments(target).join(' ')}`)) {
     return null;
   }
   return line.slice(0, 24).trim() || null;
