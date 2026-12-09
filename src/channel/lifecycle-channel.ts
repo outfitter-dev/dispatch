@@ -14,6 +14,9 @@ import type { IdentityStore } from '../store/identity/store.js';
 export const CLAUDE_LIFECYCLE_CHANNEL_INSTRUCTIONS =
   'Opt-in local Dispatch Next lifecycle channel for interactive Claude Code sessions enabled with --dangerously-load-development-channels. Emits notifications/claude/channel wakes for Dispatch worker transitions; use Dispatch MCP tools or event.wait to inspect and act on workers.';
 
+export const CLAUDE_LIFECYCLE_CHANNEL_OBSERVE_ONLY_INSTRUCTIONS =
+  'Opt-in observe-only Dispatch Next lifecycle channel for interactive Claude Code sessions enabled with --dangerously-load-development-channels. Emits read-only notifications/claude/channel wakes for Dispatch worker transitions without mutating worker state or delivering messages.';
+
 export type ClaudeLifecycleChannelNotification = Readonly<{
   method: 'notifications/claude/channel';
   params: Readonly<{
@@ -64,6 +67,7 @@ export type ClaudeLifecycleChannelShimOptions = Readonly<{
     server: LifecycleMcpServer,
     payload: ClaudeLifecycleChannelNotification
   ) => Promise<void>;
+  observeOnly?: boolean;
   pollIntervalMs?: number;
   startRexEventStream?: boolean;
   hostId: string;
@@ -71,6 +75,7 @@ export type ClaudeLifecycleChannelShimOptions = Readonly<{
 
 export interface ClaudeLifecycleChannelShim {
   readonly daemon: WorkerDaemonHandle;
+  readonly observeOnly: boolean;
   connect(): Promise<Trails.Result<void, Trails.TrailsError>>;
   emitEvent(event: DispatchLifecycleEvent): Promise<void>;
   stop(): Promise<void>;
@@ -95,6 +100,7 @@ const defaultNotify = async (
 export const createClaudeLifecycleChannelShim = (
   options: ClaudeLifecycleChannelShimOptions
 ): ClaudeLifecycleChannelShim => {
+  const observeOnly = options.observeOnly === true;
   const notify = options.notify ?? defaultNotify;
   const connectFn =
     options.connect ??
@@ -131,6 +137,9 @@ export const createClaudeLifecycleChannelShim = (
     try {
       connection = await connectFn(() => {
         const instance = createServer(appModule.app, {
+          description: observeOnly
+            ? CLAUDE_LIFECYCLE_CHANNEL_OBSERVE_ONLY_INSTRUCTIONS
+            : CLAUDE_LIFECYCLE_CHANNEL_INSTRUCTIONS,
           include: [...mcpTrailAllowlist, 'event.wait'],
           resources: {
             [identityStoreResource.id]: options.identity,
@@ -141,6 +150,11 @@ export const createClaudeLifecycleChannelShim = (
             'claude/channel': {},
           },
         });
+        const connectTransport = instance.connect.bind(instance);
+        instance.connect = async (transport) => {
+          await connectTransport(transport);
+          instance.removeRequestHandler('server/discover');
+        };
         server = instance;
         return instance;
       });
@@ -164,5 +178,5 @@ export const createClaudeLifecycleChannelShim = (
     server = null;
   };
 
-  return { connect, daemon, emitEvent, stop };
+  return { connect, daemon, emitEvent, observeOnly, stop };
 };

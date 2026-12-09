@@ -176,7 +176,7 @@ interface ReplyFactRow {
   related_message_id: string | null;
 }
 
-const mapObservationToLifecycleKind = (
+export const mapObservationToLifecycleKind = (
   eventName: string
 ): DispatchLifecycleEventKind | null => {
   if (eventName === 'SessionStart') {

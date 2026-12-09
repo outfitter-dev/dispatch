@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 import { executeTrail } from '@ontrails/core';
 
@@ -7,6 +9,15 @@ import { identityStoreResource } from '../services/identity.js';
 import { runtimeAgentStart } from '../trails/codex-start.js';
 import { readDispatchConfig } from './config.js';
 import type { DispatchPreset } from './config.js';
+import {
+  buildClaudeChannelMcpEntry,
+  detectClaudeChannelRegistration,
+  DISPATCH_CLAUDE_CHANNEL_SERVER_NAME,
+} from './setup-claude.js';
+import type {
+  ClaudeChannelMcpEntry,
+  ClaudeSetupScope,
+} from './setup-claude.js';
 
 export interface ParsedNewOptions {
   channel: boolean;
@@ -184,26 +195,147 @@ export const parseNewArgs = (
   return buildParsedNewOptions(first, cwd, bools, values, presetName, preset);
 };
 
-const launchNewClaude = (
+export interface ClaudeLaunchMcpConfig {
+  readonly entry: ClaudeChannelMcpEntry;
+  readonly ephemeral: boolean;
+  readonly mcpServers?: Readonly<Record<string, ClaudeChannelMcpEntry>>;
+  readonly path?: string;
+  readonly scope?: ClaudeSetupScope;
+  readonly source: 'ephemeral' | 'existing';
+}
+
+export interface ClaudeLaunchRuntimeOverrides {
+  readonly claudeBin?: string | null;
+  readonly homeDir?: string;
+  readonly spawnSync?: (
+    cmd: readonly string[],
+    options: { cwd: string; env: NodeJS.ProcessEnv }
+  ) => { exitCode: number };
+}
+
+const entryMatchesLaunchFlags = (
+  entry: ClaudeChannelMcpEntry,
+  parsed: ParsedNewOptions
+): boolean => {
+  if (parsed.observeOnly && !entry.args.includes('--observe-only')) {
+    return false;
+  }
+  if (parsed.remoteUrl !== undefined) {
+    const inlineMatch = entry.args.includes(`--remote=${parsed.remoteUrl}`);
+    const flagIndex = entry.args.indexOf('--remote');
+    const splitMatch =
+      flagIndex !== -1 && entry.args[flagIndex + 1] === parsed.remoteUrl;
+    if (!inlineMatch && !splitMatch) {
+      return false;
+    }
+  }
+  return true;
+};
+
+const resolveClaudeChannelPlan = (
   parsed: ParsedNewOptions,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  homeDir?: string
+): {
+  initialized: boolean;
+  mcpConfig: ClaudeLaunchMcpConfig | null;
+  needsEphemeralConfig: boolean;
+} => {
+  if (!parsed.channel) {
+    return {
+      initialized: false,
+      mcpConfig: null,
+      needsEphemeralConfig: false,
+    };
+  }
+  const registration = detectClaudeChannelRegistration({
+    cwd: parsed.cwd,
+    env,
+    homeDir,
+  });
+  if (
+    registration.configured &&
+    registration.entry !== undefined &&
+    entryMatchesLaunchFlags(registration.entry, parsed)
+  ) {
+    return {
+      initialized: true,
+      mcpConfig: {
+        entry: registration.entry,
+        ephemeral: false,
+        path: registration.path,
+        scope: registration.scope,
+        source: 'existing',
+      },
+      needsEphemeralConfig: false,
+    };
+  }
+  const entry = buildClaudeChannelMcpEntry({
+    observeOnly: parsed.observeOnly,
+    remoteUrl: parsed.remoteUrl,
+  });
+  return {
+    initialized: registration.configured,
+    mcpConfig: {
+      entry,
+      ephemeral: true,
+      mcpServers: {
+        [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]: entry,
+      },
+      path: '<ephemeral>',
+      source: 'ephemeral',
+    },
+    needsEphemeralConfig: true,
+  };
+};
+
+const writeEphemeralMcpConfig = (
+  entry: ClaudeChannelMcpEntry
+): { configPath: string; tempDir: string } => {
+  const tempDir = mkdtempSync(join(tmpdir(), 'dispatch-claude-mcp-'));
+  chmodSync(tempDir, 0o700);
+  const configPath = join(tempDir, 'mcp-config.json');
+  const payload = {
+    mcpServers: {
+      [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]: entry,
+    },
+  };
+  writeFileSync(configPath, `${JSON.stringify(payload, null, 2)}\n`, {
+    encoding: 'utf-8',
+    mode: 0o600,
+  });
+  chmodSync(configPath, 0o600);
+  return { configPath, tempDir };
+};
+
+export const launchNewClaude = (
+  parsed: ParsedNewOptions,
+  env: NodeJS.ProcessEnv,
+  overrides: ClaudeLaunchRuntimeOverrides = {}
 ): number => {
-  const claudeArgs: string[] = [];
-  if (parsed.channel) {
-    claudeArgs.push(
-      '--dangerously-load-development-channels',
-      'server:dispatch-channel'
-    );
-  }
-  if (!parsed.noSend && parsed.text !== undefined) {
-    claudeArgs.push(parsed.text);
-  }
+  const plan = resolveClaudeChannelPlan(parsed, env, overrides.homeDir);
+
   if (parsed.dryRun) {
+    const dryArgs: string[] = [];
+    if (plan.needsEphemeralConfig) {
+      dryArgs.push('--mcp-config', '<ephemeral>');
+    }
+    if (parsed.channel) {
+      dryArgs.push(
+        '--dangerously-load-development-channels',
+        `server:${DISPATCH_CLAUDE_CHANNEL_SERVER_NAME}`
+      );
+    }
+    if (!parsed.noSend && parsed.text !== undefined) {
+      dryArgs.push(parsed.text);
+    }
     const preview = {
-      args: claudeArgs,
+      args: dryArgs,
       channel: parsed.channel,
       command: 'claude',
       cwd: parsed.cwd,
+      initialized: plan.initialized,
+      mcpConfig: plan.mcpConfig,
       observeOnly: parsed.observeOnly,
       ...(parsed.remoteUrl === undefined
         ? {}
@@ -212,23 +344,60 @@ const launchNewClaude = (
     process.stdout.write(
       parsed.json
         ? `${JSON.stringify(preview)}\n`
-        : `Would run: claude ${claudeArgs.join(' ')}\n`
+        : `Would run: claude ${dryArgs.join(' ')}\n`
     );
     return 0;
   }
-  const claudeBin = Bun.which('claude');
+
+  const claudeBin =
+    overrides.claudeBin === undefined
+      ? Bun.which('claude')
+      : overrides.claudeBin;
   if (claudeBin === null) {
     process.stderr.write('`claude` CLI not found on PATH.\n');
     return 1;
   }
-  const result = Bun.spawnSync([claudeBin, ...claudeArgs], {
-    cwd: parsed.cwd,
-    env: { ...env },
-    stderr: 'inherit',
-    stdin: 'inherit',
-    stdout: 'inherit',
-  });
-  return result.exitCode;
+
+  let ephemeralDir: string | null = null;
+  const claudeArgs: string[] = [];
+  try {
+    if (plan.needsEphemeralConfig && plan.mcpConfig !== null) {
+      const created = writeEphemeralMcpConfig(plan.mcpConfig.entry);
+      ephemeralDir = created.tempDir;
+      claudeArgs.push('--mcp-config', created.configPath);
+    }
+    if (parsed.channel) {
+      claudeArgs.push(
+        '--dangerously-load-development-channels',
+        `server:${DISPATCH_CLAUDE_CHANNEL_SERVER_NAME}`
+      );
+    }
+    if (!parsed.noSend && parsed.text !== undefined) {
+      claudeArgs.push(parsed.text);
+    }
+    const spawnFn =
+      overrides.spawnSync ??
+      ((
+        cmd: readonly string[],
+        opts: { cwd: string; env: NodeJS.ProcessEnv }
+      ) =>
+        Bun.spawnSync([...cmd], {
+          cwd: opts.cwd,
+          env: { ...opts.env },
+          stderr: 'inherit',
+          stdin: 'inherit',
+          stdout: 'inherit',
+        }));
+    const result = spawnFn([claudeBin, ...claudeArgs], {
+      cwd: parsed.cwd,
+      env: { ...env },
+    });
+    return result.exitCode;
+  } finally {
+    if (ephemeralDir !== null) {
+      rmSync(ephemeralDir, { force: true, recursive: true });
+    }
+  }
 };
 
 export const buildCodexStartTrailInput = (

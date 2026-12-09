@@ -33,6 +33,29 @@ const targetSnapshotSchema = z.object({
   transcriptText: z.string().nullable().optional(),
 });
 
+const lifecycleEventKindSchema = z.enum([
+  'message.delivered',
+  'session.blocked',
+  'session.exited',
+  'session.replied',
+  'session.started',
+  'session.turn_stopped',
+  'session.working',
+]);
+
+const lifecycleEventSchema = z.object({
+  blockId: z.string().nullable(),
+  completionSeq: z.number().int().nonnegative().nullable(),
+  conversationId: z.string().nullable(),
+  correlationId: z.string().nullable(),
+  detail: z.record(z.string(), z.unknown()),
+  eventId: z.string(),
+  hostId: z.string(),
+  kind: lifecycleEventKindSchema,
+  occurredAt: z.string(),
+  provider: z.enum(['antigravity', 'claude', 'codex']).nullable(),
+});
+
 const eventWaitInput = z.object({
   afterCompletionSeq: z
     .number()
@@ -42,11 +65,19 @@ const eventWaitInput = z.object({
     .describe(
       'Require completion_seq strictly greater than this value when matching done'
     ),
+  afterEventId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Lifecycle stream cursor (e.g. "obs:12,reply:3") when waiting across all workers without agentId'
+    ),
   agentId: z
     .string()
     .regex(/^rs_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+    .optional()
     .describe(
-      'Exact canonical agent conversation ID (or parent ID with children)'
+      'Exact canonical agent conversation ID (or parent ID with children); omit to stream global lifecycle events'
     ),
   children: z
     .enum(['all', 'any'])
@@ -64,6 +95,13 @@ const eventWaitInput = z.object({
     .describe(
       'Opt-in bounded read of the last assistant turn from transcript_path on return'
     ),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('Maximum lifecycle events returned in global lifecycle mode'),
   pollIntervalMs: z
     .number()
     .int()
@@ -92,8 +130,10 @@ const eventWaitInput = z.object({
 const eventWaitOutput = z.object({
   children: z.array(targetSnapshotSchema),
   elapsedMs: z.number().int().nonnegative(),
+  events: z.array(lifecycleEventSchema).optional(),
   matched: z.boolean(),
-  mode: z.enum(['children_all', 'children_any', 'single']),
+  mode: z.enum(['children_all', 'children_any', 'lifecycle', 'single']),
+  nextEventId: z.string().optional(),
   target: targetSnapshotSchema,
   timedOut: z.boolean(),
   until: z.array(lifecycleStateSchema),

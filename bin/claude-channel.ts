@@ -6,12 +6,36 @@ import {
 } from '../src/channel/claude.js';
 import type { ClaudeChannelSurface } from '../src/channel/claude.js';
 import { createClaudeLifecycleChannelShim } from '../src/channel/lifecycle-channel.js';
+import {
+  createRemoteClaudeLifecycleChannel,
+  parseClaudeChannelArgs,
+  resolveClaudeChannelMode,
+} from '../src/channel/remote-lifecycle-channel.js';
 import { defaultHookStateDir } from '../src/daemon/worker-daemon.js';
 import { authorizeClaudeChannelDelivery } from '../src/delivery/claude-channel-authorization.js';
 import { actorMessagingApp, createActorMcpBoundary } from '../src/mcp-actor.js';
 import { ActorService } from '../src/services/actor.js';
 import { identityStoreResource } from '../src/services/identity.js';
 import { createInboxServices } from '../src/services/inbox.js';
+
+const printChannelUsage = (): void => {
+  process.stdout.write(
+    `${[
+      'Usage: dispatch channel [options]',
+      '',
+      'Run the Claude Code stdio lifecycle channel (local or remote Streamable HTTP MCP).',
+      '',
+      'Options:',
+      '  --lifecycle         Run in lifecycle channel mode (default via `dispatch channel`)',
+      '  --observe-only      Run lifecycle channel in observe-only mode',
+      '  --remote <url>      Stream lifecycle events from a remote Dispatch HTTP MCP URL',
+      '  --token <token>     Bearer token for remote MCP (prefer DISPATCH_REMOTE_TOKEN or config.json)',
+      '  --local             Force local lifecycle mode even if remoteUrl is configured',
+      '  --actor             Run the legacy actor-bound UDS channel surface',
+      '  -h, --help          Show this help',
+    ].join('\n')}\n`
+  );
+};
 
 const shutdownRequested = (): Promise<null> => {
   if (process.stdin.readableEnded || process.stdin.destroyed) {
@@ -25,7 +49,9 @@ const shutdownRequested = (): Promise<null> => {
   return requested.promise;
 };
 
-const runLifecycleChannel = async (): Promise<void> => {
+const runLocalLifecycleChannel = async (
+  observeOnly: boolean
+): Promise<void> => {
   const cwd = process.cwd();
   const opened = await identityStoreResource.create({
     config: undefined,
@@ -52,6 +78,7 @@ const runLifecycleChannel = async (): Promise<void> => {
       hookStateDir: defaultHookStateDir(process.env),
       hostId: host.id,
       identity: identityStore,
+      observeOnly,
     });
     const shutdown = shutdownRequested();
     const connected = await shim.connect();
@@ -71,11 +98,35 @@ const runLifecycleChannel = async (): Promise<void> => {
   }
 };
 
-const main = async (): Promise<void> => {
-  if (process.argv.includes('--lifecycle')) {
-    await runLifecycleChannel();
+const runRemoteLifecycleChannel = async (options: {
+  bearerToken: string;
+  observeOnly: boolean;
+  remoteUrl: string;
+}): Promise<void> => {
+  const created = createRemoteClaudeLifecycleChannel({
+    bearerToken: options.bearerToken,
+    observeOnly: options.observeOnly,
+    remoteUrl: options.remoteUrl,
+  });
+  if (created.isErr()) {
+    process.stderr.write(`${created.error.message}\n`);
+    process.exitCode = 1;
     return;
   }
+  const channel = created.value;
+  const shutdown = shutdownRequested();
+  const connected = await channel.connect();
+  if (connected.isErr()) {
+    process.stderr.write(`${connected.error.message}\n`);
+    process.exitCode = 1;
+    await channel.stop();
+    return;
+  }
+  await shutdown;
+  await channel.stop();
+};
+
+const runActorChannel = async (): Promise<void> => {
   const boundary = createActorMcpBoundary(process.env);
   const socket = readClaudeChannelSocketEnvironment(process.env);
   if (
@@ -155,6 +206,35 @@ const main = async (): Promise<void> => {
     }
     await identityStoreResource.dispose?.(identityStore);
   }
+};
+
+const main = async (): Promise<void> => {
+  const parsed = parseClaudeChannelArgs(process.argv.slice(2));
+  if ('help' in parsed) {
+    printChannelUsage();
+    return;
+  }
+  if ('error' in parsed) {
+    process.stderr.write(`${parsed.error}\n`);
+    printChannelUsage();
+    process.exitCode = 1;
+    return;
+  }
+  const resolved = resolveClaudeChannelMode(parsed, process.env);
+  if (resolved.isErr()) {
+    process.stderr.write(`${resolved.error.message}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  if (resolved.value.mode === 'remote_lifecycle') {
+    await runRemoteLifecycleChannel(resolved.value);
+    return;
+  }
+  if (resolved.value.mode === 'local_lifecycle') {
+    await runLocalLifecycleChannel(resolved.value.observeOnly);
+    return;
+  }
+  await runActorChannel();
 };
 
 await main();
