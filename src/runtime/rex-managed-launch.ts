@@ -58,9 +58,25 @@ const launchDetachedScript = `${verifyWorkspace}
 `;
 
 const launchFloatScript = `${verifyWorkspace}
+  local target_window_id = nil
+  for _, win in ipairs(view.windows or {}) do
+    if win.window_id == expected.window_id then
+      target_window_id = win.window_id
+      break
+    end
+  end
+  if not target_window_id then
+    if view.active_window_id then
+      target_window_id = view.active_window_id
+    elseif view.windows and view.windows[1] then
+      target_window_id = view.windows[1].window_id
+    else
+      return { skipped = true }
+    end
+  end
   local created, err = rex.call("session.new_layer", {
     session_id = expected.session_id,
-    window_id = expected.window_id,
+    window_id = target_window_id,
     bounds = { x = 0.08, y = 0.08, w = 0.84, h = 0.84 },
     focus = false,
     idempotency_key = expected.idempotency_key,
@@ -77,28 +93,47 @@ const launchFloatScript = `${verifyWorkspace}
     }},
   })
   if err then error(tostring(err)) end
+  -- Preserve and return the creation receipt even if a fast-exiting process
+  -- already closed its floating layer before minimization runs.
   local _, min_err = rex.call("session.set_layer_state", {
     session_id = expected.session_id,
     layer_id = created.layer_id,
     state = "minimized",
     focus = false,
   })
-  if min_err then error(tostring(min_err)) end
   return {
     block_ids = created.block_ids,
     layer_id = created.layer_id,
-    window_id = expected.window_id,
+    minimized = (min_err == nil),
+    window_id = target_window_id,
   }
 `;
 
 const processScript = `${verifyWorkspace}
   local inventory = rex.call("session.list_blocks", { session_id = expected.session_id })
   for _, block in ipairs(inventory.blocks or {}) do
-    local window_matches = (expected.window_id == nil and block.window_id == nil)
+    local window_matches = (not expected.match_placement)
+      or (expected.window_id == nil and block.window_id == nil)
       or (expected.window_id ~= nil and block.window_id == expected.window_id)
     if block.block_id == expected.block_id and window_matches then
       return rex.call("com.superlogical.terminal.process", {
         session_id = expected.session_id,
+        block_id = expected.block_id,
+        args = {},
+      })
+    end
+  end
+  if not expected.match_placement then
+    local resolved, resolve_err = rex.call("target.resolve", {
+      kinds = { "session" },
+      queries = { expected.block_id },
+    })
+    local entry = (not resolve_err) and resolved and resolved.results and resolved.results[1]
+    if entry and entry.status == "resolved" and entry.target and entry.target.session_id then
+      local live_sid = entry.target.session_id
+      rex.call("session.attach", { session_id = live_sid })
+      return rex.call("com.superlogical.terminal.process", {
+        session_id = live_sid,
         block_id = expected.block_id,
         args = {},
       })
@@ -180,10 +215,15 @@ export const createRexManagedLaunchClient = (
       }),
       '--json',
     ]);
-  const inspect = (target: ManagedLaunchTarget, ids: RexLaunchWindow) => {
+  const inspect = (
+    target: ManagedLaunchTarget,
+    ids: RexLaunchWindow,
+    matchPlacement: boolean
+  ) => {
     const process = processSchema.safeParse(
       run(target, processScript, {
         block_id: ids.blockId,
+        match_placement: matchPlacement,
         window_id: ids.windowId,
       })
     );
@@ -265,7 +305,7 @@ export const createRexManagedLaunchClient = (
         };
       }
       recordWindow(ids);
-      const process = inspect(target, ids);
+      const process = inspect(target, ids, true);
       if (process === null) {
         throw new Error(`Could not verify the process in ${ids.blockId}`);
       }
@@ -275,7 +315,9 @@ export const createRexManagedLaunchClient = (
       if (target.workspace.server !== server) {
         return false;
       }
-      const process = inspect(target, receipt);
+      // Replays verify by stable block and process identity so attaching or
+      // transferring a live detached/managed block preserves receipt recovery.
+      const process = inspect(target, receipt, false);
       return (
         process?.processPid === receipt.processPid &&
         process.processGeneration === receipt.processGeneration

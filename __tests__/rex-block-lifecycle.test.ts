@@ -227,11 +227,13 @@ describe('Detached and floating Rex block lifecycle', () => {
     }
   });
 
-  test('decoupled client.perform surfacing never retries on timeout and keeps server focus intact', () => {
+  test('decoupled client.perform surfacing never retries on timeout and scales outer invoker timeout', () => {
     let calls = 0;
+    const seenTimeouts: (number | undefined)[] = [];
     const client = createRexBlockLifecycleClient('unix:///tmp/rex.sock', {
-      invoke: () => {
+      invoke: (_args, opts) => {
         calls += 1;
+        seenTimeouts.push(opts?.timeoutMs);
         if (calls === 1) {
           return {
             block_id: 'block:work-1',
@@ -257,13 +259,14 @@ describe('Detached and floating Rex block lifecycle', () => {
         surfaceClient: {
           action: 'window.focus',
           clientId: 'client:mac-1',
-          timeoutMs: 1000,
+          timeoutMs: 15_000,
         },
       })
       .unwrap();
 
     // Exactly 1 focus call + 1 single-shot client surfacing call (zero retries!).
     expect(calls).toBe(2);
+    expect(seenTimeouts[1]).toBe(17_000);
     expect(result).toEqual({
       blockId: 'block:work-1',
       clientSurface: {
@@ -516,9 +519,20 @@ describe('Detached and floating Rex block lifecycle', () => {
           windowId: transferredWindow.window_id,
         });
 
-        // Focus uses target.resolve({ kinds: ["session"], queries: [block_id] }) and resolves the new session in one call!
+        // Unrelated blocks in another session are refused when workspace authority is enforced.
+        const unauthorizedFocus = lifecycle.focus({
+          authorizedBlockIds: new Set(),
+          authorizedSessionId: workspace.sessionId,
+          blockId: transferredWindow.block_ids[0],
+          expectedInstanceId: workspace.instanceId,
+        });
+        expect(unauthorizedFocus.isErr()).toBe(true);
+
+        // Focus uses target.resolve({ kinds: ["session"], queries: [block_id] }) and resolves the new session in one call when the block is an active managed launch!
         const postTransferFocus = lifecycle
           .focus({
+            authorizedBlockIds: new Set([transferredWindow.block_ids[0]]),
+            authorizedSessionId: workspace.sessionId,
             blockId: transferredWindow.block_ids[0],
             expectedInstanceId: workspace.instanceId,
           })

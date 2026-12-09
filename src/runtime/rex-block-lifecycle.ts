@@ -54,6 +54,16 @@ const luaHelpers = `
     return entry.target.session_id
   end
 
+  local function is_block_authorized(sid, block_id, authorized_session_id, managed_block)
+    if not authorized_session_id then
+      return true
+    end
+    if sid == authorized_session_id then
+      return true
+    end
+    return managed_block == true
+  end
+
   local function find_block_layer(view, block_id)
     for _, win in ipairs(view.windows or {}) do
       for _, layer in ipairs(win.layers or {}) do
@@ -82,6 +92,9 @@ const attachScript = `${luaHelpers}
   local sid = resolve_block_session(args.block_id)
   if not sid then
     return { error = "block_not_found" }
+  end
+  if not is_block_authorized(sid, args.block_id, args.authorized_session_id, args.managed_block) then
+    return { error = "block_outside_workspace", session_id = sid }
   end
   must("session.attach", { session_id = sid })
   local blocks_res = must("session.list_blocks", { session_id = sid })
@@ -231,6 +244,9 @@ const detachScript = `${luaHelpers}
   if not sid then
     return { error = "block_not_found" }
   end
+  if not is_block_authorized(sid, args.block_id, args.authorized_session_id, args.managed_block) then
+    return { error = "block_outside_workspace", session_id = sid }
+  end
   must("session.attach", { session_id = sid })
 
   if args.mode == "minimize" then
@@ -290,6 +306,9 @@ const focusScript = `${luaHelpers}
   if not sid then
     return { error = "block_not_found" }
   end
+  if not is_block_authorized(sid, args.block_id, args.authorized_session_id, args.managed_block) then
+    return { error = "block_outside_workspace", session_id = sid }
+  end
   must("session.attach", { session_id = sid })
   local view = must("session.view", { session_id = sid })
   local loc = find_block_layer(view, args.block_id)
@@ -325,38 +344,58 @@ const clientSurfaceScript = `${luaHelpers}
   if not status then
     return { status = "instance_mismatch", instance_id = actual_instance }
   end
+  local function supports_action(inspected, action)
+    for _, act in ipairs(inspected.actions or {}) do
+      local act_name = type(act) == "table" and act.name or act
+      if act_name == action then
+        return true
+      end
+    end
+    return false
+  end
+
   local listed = must("client.list", {})
-  local target_client_id = args.client_id
-  if not target_client_id then
+  local target_client_id = nil
+  local saw_non_cli_client = false
+  if args.client_id then
+    local inspected, inspect_err = rex.call("client.inspect", { client_id = args.client_id })
+    if inspect_err or not inspected then
+      return { client_id = args.client_id, status = "unavailable" }
+    end
+    if not supports_action(inspected, args.action) then
+      return {
+        action = args.action,
+        client_id = args.client_id,
+        status = "unsupported_action",
+      }
+    end
+    target_client_id = args.client_id
+  else
+    local first_non_cli_id = nil
     for _, client in ipairs(listed.clients or {}) do
       local kind = client.info and client.info.kind
       if kind ~= "cli" then
-        target_client_id = client.client_id
-        break
+        saw_non_cli_client = true
+        if not first_non_cli_id then
+          first_non_cli_id = client.client_id
+        end
+        local inspected, inspect_err = rex.call("client.inspect", { client_id = client.client_id })
+        if not inspect_err and inspected and supports_action(inspected, args.action) then
+          target_client_id = client.client_id
+          break
+        end
       end
     end
-  end
-  if not target_client_id then
-    return { status = "unavailable" }
-  end
-  local inspected, inspect_err = rex.call("client.inspect", { client_id = target_client_id })
-  if inspect_err or not inspected then
-    return { client_id = target_client_id, status = "unavailable" }
-  end
-  local supported = false
-  for _, act in ipairs(inspected.actions or {}) do
-    local act_name = type(act) == "table" and act.name or act
-    if act_name == args.action then
-      supported = true
-      break
+    if not target_client_id then
+      if saw_non_cli_client then
+        return {
+          action = args.action,
+          client_id = first_non_cli_id,
+          status = "unsupported_action",
+        }
+      end
+      return { status = "unavailable" }
     end
-  end
-  if not supported then
-    return {
-      action = args.action,
-      client_id = target_client_id,
-      status = "unsupported_action",
-    }
   end
   -- Single-shot client.perform: never retry on timeout because the client
   -- may still execute the timed-out action.
@@ -436,6 +475,8 @@ const clientSurfaceRawSchema = z.object({
 
 export type AttachBlockInput = Readonly<{
   anchorBlockId?: string;
+  authorizedBlockIds?: ReadonlySet<string>;
+  authorizedSessionId?: string;
   blockId: string;
   bounds?: z.infer<typeof floatBoundsSchema>;
   direction?: 'horizontal' | 'vertical';
@@ -458,6 +499,8 @@ export type AttachBlockReceipt = Readonly<{
 }>;
 
 export type DetachBlockInput = Readonly<{
+  authorizedBlockIds?: ReadonlySet<string>;
+  authorizedSessionId?: string;
   blockId: string;
   expectedInstanceId?: string;
   mode?: 'detach' | 'minimize';
@@ -494,6 +537,8 @@ export type ClientSurfaceReceipt = Readonly<{
 }>;
 
 export type FocusBlockInput = Readonly<{
+  authorizedBlockIds?: ReadonlySet<string>;
+  authorizedSessionId?: string;
   blockId: string;
   expectedInstanceId?: string;
   surfaceClient?: ClientSurfaceRequest;
@@ -548,6 +593,11 @@ const mapLuaError = (code: string, blockId: string): Trails.TrailsError => {
         `Block ${blockId} is not placed in a window and cannot be transferred`
       );
     }
+    case 'block_outside_workspace': {
+      return new Trails.ConflictError(
+        `Block ${blockId} is outside this station’s owned Rex workspace and active managed launches`
+      );
+    }
     case 'instance_mismatch': {
       return new Trails.ConflictError(
         'The Rex server instance changed before block mutation'
@@ -573,24 +623,45 @@ const mapLuaError = (code: string, blockId: string): Trails.TrailsError => {
 
 export const createRexBlockLifecycleClient = (
   server: string,
-  options: Readonly<{ invoke?: (args: string[]) => unknown }> = {}
+  options: Readonly<{
+    invoke?: (
+      args: string[],
+      invokeOptions?: Readonly<{ timeoutMs?: number }>
+    ) => unknown;
+  }> = {}
 ): RexBlockLifecycleClient => {
-  const invoke = options.invoke ?? createRexInvoker(server);
+  const defaultInvoke = options.invoke
+    ? (args: string[], invokeOptions?: Readonly<{ timeoutMs?: number }>) =>
+        options.invoke?.(args, invokeOptions)
+    : (args: string[], invokeOptions?: Readonly<{ timeoutMs?: number }>) =>
+        createRexInvoker(server, invokeOptions)(args);
 
-  const run = (script: string, args: object): unknown =>
-    invoke(['do', '-e', script, '--args', JSON.stringify(args), '--json']);
+  const run = (
+    script: string,
+    args: object,
+    invokeOptions?: Readonly<{ timeoutMs?: number }>
+  ): unknown =>
+    defaultInvoke(
+      ['do', '-e', script, '--args', JSON.stringify(args), '--json'],
+      invokeOptions
+    );
 
   const surfaceClient: RexBlockLifecycleClient['surfaceClient'] = (input) => {
+    const clientTimeoutMs = input.timeoutMs ?? 3000;
     try {
-      const raw = run(clientSurfaceScript, {
-        action: input.action,
-        action_args: input.args ?? {},
-        block_id: input.blockId,
-        client_id: input.clientId ?? null,
-        instance_id: input.expectedInstanceId ?? null,
-        session_id: input.sessionId,
-        timeout_ms: input.timeoutMs ?? 3000,
-      });
+      const raw = run(
+        clientSurfaceScript,
+        {
+          action: input.action,
+          action_args: input.args ?? {},
+          block_id: input.blockId,
+          client_id: input.clientId ?? null,
+          instance_id: input.expectedInstanceId ?? null,
+          session_id: input.sessionId,
+          timeout_ms: clientTimeoutMs,
+        },
+        { timeoutMs: Math.max(3000, clientTimeoutMs + 2000) }
+      );
       const parsed = clientSurfaceRawSchema.parse(raw);
       return {
         action: parsed.action ?? input.action,
@@ -630,12 +701,14 @@ export const createRexBlockLifecycleClient = (
       const bounds = input.bounds ?? defaultFloatBounds;
       const raw = run(attachScript, {
         anchor_block_id: input.anchorBlockId ?? null,
+        authorized_session_id: input.authorizedSessionId ?? null,
         block_id: input.blockId,
         bounds,
         direction: input.direction ?? 'horizontal',
         focus: input.focus,
         instance_id: input.expectedInstanceId ?? null,
         layer_state: input.layerState ?? 'toggle',
+        managed_block: input.authorizedBlockIds?.has(input.blockId) ?? false,
         mode,
         ratio: input.ratio ?? 0.5,
         side: input.side ?? 'after',
@@ -657,8 +730,10 @@ export const createRexBlockLifecycleClient = (
     },
     detach: (input) => {
       const raw = run(detachScript, {
+        authorized_session_id: input.authorizedSessionId ?? null,
         block_id: input.blockId,
         instance_id: input.expectedInstanceId ?? null,
+        managed_block: input.authorizedBlockIds?.has(input.blockId) ?? false,
         mode: input.mode ?? 'detach',
       });
       const err = errorResultSchema.safeParse(raw);
@@ -676,8 +751,10 @@ export const createRexBlockLifecycleClient = (
     },
     focus: (input) => {
       const raw = run(focusScript, {
+        authorized_session_id: input.authorizedSessionId ?? null,
         block_id: input.blockId,
         instance_id: input.expectedInstanceId ?? null,
+        managed_block: input.authorizedBlockIds?.has(input.blockId) ?? false,
       });
       const err = errorResultSchema.safeParse(raw);
       if (err.success) {

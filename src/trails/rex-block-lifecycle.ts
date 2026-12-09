@@ -18,6 +18,46 @@ import type {
 import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
 import { identityStoreResource } from '../services/identity.js';
 import { internalError } from '../store/identity/errors.js';
+import type { IdentityStore } from '../store/identity/store.js';
+
+const activeManagedBlockIds = (
+  identity: IdentityStore,
+  stationId: string
+): ReadonlySet<string> => {
+  const database = identity.databaseConnection();
+  const table = database
+    .query<{ name: string }, []>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'managed_rex_launches'"
+    )
+    .get();
+  if (table === null) {
+    return new Set();
+  }
+  const rows = database
+    .query<{ receipt: string }, [string]>(
+      `SELECT receipt FROM managed_rex_launches
+       WHERE station_id = ? AND state <> 'closed' AND receipt IS NOT NULL`
+    )
+    .all(stationId);
+  const blockIds = new Set<string>();
+  for (const row of rows) {
+    try {
+      const parsed: unknown = JSON.parse(row.receipt);
+      if (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        'blockId' in parsed &&
+        typeof parsed.blockId === 'string' &&
+        parsed.blockId.startsWith('block:')
+      ) {
+        blockIds.add(parsed.blockId);
+      }
+    } catch {
+      // Ignore malformed receipts; they grant no block authority.
+    }
+  }
+  return blockIds;
+};
 
 const stationIdSchema = z
   .string()
@@ -148,16 +188,16 @@ const attach = (
   context: Trails.TrailContext
 ): Trails.Result<AttachBlockReceipt, Trails.TrailsError> => {
   try {
-    const workspace = getOwnedRexWorkspace(
-      identityStoreResource.from(context),
-      request.stationId
-    );
+    const identity = identityStoreResource.from(context);
+    const workspace = getOwnedRexWorkspace(identity, request.stationId);
     if (workspace.isErr()) {
       return workspace;
     }
     const client = createRexBlockLifecycleClient(workspace.value.server);
     return client.attach({
       anchorBlockId: request.anchorBlockId,
+      authorizedBlockIds: activeManagedBlockIds(identity, request.stationId),
+      authorizedSessionId: workspace.value.sessionId,
       blockId: request.blockId,
       bounds: request.bounds,
       direction: request.direction,
@@ -181,15 +221,15 @@ const detach = (
   context: Trails.TrailContext
 ): Trails.Result<DetachBlockReceipt, Trails.TrailsError> => {
   try {
-    const workspace = getOwnedRexWorkspace(
-      identityStoreResource.from(context),
-      request.stationId
-    );
+    const identity = identityStoreResource.from(context);
+    const workspace = getOwnedRexWorkspace(identity, request.stationId);
     if (workspace.isErr()) {
       return workspace;
     }
     const client = createRexBlockLifecycleClient(workspace.value.server);
     return client.detach({
+      authorizedBlockIds: activeManagedBlockIds(identity, request.stationId),
+      authorizedSessionId: workspace.value.sessionId,
       blockId: request.blockId,
       expectedInstanceId: workspace.value.instanceId,
       mode: request.mode,
@@ -206,15 +246,15 @@ const focus = (
   context: Trails.TrailContext
 ): Trails.Result<FocusBlockReceipt, Trails.TrailsError> => {
   try {
-    const workspace = getOwnedRexWorkspace(
-      identityStoreResource.from(context),
-      request.stationId
-    );
+    const identity = identityStoreResource.from(context);
+    const workspace = getOwnedRexWorkspace(identity, request.stationId);
     if (workspace.isErr()) {
       return workspace;
     }
     const client = createRexBlockLifecycleClient(workspace.value.server);
     return client.focus({
+      authorizedBlockIds: activeManagedBlockIds(identity, request.stationId),
+      authorizedSessionId: workspace.value.sessionId,
       blockId: request.blockId,
       expectedInstanceId: workspace.value.instanceId,
       surfaceClient:

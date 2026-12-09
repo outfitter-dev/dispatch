@@ -41,11 +41,17 @@ const createWorkspaceScript = `
   })
 `;
 
-export const createRexInvoker = (server: string) => {
+export const createRexInvoker = (
+  server: string,
+  options: Readonly<{ timeoutMs?: number }> = {}
+) => {
   const executable = Bun.which('rex');
   if (executable === null) {
     throw new Trails.NotFoundError('Rex executable is unavailable on PATH');
   }
+  const rexTimeoutMs = Math.max(1000, options.timeoutMs ?? 3000);
+  const rexTimeoutFlag = `${Math.ceil(rexTimeoutMs / 1000)}s`;
+  const spawnTimeoutMs = rexTimeoutMs + 1000;
   return (args: string[]): unknown => {
     const process = Bun.spawnSync(
       [
@@ -54,10 +60,15 @@ export const createRexInvoker = (server: string) => {
         server,
         '--autostart=false',
         '--timeout',
-        '3s',
+        rexTimeoutFlag,
         ...args,
       ],
-      { maxBuffer: 1024 * 1024, stderr: 'pipe', stdout: 'pipe', timeout: 4000 }
+      {
+        maxBuffer: 1024 * 1024,
+        stderr: 'pipe',
+        stdout: 'pipe',
+        timeout: spawnTimeoutMs,
+      }
     );
     if (!process.success) {
       throw new Error('Rex command did not complete successfully');
