@@ -64,6 +64,10 @@ describe('Release archive packaging (DIS-164)', () => {
       const entries = listing.stdout.toString();
       expect(entries).toContain('release-metadata.json');
       expect(entries).toContain(`node_modules/${expectedCrossBinding}/`);
+      if (crossTarget.startsWith('linux-')) {
+        expect(entries).not.toContain('binding-linux-x64-musl');
+        expect(entries).not.toContain('binding-linux-arm64-musl');
+      }
     }
   }, 60_000);
 });

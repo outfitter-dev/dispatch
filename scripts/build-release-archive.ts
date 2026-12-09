@@ -283,6 +283,18 @@ export const buildReleaseArchives = (options: {
         stageDir
       );
 
+      if (spec.os === 'linux') {
+        for (const muslPkg of [
+          'binding-linux-arm64-musl',
+          'binding-linux-x64-musl',
+        ]) {
+          rmSync(join(stageDir, 'node_modules', '@oxc-parser', muslPkg), {
+            force: true,
+            recursive: true,
+          });
+        }
+      }
+
       const bindingPath = join(
         stageDir,
         'node_modules',

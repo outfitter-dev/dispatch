@@ -1,12 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { executeTrail } from '@ontrails/core';
 
+import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
 import { identityStoreResource } from '../services/identity.js';
 import { runtimeAgentStart } from '../trails/codex-start.js';
+import { runtimeWorkspaceEnsure } from '../trails/runtime-admin.js';
 import { readDispatchConfig } from './config.js';
 import type { DispatchPreset } from './config.js';
 import {
@@ -106,18 +114,26 @@ const collectFlags = (
   return { bools, values };
 };
 
+const canonicalizePath = (targetPath: string): string => {
+  try {
+    return realpathSync(targetPath);
+  } catch {
+    return targetPath;
+  }
+};
+
 const resolveTargetCwd = (
   cwd: string,
   cwdFlag: string | undefined,
   presetCwd: string | undefined
 ): string => {
   if (cwdFlag !== undefined) {
-    return resolve(cwd, cwdFlag);
+    return canonicalizePath(resolve(cwd, cwdFlag));
   }
   if (presetCwd !== undefined) {
-    return resolve(cwd, presetCwd);
+    return canonicalizePath(resolve(cwd, presetCwd));
   }
-  return resolve(cwd);
+  return canonicalizePath(resolve(cwd));
 };
 
 const resolveSessionName = (
@@ -405,6 +421,21 @@ const writeEphemeralMcpConfig = (
   return { configPath, tempDir };
 };
 
+const appendClaudePromptArgs = (
+  args: string[],
+  parsed: ParsedNewOptions
+): void => {
+  if (!parsed.noSend && parsed.text !== undefined) {
+    // Claude's `--dangerously-load-development-channels` option is variadic, so
+    // separate the positional prompt with `--` to prevent it from being parsed
+    // as an additional channel name.
+    if (parsed.channel || parsed.text.startsWith('-')) {
+      args.push('--');
+    }
+    args.push(parsed.text);
+  }
+};
+
 export const launchNewClaude = (
   parsed: ParsedNewOptions,
   env: NodeJS.ProcessEnv,
@@ -423,9 +454,7 @@ export const launchNewClaude = (
         `server:${DISPATCH_CLAUDE_CHANNEL_SERVER_NAME}`
       );
     }
-    if (!parsed.noSend && parsed.text !== undefined) {
-      dryArgs.push(parsed.text);
-    }
+    appendClaudePromptArgs(dryArgs, parsed);
     const preview = {
       args: dryArgs,
       channel: parsed.channel,
@@ -469,9 +498,7 @@ export const launchNewClaude = (
         `server:${DISPATCH_CLAUDE_CHANNEL_SERVER_NAME}`
       );
     }
-    if (!parsed.noSend && parsed.text !== undefined) {
-      claudeArgs.push(parsed.text);
-    }
+    appendClaudePromptArgs(claudeArgs, parsed);
     const spawnFn =
       overrides.spawnSync ??
       ((
@@ -520,9 +547,56 @@ export const buildCodexStartTrailInput = (
   };
 };
 
+const isLocalUnixRexServer = (value: string | undefined): value is string =>
+  typeof value === 'string' &&
+  value.startsWith('unix:///') &&
+  value.length >= 9 &&
+  !value.includes('\0');
+
+export const discoverLocalRexServer = (
+  configRexServer: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+  probeWhoami?: () => string | undefined
+): string | undefined => {
+  if (isLocalUnixRexServer(configRexServer)) {
+    return configRexServer;
+  }
+  if (isLocalUnixRexServer(env.REX_SERVER)) {
+    return env.REX_SERVER;
+  }
+  if (probeWhoami !== undefined) {
+    const probed = probeWhoami();
+    return isLocalUnixRexServer(probed) ? probed : undefined;
+  }
+  const rexBin = Bun.which('rex');
+  if (rexBin === null) {
+    return undefined;
+  }
+  const result = Bun.spawnSync([rexBin, 'whoami', '--json'], {
+    env: { ...env },
+    stderr: 'pipe',
+    stdout: 'pipe',
+  });
+  if (result.exitCode !== 0) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(result.stdout.toString('utf-8')) as {
+      endpoint?: unknown;
+    };
+    return typeof parsed.endpoint === 'string' &&
+      isLocalUnixRexServer(parsed.endpoint)
+      ? parsed.endpoint
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 const launchNewCodex = async (
   parsed: ParsedNewOptions,
   configHostName: string | undefined,
+  configRexServer: string | undefined,
   env: NodeJS.ProcessEnv
 ): Promise<number> => {
   const hostName =
@@ -562,6 +636,20 @@ const launchNewCodex = async (
   const identity = opened.value;
   try {
     const host = identity.ensureHost({ name: hostName }).unwrap();
+    if (getOwnedRexWorkspace(identity, host.id).isErr()) {
+      const localRexServer = discoverLocalRexServer(configRexServer, env);
+      if (localRexServer !== undefined) {
+        const ensured = await executeTrail(
+          runtimeWorkspaceEnsure,
+          { name: hostName, server: localRexServer },
+          { resources: { [identityStoreResource.id]: identity } }
+        );
+        if (ensured.isErr()) {
+          process.stderr.write(`${ensured.error.message}\n`);
+          return 1;
+        }
+      }
+    }
     const result = await executeTrail(
       runtimeAgentStart,
       buildCodexStartTrailInput(parsed, host.id),
@@ -600,6 +688,7 @@ export const runNewCommand = async (
   return await launchNewCodex(
     parsed,
     loaded.isOk() ? loaded.value.hostName : undefined,
+    loaded.isOk() ? loaded.value.rexServer : undefined,
     env
   );
 };
