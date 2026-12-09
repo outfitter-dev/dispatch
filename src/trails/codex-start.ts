@@ -1,0 +1,340 @@
+import * as Trails from '@ontrails/core';
+import { z } from 'zod';
+
+import {
+  DEFAULT_ONESHOT_WAIT_MS,
+  DEFAULT_READINESS_TIMEOUT_MS,
+  startColdCodexAgent,
+} from '../runtime/codex-start.js';
+import type { CodexStartReceipt } from '../runtime/codex-start.js';
+import {
+  DEFAULT_SCREEN_MAX_BYTES,
+  DEFAULT_TRANSCRIPT_MAX_BYTES,
+  HARD_SCREEN_MAX_BYTES,
+  HARD_TRANSCRIPT_MAX_BYTES,
+  inspectTerminalScreen,
+  readBoundedLastAssistantTurn,
+  readLatestActorReply,
+} from '../runtime/output-visibility.js';
+import type { TieredOutputResult } from '../runtime/output-visibility.js';
+import { discoverRexCapabilities } from '../runtime/rex-capabilities.js';
+import { createRexCodexStartClient } from '../runtime/rex-codex-start.js';
+import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
+import { identityStoreResource } from '../services/identity.js';
+import { observationStoreFrom } from '../services/observations.js';
+import { internalError } from '../store/identity/errors.js';
+import type { IdentityStore } from '../store/identity/store.js';
+
+const stationIdSchema = z
+  .string()
+  .regex(/^st_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+  .describe('Exact station with an existing Dispatch-owned Rex workspace');
+
+const conversationIdSchema = z
+  .string()
+  .regex(/^rs_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+  .describe('Exact canonical agent conversation ID');
+
+const startInput = z.object({
+  confirm: z
+    .boolean()
+    .refine((value) => value, {
+      error: 'Explicit operator confirmation must be true',
+    })
+    .describe('Confirm authority to cold-start a new Codex worker'),
+  cwd: z
+    .string()
+    .startsWith('/')
+    .refine((value) => !value.includes('\0'))
+    .describe('Canonical absolute working directory for the new Codex worker'),
+  idempotencyKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .describe('Stable idempotency key for this cold-start invocation'),
+  initialPrompt: z
+    .string()
+    .min(1)
+    .max(65_536)
+    .optional()
+    .describe(
+      'Optional opening prompt delivered only after the readiness gate succeeds'
+    ),
+  mode: z
+    .enum(['interactive', 'oneshot'])
+    .default('interactive')
+    .describe(
+      'Worker mode: interactive (stays open) or oneshot (persists markdown artifact and auto-closes)'
+    ),
+  oneshotWaitMs: z
+    .number()
+    .int()
+    .min(100)
+    .max(60_000)
+    .default(DEFAULT_ONESHOT_WAIT_MS)
+    .describe('Maximum short sync wait for oneshot output before closing'),
+  operatorReference: z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .describe('Reference to operator approval for starting this worker'),
+  outliveParent: z
+    .boolean()
+    .default(false)
+    .describe(
+      'When true, keep this child worker running after its parent conversation ends'
+    ),
+  parentConversationId: conversationIdSchema
+    .optional()
+    .describe(
+      'Optional orchestrating parent conversation that owns this child'
+    ),
+  placement: z
+    .enum(['detached', 'float', 'window'])
+    .default('detached')
+    .describe(
+      'Initial Rex placement: detached (headless block), float (minimized floating layer), or window'
+    ),
+  readinessTimeoutMs: z
+    .number()
+    .int()
+    .min(100)
+    .max(120_000)
+    .default(DEFAULT_READINESS_TIMEOUT_MS)
+    .describe(
+      'Readiness gate deadline waiting for SessionStart / OSC 7501 before returning firstMessageSent: false'
+    ),
+  stationId: stationIdSchema,
+});
+
+const startOutput = z.object({
+  artifactPath: z.string().nullable(),
+  blockId: z.string(),
+  canonicalConversationId: z.string().nullable(),
+  created: z.boolean(),
+  cwd: z.string(),
+  firstMessageSent: z.boolean(),
+  generation: z.number().int().positive().nullable(),
+  launchToken: z.string(),
+  layerId: z.string().nullable(),
+  mode: z.enum(['interactive', 'oneshot']),
+  nativeSessionId: z.string().nullable(),
+  outliveParent: z.boolean(),
+  parentConversationId: z.string().nullable(),
+  placement: z.enum(['detached', 'float', 'window']),
+  processGeneration: z.string().nullable(),
+  processPid: z.number().int().positive().nullable(),
+  readiness: z.enum(['ready', 'timed_out']),
+  stationId: z.string(),
+  windowId: z.string().nullable(),
+});
+
+const outputInput = z.object({
+  blockId: z
+    .string()
+    .regex(/^block:[a-z0-9-]+$/)
+    .optional()
+    .describe('Target Rex block ID when mode is screen'),
+  conversationId: conversationIdSchema
+    .optional()
+    .describe('Target canonical conversation ID when mode is reply'),
+  maxBytes: z
+    .number()
+    .int()
+    .min(256)
+    .max(HARD_TRANSCRIPT_MAX_BYTES)
+    .optional()
+    .describe('Maximum UTF-8 bytes returned for transcript or screen modes'),
+  mode: z
+    .enum(['reply', 'transcript', 'screen'])
+    .default('reply')
+    .describe(
+      'Tiered output read: reply (actor MCP message.reply primary), transcript (opt-in bounded last turn), or screen (explicit Rex terminal.format debug)'
+    ),
+  stationId: stationIdSchema.optional(),
+  transcriptPath: z
+    .string()
+    .startsWith('/')
+    .optional()
+    .describe('Local provider transcript JSONL path when mode is transcript'),
+});
+
+const outputResultSchema = z.discriminatedUnion('source', [
+  z.object({
+    messageId: z.string().nullable(),
+    source: z.literal('reply'),
+    text: z.string().nullable(),
+  }),
+  z.object({
+    bytesRead: z.number().int().nonnegative(),
+    source: z.literal('transcript'),
+    text: z.string().nullable(),
+    truncated: z.boolean(),
+    turnId: z.string().nullable(),
+  }),
+  z.object({
+    blockId: z.string(),
+    liveScreenOnly: z.boolean(),
+    sessionId: z.string(),
+    source: z.literal('screen'),
+    text: z.string(),
+    truncated: z.boolean(),
+  }),
+]);
+
+const activeManagedBlockIds = (
+  identity: IdentityStore,
+  stationId: string
+): ReadonlySet<string> => {
+  const database = identity.databaseConnection();
+  const table = database
+    .query<{ name: string }, []>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'managed_rex_launches'"
+    )
+    .get();
+  if (table === null) {
+    return new Set();
+  }
+  const rows = database
+    .query<{ receipt: string }, [string]>(
+      `SELECT receipt FROM managed_rex_launches
+       WHERE station_id = ? AND state <> 'closed' AND receipt IS NOT NULL`
+    )
+    .all(stationId);
+  const ids = new Set<string>();
+  for (const row of rows) {
+    try {
+      const parsed: unknown = JSON.parse(row.receipt);
+      if (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        'blockId' in parsed &&
+        typeof parsed.blockId === 'string'
+      ) {
+        ids.add(parsed.blockId);
+      }
+    } catch {
+      // Ignore malformed receipts.
+    }
+  }
+  return ids;
+};
+
+const runStart = async (
+  request: z.infer<typeof startInput>,
+  context: Trails.TrailContext
+): Promise<Trails.Result<CodexStartReceipt, Trails.TrailsError>> => {
+  try {
+    const identity = identityStoreResource.from(context);
+    const workspace = getOwnedRexWorkspace(identity, request.stationId);
+    if (workspace.isErr()) {
+      return workspace;
+    }
+    const observations = observationStoreFrom(context);
+    const client = createRexCodexStartClient({
+      identity,
+      observations: observations.isOk() ? observations.value : undefined,
+      server: workspace.value.server,
+    });
+    return await startColdCodexAgent(
+      identity,
+      { ...request, workspace: workspace.value },
+      client,
+      context.env
+    );
+  } catch (error) {
+    return Trails.Result.err(
+      internalError('Could not start a new Codex worker', error)
+    );
+  }
+};
+
+const runOutput = (
+  request: z.infer<typeof outputInput>,
+  context: Trails.TrailContext
+): Trails.Result<TieredOutputResult, Trails.TrailsError> => {
+  try {
+    if (request.mode === 'reply') {
+      if (!request.conversationId) {
+        return Trails.Result.err(
+          new Trails.ValidationError(
+            'reply output mode requires a conversationId'
+          )
+        );
+      }
+      const identity = identityStoreResource.from(context);
+      return readLatestActorReply(identity, request.conversationId);
+    }
+
+    if (request.mode === 'transcript') {
+      if (!request.transcriptPath) {
+        return Trails.Result.err(
+          new Trails.ValidationError(
+            'transcript output mode requires an explicit transcriptPath'
+          )
+        );
+      }
+      return readBoundedLastAssistantTurn(request.transcriptPath, {
+        maxBytes: Math.min(
+          HARD_TRANSCRIPT_MAX_BYTES,
+          request.maxBytes ?? DEFAULT_TRANSCRIPT_MAX_BYTES
+        ),
+      });
+    }
+
+    if (!request.stationId || !request.blockId) {
+      return Trails.Result.err(
+        new Trails.ValidationError(
+          'screen output mode requires stationId and blockId'
+        )
+      );
+    }
+    const identity = identityStoreResource.from(context);
+    const workspace = getOwnedRexWorkspace(identity, request.stationId);
+    if (workspace.isErr()) {
+      return workspace;
+    }
+    const capabilities = discoverRexCapabilities(workspace.value.server);
+    return inspectTerminalScreen(workspace.value.server, request.blockId, {
+      authorizedBlockIds: activeManagedBlockIds(identity, request.stationId),
+      authorizedSessionId: workspace.value.sessionId,
+      capabilities,
+      expectedInstanceId: workspace.value.instanceId,
+      maxBytes: Math.min(
+        HARD_SCREEN_MAX_BYTES,
+        request.maxBytes ?? DEFAULT_SCREEN_MAX_BYTES
+      ),
+    });
+  } catch (error) {
+    return Trails.Result.err(
+      internalError('Could not read tiered agent output', error)
+    );
+  }
+};
+
+export const runtimeAgentStart = Trails.trail('runtime.agent.start', {
+  description:
+    'Cold-start a fresh Codex worker in a detached or minimized-float Rex block with readiness gating, actor-MCP wiring, and parent ownership',
+  idempotent: true,
+  implementation: runStart,
+  input: startInput,
+  intent: 'write',
+  meta: { intendedSurface: 'cli-only' },
+  output: startOutput,
+  permit: 'public',
+  resources: [identityStoreResource],
+});
+
+export const runtimeAgentOutput = Trails.trail('runtime.agent.output', {
+  description:
+    'Read tiered agent output: actor reply (primary), opt-in bounded last turn from transcript_path, or explicit Rex terminal.format screen debug',
+  implementation: runOutput,
+  input: outputInput,
+  intent: 'read',
+  meta: { intendedSurface: 'cli-only' },
+  output: outputResultSchema,
+  permit: 'public',
+  resources: [identityStoreResource],
+});

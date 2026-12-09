@@ -50,6 +50,15 @@ A second isolated trial upgraded a pre-policy database, held its retained exited
   - `runtime.agent.detach` detaches (`session.detach_block`) or minimizes a live block while preserving the running process.
   - `runtime.agent.focus` resolves a `block_id`'s current `session_id` directly through `target.resolve({ kinds = { "session" }, queries = { block_id } })` (transfer-safe across sessions), restores minimized floating layers, focuses the block on the server, and optionally runs single-shot decoupled client surfacing (`client.list` → `client.inspect` → `client.perform`) that never retries on timeout.
 
+## Cold-start Codex workers, ownership, and tiered output visibility
+
+[DIS-144](https://linear.app/outfitter/issue/DIS-144) adds `runtime.agent.start` and `runtime.agent.output`:
+
+- **Cold-start Codex (`runtime.agent.start`)**: Launches a fresh Codex process in a detached (`session.new_block`) or minimized floating (`session.new_layer` + `session.set_layer_state`) Rex block with automatic `bin/mcp-actor.ts` wiring via `DISPATCH_NEXT_LAUNCH_TOKEN`, supporting both `interactive` and `oneshot` (persisting a private `0600` markdown artifact and auto-closing) modes.
+- **Readiness gate**: Waits up to `readinessTimeoutMs` (default 30s) for `SessionStart` hook capture (corroborated with OSC 7577 `program_resume_records` / OSC 7501 when present). If startup stalls on a trust or auth prompt, Dispatch leaves the screen untouched and returns `firstMessageSent: false`.
+- **Parent/child worker ownership (`src/runtime/worker-ownership.ts`)**: Persists orchestrator/child links with `--outlive-parent` semantics so parents receive inbox notices when children block or exit, and non-outliving children can be torn down when their parent exits.
+- **Tiered output visibility (`runtime.agent.output`)**: `message.reply` remains primary (`mode: 'reply'`), with opt-in bounded last-turn `transcript_path` reads (`mode: 'transcript'`, refusing symlinks and hard-capped at 64 KiB, off by default on list/hook endpoints) and explicit `com.superlogical.terminal.format` debug inspection (`mode: 'screen'`).
+
 ## Multi-provider OSC 7501 activity and OSC 7577 resume corroboration
 
 [DIS-134](https://linear.app/outfitter/issue/DIS-134) introduced `runtime.workspace.activity` and `runtime.workspace.jump` for interactive `agy` panes, and [DIS-143](https://linear.app/outfitter/issue/DIS-143) generalizes both across Codex, Claude, and Antigravity:

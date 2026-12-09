@@ -2,8 +2,10 @@ import * as Trails from '@ontrails/core';
 import { z } from 'zod';
 
 import { ACTOR_MCP_CONTEXT_KEY } from './messaging/context.js';
+import { resolveActorByLaunchToken } from './runtime/codex-start.js';
 import type { BoundActor } from './services/actor.js';
 import { identityStoreResource } from './services/identity.js';
+import type { IdentityStore } from './store/identity/store.js';
 import { createActorInboxList } from './trails/inbox-list.js';
 import {
   createActorMessageAck,
@@ -51,9 +53,30 @@ export type ActorMcpBoundary = Readonly<{
 }>;
 
 export const createActorMcpBoundary = (
-  env: Record<string, string | undefined>
+  env: Record<string, string | undefined>,
+  options: Readonly<{ identity?: IdentityStore }> = {}
 ): Trails.Result<ActorMcpBoundary, Trails.ValidationError> => {
-  const parsed = actorEnvironmentSchema.safeParse(env);
+  const launchToken = env.DISPATCH_NEXT_LAUNCH_TOKEN?.trim();
+  let effectiveEnv = env;
+  if (
+    !env.DISPATCH_NEXT_ACTOR_ID &&
+    launchToken &&
+    launchToken.length > 0 &&
+    options.identity !== undefined
+  ) {
+    const resolved = resolveActorByLaunchToken(options.identity, launchToken);
+    if (resolved !== null) {
+      effectiveEnv = {
+        ...env,
+        DISPATCH_NEXT_ACTOR_GENERATION: String(resolved.generation),
+        DISPATCH_NEXT_ACTOR_ID: resolved.actorId,
+        DISPATCH_NEXT_ACTOR_NATIVE_ID: resolved.nativeConversationId,
+        DISPATCH_NEXT_ACTOR_PROFILE: resolved.profileKey,
+        DISPATCH_NEXT_ACTOR_PROVIDER: resolved.provider,
+      };
+    }
+  }
+  const parsed = actorEnvironmentSchema.safeParse(effectiveEnv);
   if (!parsed.success) {
     return Trails.Result.err(
       new Trails.ValidationError(

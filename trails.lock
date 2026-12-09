@@ -6,7 +6,7 @@
     "entities": 0,
     "resources": 1,
     "signals": 0,
-    "trails": 29
+    "trails": 31
   },
   "topoGraph": {
     "activationGraph": {
@@ -4588,6 +4588,451 @@
             "runtime",
             "stationId",
             "workspace"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "runtime",
+            "agent",
+            "output"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "runtime",
+                "agent",
+                "output"
+              ],
+              "source": "derived",
+              "target": "runtime.agent.output"
+            }
+          ]
+        },
+        "description": "Read tiered agent output: actor reply (primary), opt-in bounded last turn from transcript_path, or explicit Rex terminal.format screen debug",
+        "exampleCount": 0,
+        "id": "runtime.agent.output",
+        "input": {
+          "properties": {
+            "blockId": {
+              "description": "Target Rex block ID when mode is screen",
+              "type": "string"
+            },
+            "conversationId": {
+              "description": "Target canonical conversation ID when mode is reply",
+              "type": "string"
+            },
+            "maxBytes": {
+              "description": "Maximum UTF-8 bytes returned for transcript or screen modes",
+              "type": "number"
+            },
+            "mode": {
+              "default": "reply",
+              "description": "Tiered output read: reply (actor MCP message.reply primary), transcript (opt-in bounded last turn), or screen (explicit Rex terminal.format debug)",
+              "enum": [
+                "reply",
+                "transcript",
+                "screen"
+              ],
+              "type": "string"
+            },
+            "stationId": {
+              "description": "Exact station with an existing Dispatch-owned Rex workspace",
+              "type": "string"
+            },
+            "transcriptPath": {
+              "description": "Local provider transcript JSONL path when mode is transcript",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "intent": "read",
+        "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
+        "output": {
+          "anyOf": [
+            {
+              "properties": {
+                "messageId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source": {
+                  "const": "reply"
+                },
+                "text": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "messageId",
+                "source",
+                "text"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "bytesRead": {
+                  "type": "number"
+                },
+                "source": {
+                  "const": "transcript"
+                },
+                "text": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "truncated": {
+                  "type": "boolean"
+                },
+                "turnId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "bytesRead",
+                "source",
+                "text",
+                "truncated",
+                "turnId"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "blockId": {
+                  "type": "string"
+                },
+                "liveScreenOnly": {
+                  "type": "boolean"
+                },
+                "sessionId": {
+                  "type": "string"
+                },
+                "source": {
+                  "const": "screen"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "truncated": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "blockId",
+                "liveScreenOnly",
+                "sessionId",
+                "source",
+                "text",
+                "truncated"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "runtime",
+            "agent",
+            "start"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "runtime",
+                "agent",
+                "start"
+              ],
+              "source": "derived",
+              "target": "runtime.agent.start"
+            }
+          ]
+        },
+        "description": "Cold-start a fresh Codex worker in a detached or minimized-float Rex block with readiness gating, actor-MCP wiring, and parent ownership",
+        "exampleCount": 0,
+        "id": "runtime.agent.start",
+        "idempotent": true,
+        "input": {
+          "properties": {
+            "confirm": {
+              "description": "Confirm authority to cold-start a new Codex worker",
+              "type": "boolean"
+            },
+            "cwd": {
+              "description": "Canonical absolute working directory for the new Codex worker",
+              "type": "string"
+            },
+            "idempotencyKey": {
+              "description": "Stable idempotency key for this cold-start invocation",
+              "type": "string"
+            },
+            "initialPrompt": {
+              "description": "Optional opening prompt delivered only after the readiness gate succeeds",
+              "type": "string"
+            },
+            "mode": {
+              "default": "interactive",
+              "description": "Worker mode: interactive (stays open) or oneshot (persists markdown artifact and auto-closes)",
+              "enum": [
+                "interactive",
+                "oneshot"
+              ],
+              "type": "string"
+            },
+            "oneshotWaitMs": {
+              "default": 15000,
+              "description": "Maximum short sync wait for oneshot output before closing",
+              "type": "number"
+            },
+            "operatorReference": {
+              "description": "Reference to operator approval for starting this worker",
+              "type": "string"
+            },
+            "outliveParent": {
+              "default": false,
+              "description": "When true, keep this child worker running after its parent conversation ends",
+              "type": "boolean"
+            },
+            "parentConversationId": {
+              "description": "Optional orchestrating parent conversation that owns this child",
+              "type": "string"
+            },
+            "placement": {
+              "default": "detached",
+              "description": "Initial Rex placement: detached (headless block), float (minimized floating layer), or window",
+              "enum": [
+                "detached",
+                "float",
+                "window"
+              ],
+              "type": "string"
+            },
+            "readinessTimeoutMs": {
+              "default": 30000,
+              "description": "Readiness gate deadline waiting for SessionStart / OSC 7501 before returning firstMessageSent: false",
+              "type": "number"
+            },
+            "stationId": {
+              "description": "Exact station with an existing Dispatch-owned Rex workspace",
+              "type": "string"
+            }
+          },
+          "required": [
+            "confirm",
+            "cwd",
+            "idempotencyKey",
+            "operatorReference",
+            "stationId"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
+        "output": {
+          "properties": {
+            "artifactPath": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "blockId": {
+              "type": "string"
+            },
+            "canonicalConversationId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "created": {
+              "type": "boolean"
+            },
+            "cwd": {
+              "type": "string"
+            },
+            "firstMessageSent": {
+              "type": "boolean"
+            },
+            "generation": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "launchToken": {
+              "type": "string"
+            },
+            "layerId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mode": {
+              "enum": [
+                "interactive",
+                "oneshot"
+              ],
+              "type": "string"
+            },
+            "nativeSessionId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "outliveParent": {
+              "type": "boolean"
+            },
+            "parentConversationId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "placement": {
+              "enum": [
+                "detached",
+                "float",
+                "window"
+              ],
+              "type": "string"
+            },
+            "processGeneration": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "processPid": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "readiness": {
+              "enum": [
+                "ready",
+                "timed_out"
+              ],
+              "type": "string"
+            },
+            "stationId": {
+              "type": "string"
+            },
+            "windowId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "artifactPath",
+            "blockId",
+            "canonicalConversationId",
+            "created",
+            "cwd",
+            "firstMessageSent",
+            "generation",
+            "launchToken",
+            "layerId",
+            "mode",
+            "nativeSessionId",
+            "outliveParent",
+            "parentConversationId",
+            "placement",
+            "processGeneration",
+            "processPid",
+            "readiness",
+            "stationId",
+            "windowId"
           ],
           "type": "object"
         },
@@ -9640,6 +10085,403 @@
           "trailId": "runtime.agent.launch"
         },
         {
+          "description": "Read tiered agent output: actor reply (primary), opt-in bounded last turn from transcript_path, or explicit Rex terminal.format screen debug",
+          "exportName": "runtimeAgentOutput",
+          "input": {
+            "properties": {
+              "blockId": {
+                "description": "Target Rex block ID when mode is screen",
+                "type": "string"
+              },
+              "conversationId": {
+                "description": "Target canonical conversation ID when mode is reply",
+                "type": "string"
+              },
+              "maxBytes": {
+                "description": "Maximum UTF-8 bytes returned for transcript or screen modes",
+                "type": "number"
+              },
+              "mode": {
+                "default": "reply",
+                "description": "Tiered output read: reply (actor MCP message.reply primary), transcript (opt-in bounded last turn), or screen (explicit Rex terminal.format debug)",
+                "enum": [
+                  "reply",
+                  "transcript",
+                  "screen"
+                ],
+                "type": "string"
+              },
+              "stationId": {
+                "description": "Exact station with an existing Dispatch-owned Rex workspace",
+                "type": "string"
+              },
+              "transcriptPath": {
+                "description": "Local provider transcript JSONL path when mode is transcript",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "intent": "read",
+          "nameSource": "derived",
+          "output": {
+            "anyOf": [
+              {
+                "properties": {
+                  "messageId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "source": {
+                    "const": "reply"
+                  },
+                  "text": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "messageId",
+                  "source",
+                  "text"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "bytesRead": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "const": "transcript"
+                  },
+                  "text": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  },
+                  "turnId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "bytesRead",
+                  "source",
+                  "text",
+                  "truncated",
+                  "turnId"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "blockId": {
+                    "type": "string"
+                  },
+                  "liveScreenOnly": {
+                    "type": "boolean"
+                  },
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "const": "screen"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "blockId",
+                  "liveScreenOnly",
+                  "sessionId",
+                  "source",
+                  "text",
+                  "truncated"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "runtime.agent.output"
+        },
+        {
+          "description": "Cold-start a fresh Codex worker in a detached or minimized-float Rex block with readiness gating, actor-MCP wiring, and parent ownership",
+          "exportName": "runtimeAgentStart",
+          "input": {
+            "properties": {
+              "confirm": {
+                "description": "Confirm authority to cold-start a new Codex worker",
+                "type": "boolean"
+              },
+              "cwd": {
+                "description": "Canonical absolute working directory for the new Codex worker",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "description": "Stable idempotency key for this cold-start invocation",
+                "type": "string"
+              },
+              "initialPrompt": {
+                "description": "Optional opening prompt delivered only after the readiness gate succeeds",
+                "type": "string"
+              },
+              "mode": {
+                "default": "interactive",
+                "description": "Worker mode: interactive (stays open) or oneshot (persists markdown artifact and auto-closes)",
+                "enum": [
+                  "interactive",
+                  "oneshot"
+                ],
+                "type": "string"
+              },
+              "oneshotWaitMs": {
+                "default": 15000,
+                "description": "Maximum short sync wait for oneshot output before closing",
+                "type": "number"
+              },
+              "operatorReference": {
+                "description": "Reference to operator approval for starting this worker",
+                "type": "string"
+              },
+              "outliveParent": {
+                "default": false,
+                "description": "When true, keep this child worker running after its parent conversation ends",
+                "type": "boolean"
+              },
+              "parentConversationId": {
+                "description": "Optional orchestrating parent conversation that owns this child",
+                "type": "string"
+              },
+              "placement": {
+                "default": "detached",
+                "description": "Initial Rex placement: detached (headless block), float (minimized floating layer), or window",
+                "enum": [
+                  "detached",
+                  "float",
+                  "window"
+                ],
+                "type": "string"
+              },
+              "readinessTimeoutMs": {
+                "default": 30000,
+                "description": "Readiness gate deadline waiting for SessionStart / OSC 7501 before returning firstMessageSent: false",
+                "type": "number"
+              },
+              "stationId": {
+                "description": "Exact station with an existing Dispatch-owned Rex workspace",
+                "type": "string"
+              }
+            },
+            "required": [
+              "confirm",
+              "cwd",
+              "idempotencyKey",
+              "operatorReference",
+              "stationId"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "artifactPath": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "blockId": {
+                "type": "string"
+              },
+              "canonicalConversationId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created": {
+                "type": "boolean"
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "firstMessageSent": {
+                "type": "boolean"
+              },
+              "generation": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "launchToken": {
+                "type": "string"
+              },
+              "layerId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "mode": {
+                "enum": [
+                  "interactive",
+                  "oneshot"
+                ],
+                "type": "string"
+              },
+              "nativeSessionId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outliveParent": {
+                "type": "boolean"
+              },
+              "parentConversationId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "placement": {
+                "enum": [
+                  "detached",
+                  "float",
+                  "window"
+                ],
+                "type": "string"
+              },
+              "processGeneration": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "processPid": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "readiness": {
+                "enum": [
+                  "ready",
+                  "timed_out"
+                ],
+                "type": "string"
+              },
+              "stationId": {
+                "type": "string"
+              },
+              "windowId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "artifactPath",
+              "blockId",
+              "canonicalConversationId",
+              "created",
+              "cwd",
+              "firstMessageSent",
+              "generation",
+              "launchToken",
+              "layerId",
+              "mode",
+              "nativeSessionId",
+              "outliveParent",
+              "parentConversationId",
+              "placement",
+              "processGeneration",
+              "processPid",
+              "readiness",
+              "stationId",
+              "windowId"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "runtime.agent.start"
+        },
+        {
           "description": "Launch or reload one named Antigravity session through the local agy CLI",
           "exportName": "runtimeAntigravityLaunch",
           "input": {
@@ -10489,6 +11331,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "a0922af68ef6cf03254384983982776a83f8bf0f627ce673ea7896d734623c15",
+  "topoGraphHash": "9459e3c3437fb3cf475a09eba58c84ae4a5db28583aac69abb9eed47ea4ccf6e",
   "version": 5
 }
