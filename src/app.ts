@@ -8,6 +8,7 @@ import * as agentStop from './trails/agent-stop.js';
 import * as antigravity from './trails/antigravity.js';
 import * as codexStart from './trails/codex-start.js';
 import * as eventRead from './trails/event-read.js';
+import * as eventWait from './trails/event-wait.js';
 import * as managedLaunch from './trails/managed-launch.js';
 import * as managedReconcile from './trails/managed-reconcile.js';
 import * as messageDeliver from './trails/message-deliver.js';
@@ -25,6 +26,7 @@ export const app = topo(
   identityResources,
   agentRead,
   eventRead,
+  eventWait,
   observationImport,
   agentAdmin,
   antigravity,

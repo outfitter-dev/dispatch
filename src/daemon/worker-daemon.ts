@@ -1,11 +1,13 @@
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 import { deliverCodexMessage } from '../delivery/codex.js';
 import type { CodexQueueSubmitter } from '../delivery/codex.js';
-import { importHookFile } from '../ingress/hook-file.js';
+import {
+  canonicalHookSourceKey,
+  importHookFile,
+} from '../ingress/hook-file.js';
 import { isCodexQueueThreadId } from '../providers/codex-queue.js';
 import type { AgentStopClient } from '../runtime/agent-stop.js';
 import {
@@ -372,13 +374,9 @@ export const startWorkerDaemon = (
     let errors = 0;
     for (const filePath of files) {
       const day = dayFromPath(filePath);
-      const pathHash = createHash('sha256')
-        .update(resolve(filePath), 'utf-8')
-        .digest('hex')
-        .slice(0, 12);
       for (const provider of HOOK_PROVIDERS) {
         const result = importHookFile(observations, {
-          key: `daemon:${provider}:${day}:${pathHash}`,
+          key: canonicalHookSourceKey(provider, filePath, day),
           path: filePath,
           profileKey: 'default',
           provider,

@@ -6,7 +6,7 @@
     "entities": 0,
     "resources": 1,
     "signals": 0,
-    "trails": 32
+    "trails": 33
   },
   "topoGraph": {
     "activationGraph": {
@@ -2259,6 +2259,324 @@
             "events",
             "nextCursor",
             "throughSequence"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "event",
+            "wait"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "event",
+                "wait"
+              ],
+              "source": "derived",
+              "target": "event.wait"
+            }
+          ]
+        },
+        "description": "Wait up to a bounded check-in timeout for an agent or its owned children to reach exact lifecycle states (completion_seq-aware)",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "error": "NotFoundError",
+            "input": {
+              "agentId": "rs_00000000000000000000000001",
+              "timeoutMs": 50,
+              "until": [
+                "done",
+                "blocked",
+                "exited"
+              ]
+            },
+            "kind": "error",
+            "name": "Unknown agent wait",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "event.wait",
+        "input": {
+          "properties": {
+            "afterCompletionSeq": {
+              "description": "Require completion_seq strictly greater than this value when matching done",
+              "type": "number"
+            },
+            "agentId": {
+              "description": "Exact canonical agent conversation ID (or parent ID with children)",
+              "type": "string"
+            },
+            "children": {
+              "description": "Wait on owned child workers of agentId (all or any)",
+              "enum": [
+                "all",
+                "any"
+              ],
+              "type": "string"
+            },
+            "includeScreen": {
+              "default": false,
+              "description": "Explicitly capture com.superlogical.terminal.format debug screen output on return",
+              "type": "boolean"
+            },
+            "includeTranscript": {
+              "default": false,
+              "description": "Opt-in bounded read of the last assistant turn from transcript_path on return",
+              "type": "boolean"
+            },
+            "pollIntervalMs": {
+              "default": 150,
+              "description": "Polling interval in milliseconds while waiting",
+              "type": "number"
+            },
+            "timeoutMs": {
+              "default": 30000,
+              "description": "Bounded check-in timeout; returns timedOut: true with handle and current state without stopping the worker",
+              "type": "number"
+            },
+            "until": {
+              "default": [
+                "done",
+                "blocked",
+                "exited"
+              ],
+              "description": "Exact target lifecycle states to match (never matches unknown unless explicitly included)",
+              "items": {
+                "enum": [
+                  "blocked",
+                  "done",
+                  "exited",
+                  "idle",
+                  "interrupted",
+                  "unknown",
+                  "working"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "agentId"
+          ],
+          "type": "object"
+        },
+        "intent": "read",
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "children": {
+              "items": {
+                "properties": {
+                  "blockId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "completionSeq": {
+                    "type": "number"
+                  },
+                  "conversationId": {
+                    "type": "string"
+                  },
+                  "lastSeenCompletionSeq": {
+                    "type": "number"
+                  },
+                  "matched": {
+                    "type": "boolean"
+                  },
+                  "screenText": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "sessionId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "state": {
+                    "enum": [
+                      "blocked",
+                      "done",
+                      "exited",
+                      "idle",
+                      "interrupted",
+                      "unknown",
+                      "working"
+                    ],
+                    "type": "string"
+                  },
+                  "transcriptText": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "blockId",
+                  "completionSeq",
+                  "conversationId",
+                  "lastSeenCompletionSeq",
+                  "matched",
+                  "sessionId",
+                  "state"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "elapsedMs": {
+              "type": "number"
+            },
+            "matched": {
+              "type": "boolean"
+            },
+            "mode": {
+              "enum": [
+                "children_all",
+                "children_any",
+                "single"
+              ],
+              "type": "string"
+            },
+            "target": {
+              "properties": {
+                "blockId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "completionSeq": {
+                  "type": "number"
+                },
+                "conversationId": {
+                  "type": "string"
+                },
+                "lastSeenCompletionSeq": {
+                  "type": "number"
+                },
+                "matched": {
+                  "type": "boolean"
+                },
+                "screenText": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sessionId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "enum": [
+                    "blocked",
+                    "done",
+                    "exited",
+                    "idle",
+                    "interrupted",
+                    "unknown",
+                    "working"
+                  ],
+                  "type": "string"
+                },
+                "transcriptText": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "blockId",
+                "completionSeq",
+                "conversationId",
+                "lastSeenCompletionSeq",
+                "matched",
+                "sessionId",
+                "state"
+              ],
+              "type": "object"
+            },
+            "timedOut": {
+              "type": "boolean"
+            },
+            "until": {
+              "items": {
+                "enum": [
+                  "blocked",
+                  "done",
+                  "exited",
+                  "idle",
+                  "interrupted",
+                  "unknown",
+                  "working"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "children",
+            "elapsedMs",
+            "matched",
+            "mode",
+            "target",
+            "timedOut",
+            "until"
           ],
           "type": "object"
         },
@@ -8403,6 +8721,286 @@
           "trailId": "event.list"
         },
         {
+          "description": "Wait up to a bounded check-in timeout for an agent or its owned children to reach exact lifecycle states (completion_seq-aware)",
+          "exportName": "eventWait",
+          "input": {
+            "properties": {
+              "afterCompletionSeq": {
+                "description": "Require completion_seq strictly greater than this value when matching done",
+                "type": "number"
+              },
+              "agentId": {
+                "description": "Exact canonical agent conversation ID (or parent ID with children)",
+                "type": "string"
+              },
+              "children": {
+                "description": "Wait on owned child workers of agentId (all or any)",
+                "enum": [
+                  "all",
+                  "any"
+                ],
+                "type": "string"
+              },
+              "includeScreen": {
+                "default": false,
+                "description": "Explicitly capture com.superlogical.terminal.format debug screen output on return",
+                "type": "boolean"
+              },
+              "includeTranscript": {
+                "default": false,
+                "description": "Opt-in bounded read of the last assistant turn from transcript_path on return",
+                "type": "boolean"
+              },
+              "pollIntervalMs": {
+                "default": 150,
+                "description": "Polling interval in milliseconds while waiting",
+                "type": "number"
+              },
+              "timeoutMs": {
+                "default": 30000,
+                "description": "Bounded check-in timeout; returns timedOut: true with handle and current state without stopping the worker",
+                "type": "number"
+              },
+              "until": {
+                "default": [
+                  "done",
+                  "blocked",
+                  "exited"
+                ],
+                "description": "Exact target lifecycle states to match (never matches unknown unless explicitly included)",
+                "items": {
+                  "enum": [
+                    "blocked",
+                    "done",
+                    "exited",
+                    "idle",
+                    "interrupted",
+                    "unknown",
+                    "working"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "agentId"
+            ],
+            "type": "object"
+          },
+          "intent": "read",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "children": {
+                "items": {
+                  "properties": {
+                    "blockId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "completionSeq": {
+                      "type": "number"
+                    },
+                    "conversationId": {
+                      "type": "string"
+                    },
+                    "lastSeenCompletionSeq": {
+                      "type": "number"
+                    },
+                    "matched": {
+                      "type": "boolean"
+                    },
+                    "screenText": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sessionId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "enum": [
+                        "blocked",
+                        "done",
+                        "exited",
+                        "idle",
+                        "interrupted",
+                        "unknown",
+                        "working"
+                      ],
+                      "type": "string"
+                    },
+                    "transcriptText": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "blockId",
+                    "completionSeq",
+                    "conversationId",
+                    "lastSeenCompletionSeq",
+                    "matched",
+                    "sessionId",
+                    "state"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "elapsedMs": {
+                "type": "number"
+              },
+              "matched": {
+                "type": "boolean"
+              },
+              "mode": {
+                "enum": [
+                  "children_all",
+                  "children_any",
+                  "single"
+                ],
+                "type": "string"
+              },
+              "target": {
+                "properties": {
+                  "blockId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "completionSeq": {
+                    "type": "number"
+                  },
+                  "conversationId": {
+                    "type": "string"
+                  },
+                  "lastSeenCompletionSeq": {
+                    "type": "number"
+                  },
+                  "matched": {
+                    "type": "boolean"
+                  },
+                  "screenText": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "sessionId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "state": {
+                    "enum": [
+                      "blocked",
+                      "done",
+                      "exited",
+                      "idle",
+                      "interrupted",
+                      "unknown",
+                      "working"
+                    ],
+                    "type": "string"
+                  },
+                  "transcriptText": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "blockId",
+                  "completionSeq",
+                  "conversationId",
+                  "lastSeenCompletionSeq",
+                  "matched",
+                  "sessionId",
+                  "state"
+                ],
+                "type": "object"
+              },
+              "timedOut": {
+                "type": "boolean"
+              },
+              "until": {
+                "items": {
+                  "enum": [
+                    "blocked",
+                    "done",
+                    "exited",
+                    "idle",
+                    "interrupted",
+                    "unknown",
+                    "working"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "children",
+              "elapsedMs",
+              "matched",
+              "mode",
+              "target",
+              "timedOut",
+              "until"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "event.wait"
+        },
+        {
           "description": "List a bounded page from one actor inbox as a local operator",
           "exportName": "inboxList",
           "input": {
@@ -11786,6 +12384,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "b899874e33e9bf57f56bd4a9c206abf34776b83e91f8a31769a6c8b7788a27d1",
+  "topoGraphHash": "c0bebbba18ff5d9f9097458eb8bea575f2a6f005b22c7ca78c03144df1860cdd",
   "version": 5
 }

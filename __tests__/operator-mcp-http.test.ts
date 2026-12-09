@@ -1,0 +1,417 @@
+import { describe, expect, test } from 'bun:test';
+
+import { deriveMcpToolName } from '@ontrails/core';
+
+import { registerAgent } from '../src/admin/store.js';
+import {
+  startOperatorMcpHttpServer,
+  validateBindHostname,
+  verifyBearerToken,
+} from '../src/http/operator-mcp.js';
+import { operatorHttpMcpAllowlist } from '../src/mcp-boundary.js';
+import {
+  buildClaudeHttpMcpSetupArgs,
+  buildCodexHttpMcpSetupArgs,
+  buildRexForwardArgs,
+} from '../src/runtime/rex-tunnel.js';
+import { openIdentityStore } from '../src/store/identity/store.js';
+import { ObservationStore } from '../src/store/observations/store.js';
+
+const TEST_BEARER_TOKEN = 'dispatch-test-bearer-token-0123456789abcdef';
+const WORKER_UUID = '018f1f04-95d1-7b31-b90f-fdfb913ad951';
+const OPERATOR_UUID = '018f1f04-95d1-7b31-b90f-fdfb913ad952';
+
+const parseMcpResponseBody = async (
+  response: Response
+): Promise<Record<string, unknown>> => {
+  const contentType = response.headers.get('content-type') ?? '';
+  const text = await response.text();
+  if (contentType.includes('text/event-stream')) {
+    const dataLines = text
+      .split('\n')
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice('data:'.length).trim())
+      .filter((line) => line.length > 0);
+    const last = dataLines.at(-1);
+    if (last === undefined) {
+      throw new Error(`Empty SSE stream response: ${text}`);
+    }
+    return JSON.parse(last) as Record<string, unknown>;
+  }
+  return JSON.parse(text) as Record<string, unknown>;
+};
+
+const postMcpJsonRpc = async (
+  url: string,
+  payload: Record<string, unknown>,
+  options: { bearerToken?: string; sessionId?: string } = {}
+): Promise<{
+  body: Record<string, unknown>;
+  sessionId: string | null;
+  status: number;
+}> => {
+  const headers: Record<string, string> = {
+    accept: 'application/json, text/event-stream',
+    'content-type': 'application/json',
+  };
+  if (options.bearerToken !== undefined) {
+    headers.authorization = `Bearer ${options.bearerToken}`;
+  }
+  if (options.sessionId !== undefined) {
+    headers['mcp-session-id'] = options.sessionId;
+  }
+  const response = await fetch(url, {
+    body: JSON.stringify(payload),
+    headers,
+    method: 'POST',
+  });
+  const sessionId = response.headers.get('mcp-session-id');
+  const body =
+    response.status === 202 ? {} : await parseMcpResponseBody(response);
+  return { body, sessionId, status: response.status };
+};
+
+describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (DIS-147)', () => {
+  test('enforces timing-safe bearer verification and refuses wildcard bind addresses', async () => {
+    expect(
+      await verifyBearerToken(`Bearer ${TEST_BEARER_TOKEN}`, TEST_BEARER_TOKEN)
+    ).toBe(true);
+    expect(await verifyBearerToken(null, TEST_BEARER_TOKEN)).toBe(false);
+    expect(
+      await verifyBearerToken('Basic dXNlcjpwYXNz', TEST_BEARER_TOKEN)
+    ).toBe(false);
+    expect(await verifyBearerToken('Bearer short', TEST_BEARER_TOKEN)).toBe(
+      false
+    );
+    expect(
+      await verifyBearerToken(
+        `Bearer ${TEST_BEARER_TOKEN.slice(0, -1)}X`,
+        TEST_BEARER_TOKEN
+      )
+    ).toBe(false);
+
+    expect(validateBindHostname('127.0.0.1').isOk()).toBe(true);
+    expect(validateBindHostname('100.64.0.12').isOk()).toBe(true);
+    expect(validateBindHostname('0.0.0.0').isErr()).toBe(true);
+    expect(validateBindHostname('::').isErr()).toBe(true);
+    expect(validateBindHostname('[::]').isErr()).toBe(true);
+  });
+
+  test('builds valid rex forward and Codex/Claude HTTP MCP setup commands', () => {
+    const fwd = buildRexForwardArgs({
+      localPort: 7820,
+      remotePort: 7820,
+      server: 'mini',
+    }).unwrap();
+    expect(fwd).toEqual([
+      '--server',
+      'mini',
+      'forward',
+      '-L',
+      '127.0.0.1:7820:127.0.0.1:7820',
+    ]);
+    expect(
+      buildRexForwardArgs({
+        localHost: '0.0.0.0',
+        localPort: 7820,
+        remotePort: 7820,
+        server: 'mini',
+      }).isErr()
+    ).toBe(true);
+
+    expect(
+      buildCodexHttpMcpSetupArgs({ url: 'http://127.0.0.1:7820/mcp' })
+    ).toContain('--bearer-token-env-var');
+    expect(
+      buildClaudeHttpMcpSetupArgs({ url: 'http://127.0.0.1:7820/mcp' })
+    ).toContain('--transport');
+  });
+
+  test('serves full CLI/MCP parity over Streamable HTTP for both Codex CLI and Claude Code bearer clients', async () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    const observations = new ObservationStore(identity);
+    const station = identity.ensureStation({ name: 'local' }).unwrap();
+    const worker = registerAgent(identity, {
+      nativeSessionId: WORKER_UUID,
+      profileKey: 'default',
+      provider: 'codex',
+      stationId: station.id,
+    }).unwrap();
+    const operator = registerAgent(identity, {
+      nativeSessionId: OPERATOR_UUID,
+      profileKey: 'dispatch-operator',
+      provider: 'codex',
+      stationId: station.id,
+    }).unwrap();
+
+    // Seed a completed turn so event.wait matches 'done'.
+    const nowIso = new Date().toISOString();
+    const nativeKey = {
+      nativeConversationId: WORKER_UUID,
+      profileKey: 'default',
+      provider: 'codex' as const,
+      stationId: station.id,
+    };
+    observations
+      .recordNativeObservation({
+        envelope: {
+          captured_at: nowIso,
+          hook_event_name: 'UserPromptSubmit',
+          schema_version: 1,
+          session_id: WORKER_UUID,
+          source: 'codex',
+        },
+        nativeKey,
+      })
+      .unwrap();
+    observations
+      .recordNativeObservation({
+        envelope: {
+          captured_at: nowIso,
+          hook_event_name: 'Stop',
+          schema_version: 1,
+          session_id: WORKER_UUID,
+          source: 'codex',
+        },
+        nativeKey,
+      })
+      .unwrap();
+
+    const server = startOperatorMcpHttpServer({
+      bearerToken: TEST_BEARER_TOKEN,
+      hostname: '127.0.0.1',
+      identity,
+      port: 0,
+    }).unwrap();
+
+    try {
+      // 1. Missing and wrong bearer tokens are refused with 401.
+      const missingAuth = await postMcpJsonRpc(server.mcpUrl, {
+        id: 1,
+        jsonrpc: '2.0',
+        method: 'tools/list',
+      });
+      expect(missingAuth.status).toBe(401);
+
+      const wrongAuth = await postMcpJsonRpc(
+        server.mcpUrl,
+        { id: 2, jsonrpc: '2.0', method: 'tools/list' },
+        { bearerToken: 'wrong-bearer-token-0123456789abcdef' }
+      );
+      expect(wrongAuth.status).toBe(401);
+
+      // 2. Codex CLI-style Streamable HTTP client (bearer token from env).
+      const codexInit = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'initialize',
+          params: {
+            capabilities: {},
+            clientInfo: { name: 'codex-cli', version: '0.172.0' },
+            protocolVersion: '2025-03-26',
+          },
+        },
+        { bearerToken: TEST_BEARER_TOKEN }
+      );
+      expect(codexInit.status).toBe(200);
+      expect(codexInit.body.error).toBeUndefined();
+
+      const toolsRes = await postMcpJsonRpc(
+        server.mcpUrl,
+        { id: 2, jsonrpc: '2.0', method: 'tools/list', params: {} },
+        {
+          bearerToken: TEST_BEARER_TOKEN,
+          sessionId: codexInit.sessionId ?? undefined,
+        }
+      );
+      expect(toolsRes.status).toBe(200);
+      const resultObj = toolsRes.body.result as {
+        tools: { name: string }[];
+      };
+      const toolNames = new Set(resultObj.tools.map((t) => t.name));
+      // Verify full CLI/MCP parity across all 16 operator trails!
+      for (const expectedTrail of operatorHttpMcpAllowlist) {
+        const expectedToolName = deriveMcpToolName(
+          'dispatch-next',
+          expectedTrail
+        );
+        expect(toolNames.has(expectedToolName)).toBe(true);
+      }
+
+      // 3. Claude Code-style HTTP MCP client calling message.send + event.wait + runtime.agent.output.
+      const claudeInit = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 10,
+          jsonrpc: '2.0',
+          method: 'initialize',
+          params: {
+            capabilities: {},
+            clientInfo: { name: 'claude-code', version: '2.1.0' },
+            protocolVersion: '2025-03-26',
+          },
+        },
+        { bearerToken: TEST_BEARER_TOKEN }
+      );
+      expect(claudeInit.status).toBe(200);
+      const claudeSid = claudeInit.sessionId ?? undefined;
+
+      const sendToolName = deriveMcpToolName('dispatch-next', 'message.send');
+      const sentCall = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 11,
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: {
+            arguments: {
+              activation: 'inbox_only',
+              actorId: operator.canonicalConversationId,
+              body: 'Remote check-in from Claude Code HTTP MCP',
+              idempotencyKey: 'http-mcp-send-1',
+              recipientReference: worker.canonicalConversationId,
+              stationId: station.id,
+            },
+            name: sendToolName,
+          },
+        },
+        { bearerToken: TEST_BEARER_TOKEN, sessionId: claudeSid }
+      );
+      expect(sentCall.status).toBe(200);
+      expect(sentCall.body.error).toBeUndefined();
+
+      const waitToolName = deriveMcpToolName('dispatch-next', 'event.wait');
+      const waitCall = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 12,
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: {
+            arguments: {
+              agentId: worker.canonicalConversationId,
+              timeoutMs: 100,
+              until: ['done'],
+            },
+            name: waitToolName,
+          },
+        },
+        { bearerToken: TEST_BEARER_TOKEN, sessionId: claudeSid }
+      );
+      expect(waitCall.status).toBe(200);
+      const waitPayload = JSON.stringify(waitCall.body.result);
+      expect(waitPayload).toContain('"matched":true');
+      expect(waitPayload).toContain('"completionSeq":1');
+
+      // 4. Remote transcript mode refuses unenrolled paths outside observation records.
+      const outputToolName = deriveMcpToolName(
+        'dispatch-next',
+        'runtime.agent.output'
+      );
+      const deniedOutput = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 13,
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: {
+            arguments: {
+              mode: 'transcript',
+              transcriptPath: '/etc/hosts',
+            },
+            name: outputToolName,
+          },
+        },
+        { bearerToken: TEST_BEARER_TOKEN, sessionId: claudeSid }
+      );
+      expect(deniedOutput.status).toBe(200);
+      const deniedResult = deniedOutput.body.result as { isError?: boolean };
+      expect(deniedResult.isError).toBe(true);
+    } finally {
+      await server.stop();
+      identity.close();
+    }
+  });
+
+  test('refuses plaintext bearer bind on non-loopback host without TLS or explicit override', () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    try {
+      const denied = startOperatorMcpHttpServer({
+        bearerToken: TEST_BEARER_TOKEN,
+        hostname: '100.64.0.12',
+        identity,
+        port: 0,
+      });
+      expect(denied.isErr()).toBe(true);
+      if (denied.isErr()) {
+        expect(denied.error.message).toContain('plaintext');
+      }
+    } finally {
+      identity.close();
+    }
+  });
+
+  test('keeps HTTP streaming connection alive beyond Bun 10s default idle timeout for long event.wait', async () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    const station = identity.ensureStation({ name: 'long-wait-st' }).unwrap();
+    const worker = registerAgent(identity, {
+      nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad799',
+      profileKey: 'default',
+      provider: 'codex',
+      stationId: station.id,
+    }).unwrap();
+    const server = startOperatorMcpHttpServer({
+      bearerToken: TEST_BEARER_TOKEN,
+      identity,
+      port: 0,
+    }).unwrap();
+    try {
+      const init = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'initialize',
+          params: {
+            capabilities: {},
+            clientInfo: { name: 'codex-long-wait', version: '1.0.0' },
+            protocolVersion: '2025-03-26',
+          },
+        },
+        { bearerToken: TEST_BEARER_TOKEN }
+      );
+      expect(init.status).toBe(200);
+      const waitToolName = deriveMcpToolName('dispatch-next', 'event.wait');
+      const longWait = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 2,
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: {
+            arguments: {
+              agentId: worker.canonicalConversationId,
+              pollIntervalMs: 500,
+              timeoutMs: 11_500,
+              until: ['done'],
+            },
+            name: waitToolName,
+          },
+        },
+        {
+          bearerToken: TEST_BEARER_TOKEN,
+          sessionId: init.sessionId ?? undefined,
+        }
+      );
+      expect(longWait.status).toBe(200);
+      const payload = JSON.stringify(longWait.body.result);
+      expect(payload).toContain('"timedOut":true');
+      expect(payload).toContain('"matched":false');
+    } finally {
+      await server.stop();
+      identity.close();
+    }
+  }, 20_000);
+});

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { lstatSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 
 import {
   defaultHookStateDir,
@@ -8,20 +8,40 @@ import {
 } from '../src/daemon/worker-daemon.js';
 import { invocationId } from '../src/hosted/gateway.js';
 import { hostedSocketPath, startDispatchServer } from '../src/hosted/server.js';
+import { startOperatorMcpHttpServer } from '../src/http/operator-mcp.js';
+import type { OperatorMcpHttpServerHandle } from '../src/http/operator-mcp.js';
 import { identityStoreResource } from '../src/services/identity.js';
 import { validateIdentityId } from '../src/store/identity/ids.js';
 
 const [command, id, ...rest] = process.argv.slice(2);
 const {
+  DISPATCH_AUTO_DELIVERY_SENDERS: autoSendersRaw,
   DISPATCH_DRAFT_WAIT_MS: draftWaitRaw,
   DISPATCH_HOSTED_GATEWAY: gateway,
   DISPATCH_HOSTED_STATE_DIR: directory,
   DISPATCH_HOSTED_STATION_ID: station,
   DISPATCH_HOSTED_STATION_TOKEN: token,
+  DISPATCH_MCP_ALLOW_PLAINTEXT_NON_LOOPBACK: mcpAllowPlaintextRaw,
+  DISPATCH_MCP_ALLOWED_HOSTS: mcpAllowedHostsRaw,
+  DISPATCH_MCP_BEARER_TOKEN: mcpBearerToken,
+  DISPATCH_MCP_BIND: mcpBind,
+  DISPATCH_MCP_PORT: mcpPortRaw,
+  DISPATCH_MCP_TLS_CERT: mcpTlsCertPath,
+  DISPATCH_MCP_TLS_KEY: mcpTlsKeyPath,
   DISPATCH_POLL_MS: pollMsRaw,
   DISPATCH_REX_SERVER: rexServer,
   DISPATCH_STATION_NAME: stationName,
 } = process.env;
+
+const parseCsvList = (raw: string | undefined): string[] | undefined => {
+  if (raw === undefined || raw.trim().length === 0) {
+    return undefined;
+  }
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+};
 
 const parseOptionalNonNegativeInt = (
   raw: string | undefined
@@ -37,7 +57,11 @@ const parseOptionalNonNegativeInt = (
 };
 
 try {
-  if (command === 'worker' && id === undefined && rest.length === 0) {
+  if (
+    (command === 'worker' || command === 'mcp-http') &&
+    id === undefined &&
+    rest.length === 0
+  ) {
     const cwd = process.cwd();
     const opened = await identityStoreResource.create({
       config: undefined,
@@ -46,30 +70,71 @@ try {
       workspaceRoot: cwd,
     });
     const identity = opened.unwrap();
+    let mcpServer: OperatorMcpHttpServerHandle | null = null;
     try {
       const ensuredStation = identity
         .ensureStation({ name: stationName ?? 'local' })
         .unwrap();
-      const daemon = startWorkerDaemon({
-        draftQuietWindowMs: parseOptionalNonNegativeInt(draftWaitRaw),
-        hookStateDir: defaultHookStateDir(process.env),
-        identity,
-        pollIntervalMs: parseOptionalNonNegativeInt(pollMsRaw),
-        rexServer,
-        stationId: ensuredStation.id,
-      });
-      await daemon.runTick();
+      if (command === 'mcp-http' || mcpBearerToken !== undefined) {
+        if (!mcpBearerToken) {
+          throw new Error(
+            'Set DISPATCH_MCP_BEARER_TOKEN (minimum 24 characters) to serve the operator HTTP MCP endpoint'
+          );
+        }
+        const tls =
+          mcpTlsCertPath && mcpTlsKeyPath
+            ? {
+                cert: readFileSync(mcpTlsCertPath, 'utf-8'),
+                key: readFileSync(mcpTlsKeyPath, 'utf-8'),
+              }
+            : undefined;
+        mcpServer = startOperatorMcpHttpServer({
+          allowPlaintextNonLoopback:
+            mcpAllowPlaintextRaw === '1' || mcpAllowPlaintextRaw === 'true',
+          allowedHosts: parseCsvList(mcpAllowedHostsRaw),
+          bearerToken: mcpBearerToken,
+          hostname: mcpBind,
+          identity,
+          port: parseOptionalNonNegativeInt(mcpPortRaw),
+          tls,
+        }).unwrap();
+        process.stdout.write(
+          `Dispatch operator MCP listening on ${mcpServer.mcpUrl}\n`
+        );
+      }
+      const approvedList = parseCsvList(autoSendersRaw);
+      const daemon =
+        command === 'worker'
+          ? startWorkerDaemon({
+              approvedSenderActorIds:
+                approvedList === undefined ? undefined : new Set(approvedList),
+              draftQuietWindowMs: parseOptionalNonNegativeInt(draftWaitRaw),
+              hookStateDir: defaultHookStateDir(process.env),
+              identity,
+              pollIntervalMs: parseOptionalNonNegativeInt(pollMsRaw),
+              rexServer,
+              stationId: ensuredStation.id,
+            })
+          : null;
+      if (daemon !== null) {
+        await daemon.runTick();
+      }
       const shutdown = Promise.withResolvers<null>();
       process.once('SIGINT', () => shutdown.resolve(null));
       process.once('SIGTERM', () => shutdown.resolve(null));
       await shutdown.promise;
-      await daemon.stop();
+      if (daemon !== null) {
+        await daemon.stop();
+      }
     } finally {
+      if (mcpServer !== null) {
+        await mcpServer.stop();
+      }
       identity.close();
     }
   } else if (!directory || rest.length > 0) {
     throw new Error(
-      'Set DISPATCH_HOSTED_STATE_DIR and use serve, status, approve <invocation-id>, or run worker'
+      'Set DISPATCH_HOSTED_STATE_DIR and use serve, status, approve <invocation-id>, or run worker / mcp-http'
     );
   } else if (command === 'serve' && id === undefined) {
     if (!gateway || !token) {
