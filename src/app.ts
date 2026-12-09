@@ -4,6 +4,7 @@ import { z } from 'zod';
 import * as identityResources from './services/identity.js';
 import * as agentAdmin from './trails/agent-admin.js';
 import * as agentRead from './trails/agent-read.js';
+import * as agentStop from './trails/agent-stop.js';
 import * as antigravity from './trails/antigravity.js';
 import * as codexStart from './trails/codex-start.js';
 import * as eventRead from './trails/event-read.js';
@@ -32,6 +33,7 @@ export const app = topo(
   rexActivity,
   rexBlockLifecycle,
   codexStart,
+  agentStop,
   managedLaunch,
   managedReconcile,
   messageDeliver,

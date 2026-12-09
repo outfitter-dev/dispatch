@@ -7,7 +7,7 @@ import * as Trails from '@ontrails/core';
 import { openIdentityStore } from '../store/identity/store.js';
 import type { IdentityStore } from '../store/identity/store.js';
 
-const storePath = (
+export const resolveIdentityStorePath = (
   env: Record<string, string | undefined> | undefined
 ): string => {
   const configured = env?.DISPATCH_NEXT_DB;
@@ -54,7 +54,7 @@ const createStore = (
   env: Record<string, string | undefined> | undefined
 ): Trails.Result<IdentityStore, Error> => {
   try {
-    const path = storePath(env);
+    const path = resolveIdentityStorePath(env);
     mkdirSync(dirname(path), { mode: 0o700, recursive: true });
     const opened = openIdentityStore(path);
     return opened.isErr()

@@ -7,8 +7,14 @@ import { deliverCodexMessage } from '../delivery/codex.js';
 import type { CodexQueueSubmitter } from '../delivery/codex.js';
 import { importHookFile } from '../ingress/hook-file.js';
 import { isCodexQueueThreadId } from '../providers/codex-queue.js';
+import type { AgentStopClient } from '../runtime/agent-stop.js';
+import {
+  executeArmedTeardownIfPending,
+  getArmedTeardown,
+} from '../runtime/agent-stop.js';
 import type { ManagedReconcileClient } from '../runtime/managed-reconcile.js';
 import { inspectTerminalScreen } from '../runtime/output-visibility.js';
+import { createRexAgentStopClient } from '../runtime/rex-agent-stop.js';
 import type { RexCapabilities } from '../runtime/rex-capabilities.js';
 import { discoverRexCapabilities } from '../runtime/rex-capabilities.js';
 import {
@@ -97,6 +103,7 @@ export type WorkerDaemonOptions = Readonly<{
   spawnRexEvents?: (command: readonly string[]) => RexEventProcess;
   startRexEventStream?: boolean;
   stationId: string;
+  stopClient?: AgentStopClient;
   submitCodexQueue?: CodexQueueSubmitter;
 }>;
 
@@ -339,6 +346,14 @@ export const startWorkerDaemon = (
   let timer: ReturnType<typeof setInterval> | null = null;
   let rexStream: RexEventStreamHandle | null = null;
 
+  const resolveRexServer = (): string | null => {
+    if (options.rexServer !== undefined) {
+      return options.rexServer;
+    }
+    const workspace = getOwnedRexWorkspace(options.identity, options.stationId);
+    return workspace.isOk() ? workspace.value.server : null;
+  };
+
   const emitLifecycle = async (
     event: DispatchLifecycleEvent
   ): Promise<void> => {
@@ -379,6 +394,29 @@ export const startWorkerDaemon = (
     return { errors, files: files.length, ingested };
   };
 
+  const maybeRunArmedTeardown = async (
+    conversationId: string,
+    blockServer: string | undefined
+  ): Promise<void> => {
+    if (getArmedTeardown(options.identity, conversationId) === null) {
+      return;
+    }
+    const stopTargetServer = blockServer ?? resolveRexServer();
+    const stopClient =
+      options.stopClient ??
+      (stopTargetServer === null
+        ? null
+        : createRexAgentStopClient(stopTargetServer));
+    if (stopClient !== null) {
+      await executeArmedTeardownIfPending(
+        options.identity,
+        conversationId,
+        stopClient,
+        observations
+      );
+    }
+  };
+
   const emitNewObservationEvents = async (): Promise<number> => {
     const rows = database
       .query<ObservationRow, [number]>(
@@ -394,12 +432,10 @@ export const startWorkerDaemon = (
       lastObservedSequence = row.sequence;
       const detail = parseDetailJson(row.metadata_json);
       const kind = mapObservationToLifecycleKind(row.event_name);
-      if (kind === null) {
-        continue;
-      }
       if (
-        kind === 'session.blocked' &&
-        !isBlockingNotificationType(detail.notification_type)
+        kind === null ||
+        (kind === 'session.blocked' &&
+          !isBlockingNotificationType(detail.notification_type))
       ) {
         continue;
       }
@@ -433,6 +469,10 @@ export const startWorkerDaemon = (
         stationId: options.stationId,
       });
       emitted += 1;
+
+      if (row.conversation_id !== null && kind === 'session.turn_stopped') {
+        await maybeRunArmedTeardown(row.conversation_id, block?.server);
+      }
 
       if (
         row.conversation_id !== null &&
@@ -606,14 +646,6 @@ export const startWorkerDaemon = (
       }
     }
     return { deferred, delivered, emitted, probeFailures };
-  };
-
-  const resolveRexServer = (): string | null => {
-    if (options.rexServer !== undefined) {
-      return options.rexServer;
-    }
-    const workspace = getOwnedRexWorkspace(options.identity, options.stationId);
-    return workspace.isOk() ? workspace.value.server : null;
   };
 
   const handleRexEvent = async (event: RexEvent): Promise<void> => {
