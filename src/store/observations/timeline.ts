@@ -109,4 +109,52 @@ export class ObservationTimelineRepository {
       return Trails.Result.err(internalError('Could not list timeline', error));
     }
   }
+
+  listLatest(input: {
+    conversationId: string;
+    limit?: number;
+  }): Trails.Result<TimelinePage, IdentityStoreError> {
+    const limit = input.limit ?? 100;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+      return Trails.Result.err(
+        new Trails.ValidationError('Timeline limit must be between 1 and 200')
+      );
+    }
+    try {
+      if (this.identityStore.getConversation(input.conversationId).isErr()) {
+        return Trails.Result.err(
+          new Trails.NotFoundError('Conversation not found')
+        );
+      }
+      const eligible = `(
+        conversation_id = ? OR (
+          conversation_id IS NULL AND EXISTS (
+            SELECT 1 FROM observation_projection_sources AS projection_source
+            WHERE projection_source.conversation_id = ?
+              AND projection_source.source_id = observation_events.source_id
+              AND observation_events.sequence >= projection_source.first_sequence
+          )
+        )
+      )`;
+      const rows = this.database
+        .query<EventRow, [string, string, number]>(
+          `${EVENT_SELECT}
+           WHERE ${eligible}
+           ORDER BY sequence DESC LIMIT ?`
+        )
+        .all(input.conversationId, input.conversationId, limit);
+      rows.reverse();
+      const events = rows.map(eventFromRow);
+      const throughSequence = events.at(-1)?.sequence ?? 0;
+      return Trails.Result.ok({
+        events,
+        nextAfterSequence: null,
+        throughSequence,
+      });
+    } catch (error) {
+      return Trails.Result.err(
+        internalError('Could not list latest timeline events', error)
+      );
+    }
+  }
 }

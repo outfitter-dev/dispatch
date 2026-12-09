@@ -26,13 +26,18 @@ const createWorkspaceScript = `
   if server.instance_id ~= rex.args.instance_id then
     return { skipped = true }
   end
+  local cmd = rex.args.starter_command
+  if type(cmd) ~= "table" or #cmd == 0 then
+    cmd = { "/usr/bin/true" }
+  end
   return rex.call("session.create", {
     label = rex.args.label,
     initial_windows = {{
       layout = { block = {
         flavor = "com.superlogical.terminal.shell",
         options = {
-          command = { "/usr/bin/true" },
+          command = cmd,
+          login = false,
           shell = "none",
           exit = { on_completion = false },
         },
@@ -77,10 +82,34 @@ export const createRexInvoker = (
   };
 };
 
+export type RexWorkspaceClientOptions = Readonly<{
+  invoke?: (args: string[]) => unknown;
+  starterCommand?: readonly string[];
+}>;
+
+const normalizeStarterCommand = (
+  starterCommand: readonly string[] | undefined
+): readonly string[] => {
+  if (starterCommand === undefined) {
+    return ['/usr/bin/true'];
+  }
+  if (
+    starterCommand.length === 0 ||
+    starterCommand.some((arg) => arg.length === 0 || arg.includes('\0'))
+  ) {
+    throw new Trails.ValidationError(
+      'starterCommand must be a non-empty array of non-empty arguments without NUL bytes'
+    );
+  }
+  return [...starterCommand];
+};
+
 export const createRexWorkspaceClient = (
-  server: string
+  server: string,
+  options: RexWorkspaceClientOptions = {}
 ): RexWorkspaceClient => {
-  const invoke = createRexInvoker(server);
+  const starterCommand = normalizeStarterCommand(options.starterCommand);
+  const invoke = options.invoke ?? createRexInvoker(server);
   return {
     create: (label, expectedInstance) => {
       const receipt = invoke([
@@ -88,7 +117,11 @@ export const createRexWorkspaceClient = (
         '-e',
         createWorkspaceScript,
         '--args',
-        JSON.stringify({ instance_id: expectedInstance, label }),
+        JSON.stringify({
+          instance_id: expectedInstance,
+          label,
+          starter_command: starterCommand,
+        }),
         '--json',
       ]);
       if (z.object({ skipped: z.literal(true) }).safeParse(receipt).success) {

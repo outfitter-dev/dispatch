@@ -234,6 +234,13 @@ export class ObservationStore {
     return this.timeline.list(input);
   }
 
+  listLatestTimeline(input: {
+    conversationId: string;
+    limit?: number;
+  }): Trails.Result<TimelinePage, IdentityStoreError> {
+    return this.timeline.listLatest(input);
+  }
+
   private clockTimestamp(): string {
     const timestamp = validateTimestamp(this.dependencies.clock());
     if (timestamp.isErr()) {

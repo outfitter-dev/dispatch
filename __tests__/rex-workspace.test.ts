@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 
+import { createRexWorkspaceClient } from '../src/runtime/rex-client.js';
 import { ensureRexWorkspace } from '../src/runtime/rex-workspace.js';
 import type { RexWorkspaceClient } from '../src/runtime/rex-workspace.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
@@ -122,4 +123,43 @@ test('does not create a session if Rex is replaced before the mutation', () => {
   } finally {
     store.close();
   }
+});
+
+test('createRexWorkspaceClient defaults starterCommand to /usr/bin/true and supports custom TUI starter commands', () => {
+  const seenCommands: unknown[] = [];
+  const makeInvoke = () => (args: string[]) => {
+    const argsIndex = args.indexOf('--args');
+    if (argsIndex !== -1) {
+      const payload = JSON.parse(args[argsIndex + 1] ?? '{}') as {
+        starter_command?: unknown;
+      };
+      seenCommands.push(payload.starter_command);
+    }
+    return {
+      initial_windows: [
+        { block_ids: ['block:starter'], window_id: 'window:starter' },
+      ],
+      session_id: 'session:owned',
+    };
+  };
+
+  const defaultClient = createRexWorkspaceClient(server, {
+    invoke: makeInvoke(),
+  });
+  defaultClient.create('dispatch', 'instance-one');
+
+  const customCommand = ['/opt/homebrew/bin/bun', '/repo/bin/tui.ts'];
+  const tuiClient = createRexWorkspaceClient(server, {
+    invoke: makeInvoke(),
+    starterCommand: customCommand,
+  });
+  tuiClient.create('dispatch', 'instance-one');
+
+  expect(seenCommands).toEqual([['/usr/bin/true'], customCommand]);
+  expect(() =>
+    createRexWorkspaceClient(server, { starterCommand: [] })
+  ).toThrow();
+  expect(() =>
+    createRexWorkspaceClient(server, { starterCommand: ['bad\0arg'] })
+  ).toThrow();
 });
