@@ -59,6 +59,15 @@ A second isolated trial upgraded a pre-policy database, held its retained exited
 - **Parent/child worker ownership (`src/runtime/worker-ownership.ts`)**: Persists orchestrator/child links with `--outlive-parent` semantics so parents receive inbox notices when children block or exit, and non-outliving children can be torn down when their parent exits.
 - **Tiered output visibility (`runtime.agent.output`)**: `message.reply` remains primary (`mode: 'reply'`), with opt-in bounded last-turn `transcript_path` reads (`mode: 'transcript'`, refusing symlinks and hard-capped at 64 KiB, off by default on list/hook endpoints) and explicit `com.superlogical.terminal.format` debug inspection (`mode: 'screen'`).
 
+## Continuous worker daemon, completion tracking, and safe teardown
+
+[DIS-145](https://linear.app/outfitter/issue/DIS-145) and [DIS-146](https://linear.app/outfitter/issue/DIS-146) complete the end-to-end local Codex worker lifecycle:
+
+- **Continuous local worker daemon (`bun bin/server.ts worker`, `src/daemon/worker-daemon.ts`)**: Continuously tails daily hook JSONL files via `importHookFile` (`@skillset/legend`), consumes `rex events --all --json` for transfer-safe cross-session reconciliation, emits normalized lifecycle events (`session.started`, `session.working`, `session.turn_stopped`, `session.blocked`, `session.replied`, `session.exited`, `message.delivered`), and auto-delivers queued `request_delivery` Codex messages while honoring a configurable human draft-wait quiet window (`src/daemon/draft-wait.ts`) on attached panes.
+- **Monotonic completion tracking (`completion_seq`)**: `ObservationStore` separates unseen turn completions (`done`, `completionSeq > lastSeenCompletionSeq`) from fresh/restored/viewed sessions (`idle`). Explicit focus (`runtime.agent.focus` / `markConversationSeen`) marks completions seen while passive reads do not.
+- **Hook OSC 7501/7577 emission (`src/hooks/osc-emit.ts`)**: Fail-open OSC 7501 status transitions and optional `OSC7577_TOKEN`-authenticated SHA-256 resume records for providers that do not emit them natively.
+- **Graceful, armed, and forced teardown (`runtime.agent.stop`, `src/runtime/agent-stop.ts`)**: Verifies exact Rex instance, block, PID, and process generation (transfer-safe across sessions), enforces safe turn/inbox boundaries, supports Stop-hook turn-boundary arming (`--arm-at-turn-end`), refuses stale input via `UserPromptSubmit` tombstoning, supports explicit `--force` `block.close`, tears down non-outliving children, confirms cross-session absence, and preserves all conversation and inbox history.
+
 ## Multi-provider OSC 7501 activity and OSC 7577 resume corroboration
 
 [DIS-134](https://linear.app/outfitter/issue/DIS-134) introduced `runtime.workspace.activity` and `runtime.workspace.jump` for interactive `agy` panes, and [DIS-143](https://linear.app/outfitter/issue/DIS-143) generalizes both across Codex, Claude, and Antigravity:

@@ -1,0 +1,781 @@
+import type { Database } from 'bun:sqlite';
+import { setTimeout } from 'node:timers/promises';
+
+import * as Trails from '@ontrails/core';
+
+import { normalizeOperatorReference } from '../admin/validation.js';
+import { internalError } from '../store/identity/errors.js';
+import type { IdentityStore } from '../store/identity/store.js';
+import type { Provider } from '../store/identity/types.js';
+import { ObservationStore } from '../store/observations/store.js';
+import { listChildrenToTeardown } from './worker-ownership.js';
+
+export const DEFAULT_GRACEFUL_STOP_TIMEOUT_MS = 5000;
+
+export const migrateAgentStopTables = (database: Database): void => {
+  database.run(`
+    CREATE TABLE IF NOT EXISTS managed_teardown_arms (
+      conversation_id TEXT PRIMARY KEY REFERENCES conversations(id),
+      station_id TEXT NOT NULL REFERENCES stations(id),
+      operator_reference TEXT NOT NULL,
+      expected_instance_id TEXT NOT NULL,
+      expected_session_id TEXT NOT NULL,
+      expected_block_id TEXT NOT NULL,
+      expected_process_pid INTEGER NOT NULL CHECK(expected_process_pid > 0),
+      expected_process_generation TEXT NOT NULL,
+      graceful_timeout_ms INTEGER NOT NULL CHECK(graceful_timeout_ms > 0),
+      armed_at TEXT NOT NULL,
+      triggered_at TEXT,
+      state TEXT NOT NULL CHECK(state IN ('armed', 'executed', 'cancelled'))
+    ) STRICT
+  `);
+  database.run(`
+    CREATE TABLE IF NOT EXISTS managed_session_tombstones (
+      conversation_id TEXT PRIMARY KEY REFERENCES conversations(id),
+      station_id TEXT NOT NULL REFERENCES stations(id),
+      provider TEXT NOT NULL,
+      native_session_id TEXT NOT NULL,
+      block_id TEXT,
+      reason TEXT NOT NULL,
+      tombstoned_at TEXT NOT NULL
+    ) STRICT
+  `);
+  database.run(`
+    CREATE INDEX IF NOT EXISTS managed_session_tombstones_native
+      ON managed_session_tombstones(provider, native_session_id)
+  `);
+};
+
+export type LiveProcessSnapshot = Readonly<{
+  blockId: string;
+  found: boolean;
+  instanceId: string;
+  processExited: boolean;
+  processGeneration: string | null;
+  processPid: number | null;
+  sessionId: string | null;
+}>;
+
+export type AgentStopClient = Readonly<{
+  forceCloseBlock: (input: {
+    blockId: string;
+    expectedInstanceId: string;
+    sessionId: string;
+  }) => boolean;
+  inspectTarget: (input: {
+    blockId: string;
+    expectedInstanceId: string;
+  }) => LiveProcessSnapshot | null;
+  sendGracefulExit: (input: {
+    blockId: string;
+    expectedInstanceId: string;
+    sessionId: string;
+  }) => { method: 'send_and_enter' | 'send_submit'; sent: boolean };
+}>;
+
+export type StopAgentRequest = Readonly<{
+  armAtTurnEnd?: boolean;
+  confirm: boolean;
+  conversationId: string;
+  expectedBlockId: string;
+  expectedInstanceId: string;
+  expectedProcessGeneration: string;
+  expectedProcessPid: number;
+  expectedSessionId: string;
+  force?: boolean;
+  gracefulTimeoutMs?: number;
+  operatorReference: string;
+  stationId: string;
+}>;
+
+export type ChildTeardownOutcome = Readonly<{
+  action: 'already_absent' | 'failed' | 'stopped';
+  childConversationId: string;
+  reason?: string;
+}>;
+
+export type StopAgentReceipt = Readonly<{
+  action: 'armed' | 'forced' | 'graceful';
+  armed: boolean;
+  blockId: string;
+  childrenStopped: readonly ChildTeardownOutcome[];
+  confirmedAbsent: boolean;
+  conversationId: string;
+  exitMethod: 'force_close' | 'none' | 'send_and_enter' | 'send_submit';
+  historyPreserved: true;
+  sessionId: string;
+  tombstoned: boolean;
+}>;
+
+export type SessionTombstoneRecord = Readonly<{
+  blockId: string | null;
+  conversationId: string;
+  nativeSessionId: string;
+  provider: Provider;
+  reason: string;
+  stationId: string;
+  tombstonedAt: string;
+}>;
+
+export type TeardownArmRecord = Readonly<{
+  armedAt: string;
+  conversationId: string;
+  expectedBlockId: string;
+  expectedInstanceId: string;
+  expectedProcessGeneration: string;
+  expectedProcessPid: number;
+  expectedSessionId: string;
+  gracefulTimeoutMs: number;
+  operatorReference: string;
+  state: 'armed' | 'cancelled' | 'executed';
+  stationId: string;
+  triggeredAt: string | null;
+}>;
+
+interface ArmRow {
+  armed_at: string;
+  conversation_id: string;
+  expected_block_id: string;
+  expected_instance_id: string;
+  expected_process_generation: string;
+  expected_process_pid: number;
+  expected_session_id: string;
+  graceful_timeout_ms: number;
+  operator_reference: string;
+  state: 'armed' | 'cancelled' | 'executed';
+  station_id: string;
+  triggered_at: string | null;
+}
+
+interface TombstoneRow {
+  block_id: string | null;
+  conversation_id: string;
+  native_session_id: string;
+  provider: Provider;
+  reason: string;
+  station_id: string;
+  tombstoned_at: string;
+}
+
+const toArmRecord = (row: ArmRow): TeardownArmRecord => ({
+  armedAt: row.armed_at,
+  conversationId: row.conversation_id,
+  expectedBlockId: row.expected_block_id,
+  expectedInstanceId: row.expected_instance_id,
+  expectedProcessGeneration: row.expected_process_generation,
+  expectedProcessPid: row.expected_process_pid,
+  expectedSessionId: row.expected_session_id,
+  gracefulTimeoutMs: row.graceful_timeout_ms,
+  operatorReference: row.operator_reference,
+  state: row.state,
+  stationId: row.station_id,
+  triggeredAt: row.triggered_at,
+});
+
+const toTombstoneRecord = (row: TombstoneRow): SessionTombstoneRecord => ({
+  blockId: row.block_id,
+  conversationId: row.conversation_id,
+  nativeSessionId: row.native_session_id,
+  provider: row.provider,
+  reason: row.reason,
+  stationId: row.station_id,
+  tombstonedAt: row.tombstoned_at,
+});
+
+export const getArmedTeardown = (
+  identity: IdentityStore,
+  conversationId: string
+): TeardownArmRecord | null => {
+  const database = identity.databaseConnection();
+  migrateAgentStopTables(database);
+  const row = database
+    .query<ArmRow, [string]>(
+      `SELECT * FROM managed_teardown_arms
+       WHERE conversation_id = ? AND state = 'armed'`
+    )
+    .get(conversationId);
+  return row === null ? null : toArmRecord(row);
+};
+
+export const checkSessionTombstone = (
+  identity: IdentityStore,
+  provider: string,
+  nativeSessionId: string
+): SessionTombstoneRecord | null => {
+  const database = identity.databaseConnection();
+  migrateAgentStopTables(database);
+  const row = database
+    .query<TombstoneRow, [string, string]>(
+      `SELECT * FROM managed_session_tombstones
+       WHERE provider = ? AND native_session_id = ?
+       ORDER BY tombstoned_at DESC
+       LIMIT 1`
+    )
+    .get(provider, nativeSessionId);
+  return row === null ? null : toTombstoneRecord(row);
+};
+
+export const evaluateUserPromptTombstone = (
+  identity: IdentityStore,
+  input: Readonly<{
+    hookEventName: string;
+    nativeSessionId: string;
+    provider: string;
+  }>
+):
+  | Readonly<{ allowed: true }>
+  | Readonly<{
+      allowed: false;
+      hookOutput: Readonly<{ continue: false; stopReason: string }>;
+      tombstone: SessionTombstoneRecord;
+    }> => {
+  if (input.hookEventName !== 'UserPromptSubmit') {
+    return { allowed: true };
+  }
+  const tombstone = checkSessionTombstone(
+    identity,
+    input.provider,
+    input.nativeSessionId
+  );
+  if (tombstone === null) {
+    return { allowed: true };
+  }
+  return {
+    allowed: false,
+    hookOutput: {
+      continue: false,
+      stopReason: `Dispatch session ${tombstone.conversationId} is parked/retired (${tombstone.reason}); resume or start a fresh worker instead of typing in this stale pane.`,
+    },
+    tombstone,
+  };
+};
+
+const countUnresolvedInboxItems = (
+  database: Database,
+  conversationId: string
+): number => {
+  const table = database
+    .query<{ name: string }, []>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'inbox_messages'"
+    )
+    .get();
+  if (table === null) {
+    return 0;
+  }
+  const row = database
+    .query<{ count: number }, [string]>(
+      `SELECT count(*) AS count
+       FROM inbox_messages m
+       WHERE m.recipient_actor_id = ?
+         AND m.activation = 'request_delivery'
+         AND NOT EXISTS (
+           SELECT 1 FROM inbox_message_facts f
+           WHERE f.message_id = m.id AND f.fact_type IN ('ack', 'reply')
+         )`
+    )
+    .get(conversationId);
+  return row?.count ?? 0;
+};
+
+const isActiveTurn = (
+  observations: ObservationStore,
+  conversationId: string
+): boolean => {
+  const proj = observations.getProjection(conversationId);
+  if (proj.isErr()) {
+    return false;
+  }
+  return (
+    proj.value.activity.state === 'working' ||
+    proj.value.completion.state === 'working'
+  );
+};
+
+const waitForConfirmedAbsence = async (
+  client: AgentStopClient,
+  input: {
+    blockId: string;
+    expectedInstanceId: string;
+    timeoutMs: number;
+  }
+): Promise<boolean> => {
+  const deadline = Date.now() + input.timeoutMs;
+  while (Date.now() < deadline) {
+    const snap = client.inspectTarget({
+      blockId: input.blockId,
+      expectedInstanceId: input.expectedInstanceId,
+    });
+    if (snap !== null && (!snap.found || snap.processExited)) {
+      return true;
+    }
+    await setTimeout(75);
+  }
+  const finalSnap = client.inspectTarget({
+    blockId: input.blockId,
+    expectedInstanceId: input.expectedInstanceId,
+  });
+  return finalSnap !== null && (!finalSnap.found || finalSnap.processExited);
+};
+
+const recordTombstoneAndCloseBinding = (
+  identity: IdentityStore,
+  input: {
+    blockId: string;
+    conversationId: string;
+    nativeSessionId: string;
+    provider: Provider;
+    reason: string;
+    stationId: string;
+  }
+): void => {
+  const database = identity.databaseConnection();
+  migrateAgentStopTables(database);
+  const now = new Date().toISOString();
+  database
+    .transaction(() => {
+      database.run(
+        `INSERT INTO managed_session_tombstones(
+           conversation_id, station_id, provider, native_session_id,
+           block_id, reason, tombstoned_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(conversation_id) DO UPDATE SET
+           block_id = excluded.block_id,
+           reason = excluded.reason,
+           tombstoned_at = excluded.tombstoned_at`,
+        [
+          input.conversationId,
+          input.stationId,
+          input.provider,
+          input.nativeSessionId,
+          input.blockId,
+          input.reason,
+          now,
+        ]
+      );
+      database.run(
+        `UPDATE runtime_bindings
+         SET ended_at = ?
+         WHERE conversation_id = ? AND ended_at IS NULL`,
+        [now, input.conversationId]
+      );
+      const launchesTable = database
+        .query<{ name: string }, []>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'managed_rex_launches'"
+        )
+        .get();
+      if (launchesTable !== null) {
+        database.run(
+          `UPDATE managed_rex_launches
+           SET state = 'closed', updated_at = ?
+           WHERE conversation_id = ? AND state <> 'closed'`,
+          [now, input.conversationId]
+        );
+      }
+      const startsTable = database
+        .query<{ name: string }, []>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'managed_codex_starts'"
+        )
+        .get();
+      if (startsTable !== null) {
+        database.run(
+          `UPDATE managed_codex_starts
+           SET state = 'closed', updated_at = ?
+           WHERE canonical_conversation_id = ? AND state <> 'closed'`,
+          [now, input.conversationId]
+        );
+      }
+      database.run(
+        `UPDATE managed_teardown_arms
+         SET state = 'executed', triggered_at = ?
+         WHERE conversation_id = ? AND state = 'armed'`,
+        [now, input.conversationId]
+      );
+    })
+    .immediate();
+};
+
+const teardownNonOutlivingChildren = async (
+  identity: IdentityStore,
+  parentConversationId: string,
+  expectedInstanceId: string,
+  client: AgentStopClient
+): Promise<ChildTeardownOutcome[]> => {
+  const children = listChildrenToTeardown(identity, parentConversationId);
+  const outcomes: ChildTeardownOutcome[] = [];
+  for (const child of children) {
+    const binding = identity.currentBinding(child.childConversationId);
+    if (
+      binding.isErr() ||
+      binding.value === null ||
+      binding.value.rexBlockId === null
+    ) {
+      outcomes.push({
+        action: 'already_absent',
+        childConversationId: child.childConversationId,
+      });
+      continue;
+    }
+    const blockId = binding.value.rexBlockId;
+    const snap = client.inspectTarget({ blockId, expectedInstanceId });
+    if (snap === null || !snap.found || snap.sessionId === null) {
+      recordTombstoneAndCloseBinding(identity, {
+        blockId,
+        conversationId: child.childConversationId,
+        nativeSessionId: binding.value.nativeConversationId,
+        provider: 'codex',
+        reason: 'parent_teardown',
+        stationId: child.stationId,
+      });
+      outcomes.push({
+        action: 'already_absent',
+        childConversationId: child.childConversationId,
+      });
+      continue;
+    }
+    const closed = client.forceCloseBlock({
+      blockId,
+      expectedInstanceId,
+      sessionId: snap.sessionId,
+    });
+    const absent = closed
+      ? await waitForConfirmedAbsence(client, {
+          blockId,
+          expectedInstanceId,
+          timeoutMs: 2000,
+        })
+      : false;
+    if (absent) {
+      recordTombstoneAndCloseBinding(identity, {
+        blockId,
+        conversationId: child.childConversationId,
+        nativeSessionId: binding.value.nativeConversationId,
+        provider: 'codex',
+        reason: 'parent_teardown',
+        stationId: child.stationId,
+      });
+      outcomes.push({
+        action: 'stopped',
+        childConversationId: child.childConversationId,
+      });
+    } else {
+      outcomes.push({
+        action: 'failed',
+        childConversationId: child.childConversationId,
+        reason: 'child_block_still_present',
+      });
+    }
+  }
+  return outcomes;
+};
+
+const verifyExactBindingAndLiveProcess = (
+  identity: IdentityStore,
+  request: StopAgentRequest,
+  client: AgentStopClient
+): Trails.Result<
+  {
+    liveSessionId: string;
+    nativeSessionId: string;
+    provider: Provider;
+  },
+  Trails.TrailsError
+> => {
+  const conv = identity.getConversation(request.conversationId);
+  if (conv.isErr()) {
+    return conv;
+  }
+  if (conv.value.stationId !== request.stationId) {
+    return Trails.Result.err(
+      new Trails.ConflictError('Conversation does not belong to this station')
+    );
+  }
+  const binding = identity.currentBinding(request.conversationId);
+  if (binding.isErr()) {
+    return binding;
+  }
+  if (binding.value === null || binding.value.endedAt !== null) {
+    return Trails.Result.err(
+      new Trails.NotFoundError('Conversation has no active runtime binding')
+    );
+  }
+  if (binding.value.authority !== 'manage') {
+    return Trails.Result.err(
+      new Trails.ConflictError(
+        'Cannot stop an observe-only conversation without manage authority'
+      )
+    );
+  }
+  if (
+    binding.value.rexInstanceId !== request.expectedInstanceId ||
+    binding.value.rexBlockId !== request.expectedBlockId
+  ) {
+    return Trails.Result.err(
+      new Trails.ConflictError(
+        'Active runtime binding does not match expected Rex instance or block ID'
+      )
+    );
+  }
+  const live = client.inspectTarget({
+    blockId: request.expectedBlockId,
+    expectedInstanceId: request.expectedInstanceId,
+  });
+  if (live === null || !live.found || live.sessionId === null) {
+    return Trails.Result.err(
+      new Trails.NotFoundError(
+        `Live Rex block ${request.expectedBlockId} was not found on instance ${request.expectedInstanceId}`
+      )
+    );
+  }
+  if (live.instanceId !== request.expectedInstanceId) {
+    return Trails.Result.err(
+      new Trails.ConflictError('Rex server instance ID mismatch')
+    );
+  }
+  // Allow a transferred window session (same server instance + block + process)
+  // while still verifying exact PID and process generation!
+  if (
+    live.processPid !== request.expectedProcessPid ||
+    live.processGeneration !== request.expectedProcessGeneration
+  ) {
+    return Trails.Result.err(
+      new Trails.ConflictError(
+        `Live process identity mismatch (expected pid=${request.expectedProcessPid} gen=${request.expectedProcessGeneration}, observed pid=${String(live.processPid)} gen=${String(live.processGeneration)})`
+      )
+    );
+  }
+  return Trails.Result.ok({
+    liveSessionId: live.sessionId,
+    nativeSessionId: binding.value.nativeConversationId,
+    provider: conv.value.provider,
+  });
+};
+
+const persistTeardownArm = (
+  database: Database,
+  request: StopAgentRequest,
+  operatorReference: string,
+  timeoutMs: number
+): void => {
+  migrateAgentStopTables(database);
+  const now = new Date().toISOString();
+  database.run(
+    `INSERT INTO managed_teardown_arms(
+       conversation_id, station_id, operator_reference, expected_instance_id,
+       expected_session_id, expected_block_id, expected_process_pid,
+       expected_process_generation, graceful_timeout_ms, armed_at,
+       triggered_at, state
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'armed')
+     ON CONFLICT(conversation_id) DO UPDATE SET
+       operator_reference = excluded.operator_reference,
+       expected_instance_id = excluded.expected_instance_id,
+       expected_session_id = excluded.expected_session_id,
+       expected_block_id = excluded.expected_block_id,
+       expected_process_pid = excluded.expected_process_pid,
+       expected_process_generation = excluded.expected_process_generation,
+       graceful_timeout_ms = excluded.graceful_timeout_ms,
+       armed_at = excluded.armed_at,
+       triggered_at = NULL,
+       state = 'armed'`,
+    [
+      request.conversationId,
+      request.stationId,
+      operatorReference,
+      request.expectedInstanceId,
+      request.expectedSessionId,
+      request.expectedBlockId,
+      request.expectedProcessPid,
+      request.expectedProcessGeneration,
+      timeoutMs,
+      now,
+    ]
+  );
+};
+
+/**
+ * Safely stops a live managed agent via graceful `/exit`, armed turn-boundary
+ * teardown, or explicit `--force` block close while confirming cross-session
+ * absence and preserving conversation/inbox history.
+ */
+export const stopManagedAgent = async (
+  identity: IdentityStore,
+  request: StopAgentRequest,
+  client: AgentStopClient,
+  observations?: ObservationStore
+): Promise<Trails.Result<StopAgentReceipt, Trails.TrailsError>> => {
+  if (!request.confirm) {
+    return Trails.Result.err(
+      new Trails.ValidationError('Explicit operator confirmation is required')
+    );
+  }
+  const opRef = normalizeOperatorReference(request.operatorReference);
+  if (opRef.isErr()) {
+    return opRef;
+  }
+  const timeoutMs = Math.max(
+    100,
+    request.gracefulTimeoutMs ?? DEFAULT_GRACEFUL_STOP_TIMEOUT_MS
+  );
+  const database = identity.databaseConnection();
+  migrateAgentStopTables(database);
+  const obs = observations ?? new ObservationStore(identity);
+
+  try {
+    const verified = verifyExactBindingAndLiveProcess(
+      identity,
+      request,
+      client
+    );
+    if (verified.isErr()) {
+      return verified;
+    }
+    const { liveSessionId, nativeSessionId, provider } = verified.value;
+    const force = request.force === true;
+
+    if (!force) {
+      const unresolved = countUnresolvedInboxItems(
+        database,
+        request.conversationId
+      );
+      if (unresolved > 0) {
+        return Trails.Result.err(
+          new Trails.ConflictError(
+            `Cannot stop ${request.conversationId} gracefully: ${unresolved} unresolved inbox item(s) remain (use --force to override)`
+          )
+        );
+      }
+      if (isActiveTurn(obs, request.conversationId)) {
+        if (request.armAtTurnEnd === true) {
+          persistTeardownArm(database, request, opRef.value, timeoutMs);
+          return Trails.Result.ok({
+            action: 'armed',
+            armed: true,
+            blockId: request.expectedBlockId,
+            childrenStopped: [],
+            confirmedAbsent: false,
+            conversationId: request.conversationId,
+            exitMethod: 'none',
+            historyPreserved: true,
+            sessionId: liveSessionId,
+            tombstoned: false,
+          });
+        }
+        return Trails.Result.err(
+          new Trails.ConflictError(
+            `Cannot stop ${request.conversationId} mid-turn (pass armAtTurnEnd: true to arm Stop-hook teardown or force: true to force close)`
+          )
+        );
+      }
+    }
+
+    let exitMethod: StopAgentReceipt['exitMethod'] = 'none';
+    if (force) {
+      exitMethod = 'force_close';
+      const closed = client.forceCloseBlock({
+        blockId: request.expectedBlockId,
+        expectedInstanceId: request.expectedInstanceId,
+        sessionId: liveSessionId,
+      });
+      if (!closed) {
+        return Trails.Result.err(
+          new Trails.ConflictError(
+            `Failed to force-close Rex block ${request.expectedBlockId}`
+          )
+        );
+      }
+    } else {
+      const sent = client.sendGracefulExit({
+        blockId: request.expectedBlockId,
+        expectedInstanceId: request.expectedInstanceId,
+        sessionId: liveSessionId,
+      });
+      exitMethod = sent.method;
+      if (!sent.sent) {
+        return Trails.Result.err(
+          new Trails.ConflictError(
+            `Failed to deliver graceful /exit to Rex block ${request.expectedBlockId}`
+          )
+        );
+      }
+    }
+
+    const confirmedAbsent = await waitForConfirmedAbsence(client, {
+      blockId: request.expectedBlockId,
+      expectedInstanceId: request.expectedInstanceId,
+      timeoutMs,
+    });
+    if (!confirmedAbsent) {
+      return Trails.Result.err(
+        new Trails.ConflictError(
+          `Rex block ${request.expectedBlockId} is still present after ${timeoutMs}ms (use --force for stuck sessions)`
+        )
+      );
+    }
+
+    recordTombstoneAndCloseBinding(identity, {
+      blockId: request.expectedBlockId,
+      conversationId: request.conversationId,
+      nativeSessionId,
+      provider,
+      reason: force ? 'forced_stop' : 'graceful_stop',
+      stationId: request.stationId,
+    });
+
+    const childrenStopped = await teardownNonOutlivingChildren(
+      identity,
+      request.conversationId,
+      request.expectedInstanceId,
+      client
+    );
+
+    return Trails.Result.ok({
+      action: force ? 'forced' : 'graceful',
+      armed: false,
+      blockId: request.expectedBlockId,
+      childrenStopped,
+      confirmedAbsent: true,
+      conversationId: request.conversationId,
+      exitMethod,
+      historyPreserved: true,
+      sessionId: liveSessionId,
+      tombstoned: true,
+    });
+  } catch (error) {
+    return Trails.Result.err(
+      internalError('Could not stop managed agent session', error)
+    );
+  }
+};
+
+/**
+ * Executes an armed turn-boundary teardown when a `Stop` hook arrives.
+ */
+export const executeArmedTeardownIfPending = async (
+  identity: IdentityStore,
+  conversationId: string,
+  client: AgentStopClient,
+  observations?: ObservationStore
+): Promise<Trails.Result<StopAgentReceipt | null, Trails.TrailsError>> => {
+  const arm = getArmedTeardown(identity, conversationId);
+  if (arm === null) {
+    return Trails.Result.ok(null);
+  }
+  return await stopManagedAgent(
+    identity,
+    {
+      armAtTurnEnd: false,
+      confirm: true,
+      conversationId: arm.conversationId,
+      expectedBlockId: arm.expectedBlockId,
+      expectedInstanceId: arm.expectedInstanceId,
+      expectedProcessGeneration: arm.expectedProcessGeneration,
+      expectedProcessPid: arm.expectedProcessPid,
+      expectedSessionId: arm.expectedSessionId,
+      force: false,
+      gracefulTimeoutMs: arm.gracefulTimeoutMs,
+      operatorReference: arm.operatorReference,
+      stationId: arm.stationId,
+    },
+    client,
+    observations
+  );
+};

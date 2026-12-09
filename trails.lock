@@ -6,7 +6,7 @@
     "entities": 0,
     "resources": 1,
     "signals": 0,
-    "trails": 31
+    "trails": 32
   },
   "topoGraph": {
     "activationGraph": {
@@ -5091,6 +5091,187 @@
             "readiness",
             "stationId",
             "windowId"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "runtime",
+            "agent",
+            "stop"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "runtime",
+                "agent",
+                "stop"
+              ],
+              "source": "derived",
+              "target": "runtime.agent.stop"
+            }
+          ]
+        },
+        "description": "Safely stop a live managed agent session via graceful /exit, Stop-hook turn-boundary arming, or explicit --force block close with cross-session absence confirmation",
+        "exampleCount": 0,
+        "id": "runtime.agent.stop",
+        "input": {
+          "properties": {
+            "armAtTurnEnd": {
+              "default": false,
+              "description": "When true and the agent is mid-turn, arm Stop-hook teardown instead of interrupting active work",
+              "type": "boolean"
+            },
+            "confirm": {
+              "description": "Confirm authority to stop this live managed agent session",
+              "type": "boolean"
+            },
+            "conversationId": {
+              "description": "Exact canonical agent conversation ID to stop",
+              "type": "string"
+            },
+            "expectedBlockId": {
+              "description": "Exact Rex block ID currently bound to this conversation",
+              "type": "string"
+            },
+            "expectedInstanceId": {
+              "description": "Exact Rex server instance ID hosting the live block",
+              "type": "string"
+            },
+            "expectedProcessGeneration": {
+              "description": "Exact live process generation observed on the target block",
+              "type": "string"
+            },
+            "expectedProcessPid": {
+              "description": "Exact live process PID observed on the target block",
+              "type": "number"
+            },
+            "expectedSessionId": {
+              "description": "Expected Rex session ID (transfer-safe across sessions on the same instance)",
+              "type": "string"
+            },
+            "force": {
+              "default": false,
+              "description": "Explicit forced block.close for stuck sessions, bypassing active-turn and inbox checks",
+              "type": "boolean"
+            },
+            "gracefulTimeoutMs": {
+              "default": 5000,
+              "description": "Wait timeout for cross-session block absence confirmation",
+              "type": "number"
+            },
+            "operatorReference": {
+              "description": "Reference to operator approval for stopping this session",
+              "type": "string"
+            },
+            "stationId": {
+              "description": "Exact station with an existing Dispatch-owned Rex workspace",
+              "type": "string"
+            }
+          },
+          "required": [
+            "confirm",
+            "conversationId",
+            "expectedBlockId",
+            "expectedInstanceId",
+            "expectedProcessGeneration",
+            "expectedProcessPid",
+            "expectedSessionId",
+            "operatorReference",
+            "stationId"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
+        "output": {
+          "properties": {
+            "action": {
+              "enum": [
+                "armed",
+                "forced",
+                "graceful"
+              ],
+              "type": "string"
+            },
+            "armed": {
+              "type": "boolean"
+            },
+            "blockId": {
+              "type": "string"
+            },
+            "childrenStopped": {
+              "items": {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "already_absent",
+                      "failed",
+                      "stopped"
+                    ],
+                    "type": "string"
+                  },
+                  "childConversationId": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "childConversationId"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "confirmedAbsent": {
+              "type": "boolean"
+            },
+            "conversationId": {
+              "type": "string"
+            },
+            "exitMethod": {
+              "enum": [
+                "force_close",
+                "none",
+                "send_and_enter",
+                "send_submit"
+              ],
+              "type": "string"
+            },
+            "historyPreserved": {
+              "const": true
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "tombstoned": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "action",
+            "armed",
+            "blockId",
+            "childrenStopped",
+            "confirmedAbsent",
+            "conversationId",
+            "exitMethod",
+            "historyPreserved",
+            "sessionId",
+            "tombstoned"
           ],
           "type": "object"
         },
@@ -10598,6 +10779,164 @@
           "trailId": "runtime.agent.start"
         },
         {
+          "description": "Safely stop a live managed agent session via graceful /exit, Stop-hook turn-boundary arming, or explicit --force block close with cross-session absence confirmation",
+          "exportName": "runtimeAgentStop",
+          "input": {
+            "properties": {
+              "armAtTurnEnd": {
+                "default": false,
+                "description": "When true and the agent is mid-turn, arm Stop-hook teardown instead of interrupting active work",
+                "type": "boolean"
+              },
+              "confirm": {
+                "description": "Confirm authority to stop this live managed agent session",
+                "type": "boolean"
+              },
+              "conversationId": {
+                "description": "Exact canonical agent conversation ID to stop",
+                "type": "string"
+              },
+              "expectedBlockId": {
+                "description": "Exact Rex block ID currently bound to this conversation",
+                "type": "string"
+              },
+              "expectedInstanceId": {
+                "description": "Exact Rex server instance ID hosting the live block",
+                "type": "string"
+              },
+              "expectedProcessGeneration": {
+                "description": "Exact live process generation observed on the target block",
+                "type": "string"
+              },
+              "expectedProcessPid": {
+                "description": "Exact live process PID observed on the target block",
+                "type": "number"
+              },
+              "expectedSessionId": {
+                "description": "Expected Rex session ID (transfer-safe across sessions on the same instance)",
+                "type": "string"
+              },
+              "force": {
+                "default": false,
+                "description": "Explicit forced block.close for stuck sessions, bypassing active-turn and inbox checks",
+                "type": "boolean"
+              },
+              "gracefulTimeoutMs": {
+                "default": 5000,
+                "description": "Wait timeout for cross-session block absence confirmation",
+                "type": "number"
+              },
+              "operatorReference": {
+                "description": "Reference to operator approval for stopping this session",
+                "type": "string"
+              },
+              "stationId": {
+                "description": "Exact station with an existing Dispatch-owned Rex workspace",
+                "type": "string"
+              }
+            },
+            "required": [
+              "confirm",
+              "conversationId",
+              "expectedBlockId",
+              "expectedInstanceId",
+              "expectedProcessGeneration",
+              "expectedProcessPid",
+              "expectedSessionId",
+              "operatorReference",
+              "stationId"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "armed",
+                  "forced",
+                  "graceful"
+                ],
+                "type": "string"
+              },
+              "armed": {
+                "type": "boolean"
+              },
+              "blockId": {
+                "type": "string"
+              },
+              "childrenStopped": {
+                "items": {
+                  "properties": {
+                    "action": {
+                      "enum": [
+                        "already_absent",
+                        "failed",
+                        "stopped"
+                      ],
+                      "type": "string"
+                    },
+                    "childConversationId": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "childConversationId"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "confirmedAbsent": {
+                "type": "boolean"
+              },
+              "conversationId": {
+                "type": "string"
+              },
+              "exitMethod": {
+                "enum": [
+                  "force_close",
+                  "none",
+                  "send_and_enter",
+                  "send_submit"
+                ],
+                "type": "string"
+              },
+              "historyPreserved": {
+                "const": true
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "tombstoned": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action",
+              "armed",
+              "blockId",
+              "childrenStopped",
+              "confirmedAbsent",
+              "conversationId",
+              "exitMethod",
+              "historyPreserved",
+              "sessionId",
+              "tombstoned"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "runtime.agent.stop"
+        },
+        {
           "description": "Launch or reload one named Antigravity session through the local agy CLI",
           "exportName": "runtimeAntigravityLaunch",
           "input": {
@@ -11447,6 +11786,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "c39a805080ed82da9ae56e678657cc92f99f485982daa1795e3293b9ce929270",
+  "topoGraphHash": "b899874e33e9bf57f56bd4a9c206abf34776b83e91f8a31769a6c8b7788a27d1",
   "version": 5
 }
