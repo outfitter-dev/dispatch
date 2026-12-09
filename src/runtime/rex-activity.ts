@@ -157,7 +157,7 @@ const extractCorroboratedUuid = (
 ): string | null => {
   const provider = normalizeProviderName(program);
   if (provider === 'claude') {
-    for (let index = 0; index < command.length - 1; index += 1) {
+    for (let index = 0; index < command.length; index += 1) {
       const arg = command[index];
       const next = command[index + 1];
       if (
@@ -220,7 +220,7 @@ const resolveResumeSource = (
   if (source === 'detected') {
     return 'detected';
   }
-  if (source === undefined || source === null) {
+  if (source === 'reported' || source === undefined || source === null) {
     return 'reported';
   }
   return 'unknown';
@@ -260,7 +260,8 @@ const clampProgress = (value: number | null | undefined): number | null => {
 
 const matchProviderForPane = (
   foreground: z.infer<typeof processIdentity>,
-  records: readonly z.infer<typeof statusRecordSchema>[]
+  records: readonly z.infer<typeof statusRecordSchema>[],
+  resumeRecords: readonly z.infer<typeof rexResumeRecordSchema>[] | undefined
 ): z.infer<typeof rexAgentProvider> | null => {
   const fromProcess = normalizeProviderName(foreground.name);
   if (fromProcess !== null) {
@@ -273,6 +274,17 @@ const matchProviderForPane = (
         normalizeProviderName(item.effective_app);
       if (fromApp !== null) {
         return fromApp;
+      }
+    }
+  }
+  for (const entry of resumeRecords ?? []) {
+    if (
+      entry.owner.pid === foreground.pid &&
+      (entry.owner.name.length === 0 || entry.owner.name === foreground.name)
+    ) {
+      const fromProgram = normalizeProviderName(entry.program);
+      if (fromProgram !== null) {
+        return fromProgram;
       }
     }
   }
@@ -370,7 +382,11 @@ export const projectRexActivity = (
   if (pane.process.last_exit || !foreground) {
     return null;
   }
-  const provider = matchProviderForPane(foreground, pane.records);
+  const provider = matchProviderForPane(
+    foreground,
+    pane.records,
+    pane.resume_records
+  );
   if (provider === null) {
     return null;
   }

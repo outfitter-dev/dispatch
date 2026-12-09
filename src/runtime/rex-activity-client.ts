@@ -35,7 +35,7 @@ const workspaceScript = `
     return lower == "antigravity" or lower == "codex" or lower == "claude" or lower == "claude-code"
   end
 
-  local function is_supported_process(process, records)
+  local function is_supported_process(process, records, resume_records)
     local name = process and process.name
     if name then
       local lower = string.lower(name)
@@ -52,6 +52,15 @@ const workspaceScript = `
           if is_supported_app(record.app) or is_supported_app(record.effective_app) then
             return true
           end
+        end
+      end
+    end
+    if pid and resume_records then
+      for _, record in ipairs(resume_records) do
+        if record.owner and record.owner.pid == pid
+          and (record.owner.name == "" or record.owner.name == name)
+          and is_supported_app(record.program) then
+          return true
         end
       end
     end
@@ -97,8 +106,9 @@ const snapshotScript = `${workspaceScript}
         local records = status and status.records or {}
         local resume = terminal("program_resume_records", block.block_id)
         local resume_records = resume and resume.records or {}
-        local active = not process.last_exit and is_supported_process(process.foreground, records)
+        local active = not process.last_exit and is_supported_process(process.foreground, records, resume_records)
         local exited = not active and reported_owner_exited(records)
+        if active and not resume then partial = true end
         if active or exited then
           panes[#panes + 1] = {
             block_id = block.block_id, window_id = block.window_id,
@@ -124,12 +134,14 @@ const jumpScript = `${workspaceScript}
       local process = terminal("process", block.block_id)
       local status = terminal("program_status", block.block_id)
       local records = status and status.records or {}
+      local resume = terminal("program_resume_records", block.block_id)
+      local resume_records = resume and resume.records or {}
       local foreground = process and process.foreground
-      if not is_supported_process(foreground, records) or process.last_exit or foreground.pid ~= target.pid or generation(foreground.pid) ~= target.generation then
+      if not is_supported_process(foreground, records, resume_records) or process.last_exit or foreground.pid ~= target.pid or generation(foreground.pid) ~= target.generation then
         return { skipped = true }
       end
       local confirmed = terminal("process", block.block_id)
-      if not confirmed or confirmed.last_exit or not is_supported_process(confirmed.foreground, records) or confirmed.foreground.pid ~= target.pid then
+      if not confirmed or confirmed.last_exit or not is_supported_process(confirmed.foreground, records, resume_records) or confirmed.foreground.pid ~= target.pid then
         return { skipped = true }
       end
       local focused = rex.call("session.focus_block", { session_id = sid, block_id = block.block_id })

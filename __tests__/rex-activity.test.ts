@@ -310,6 +310,51 @@ describe('Multi-provider OSC 7501 activity and OSC 7577 resume projection', () =
       corroboratedNativeSessionId: nativeUuid,
       ownerPid: 501,
     });
+
+    // Inline --resume=<uuid> at final argv position and explicit source: 'reported'.
+    const inlineResume = projectRexResumeRecord({
+      command: ['claude', `--resume=${nativeUuid}`],
+      owner: { name: '2.1.332', pid: 503 },
+      program: 'claude',
+      reported_at: '2026-12-08T19:42:10.000Z',
+      source: 'reported',
+      trusted: false,
+      untrusted_reason: 'no_rule',
+    });
+    expect(inlineResume).toMatchObject({
+      authority: 'unverified_evidence',
+      corroboratedNativeSessionId: nativeUuid,
+      source: 'reported',
+    });
+
+    // Version-named Claude process recognized from its matching OSC 7577 resume record even without root status.
+    const versionNamedClaude = projectRexActivity({
+      block_id: 'block:claude-ver',
+      process: { foreground: { name: '2.1.332', pid: 503 } },
+      process_generation: 'gen-claude-ver',
+      records: [],
+      resume_records: [
+        {
+          command: ['claude', `--resume=${nativeUuid}`],
+          owner: { name: '2.1.332', pid: 503 },
+          program: 'claude',
+          reported_at: '2026-12-08T19:42:10.000Z',
+          source: 'reported',
+          trusted: false,
+          untrusted_reason: 'no_rule',
+        },
+      ],
+      window_id: 'window:claude-ver',
+    });
+    expect(versionNamedClaude).toMatchObject({
+      provider: 'claude',
+      resume: {
+        authority: 'unverified_evidence',
+        corroboratedNativeSessionId: nativeUuid,
+        source: 'reported',
+      },
+      state: 'unknown',
+    });
   });
 
   test.skipIf(rexExecutable === null)(
