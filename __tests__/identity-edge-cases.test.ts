@@ -31,14 +31,14 @@ const temporaryDatabase = (): string => {
 };
 
 const fixedDependencies = (): IdentityStoreDependencies => {
-  let stationSequence = 0;
+  let hostSequence = 0;
   let conversationSequence = 0;
   return {
     clock: () => '2026-10-26T22:00:00.000Z',
     idGenerator: (kind: IdentityIdKind) => {
-      if (kind === 'st') {
-        stationSequence += 1;
-        return `st_${stationSequence.toString().padStart(26, '0')}`;
+      if (kind === 'ho') {
+        hostSequence += 1;
+        return `ho_${hostSequence.toString().padStart(26, '0')}`;
       }
       conversationSequence += 1;
       return `rs_${conversationSequence.toString().padStart(26, '0')}`;
@@ -47,14 +47,14 @@ const fixedDependencies = (): IdentityStoreDependencies => {
 };
 
 const registration = (
-  stationId: string,
+  hostId: string,
   nativeConversationId: string,
   overrides: Partial<RegisterConversationInput> = {}
 ): RegisterConversationInput => ({
+  hostId,
   nativeConversationId,
   profileKey: 'default',
   provider: 'codex',
-  stationId,
   ...overrides,
 });
 
@@ -76,26 +76,24 @@ describe('identity edge cases', () => {
     expect(validateIdentityId(`rs_${'z'.repeat(26)}`, 'rs').isErr()).toBe(true);
   });
 
-  test('reconciles explicit station IDs instead of silently retargeting', () => {
+  test('reconciles explicit host IDs instead of silently retargeting', () => {
     const store = openIdentityStore(
       temporaryDatabase(),
       fixedDependencies()
     ).unwrap();
-    const firstId = `st_${'0'.repeat(25)}1`;
-    const secondId = `st_${'0'.repeat(25)}2`;
-    const station = store
-      .ensureStation({ id: firstId, name: 'Studio' })
-      .unwrap();
+    const firstId = `ho_${'0'.repeat(25)}1`;
+    const secondId = `ho_${'0'.repeat(25)}2`;
+    const host = store.ensureHost({ id: firstId, name: 'Studio' }).unwrap();
 
-    expect(
-      store.ensureStation({ id: firstId, name: 'studio' }).unwrap()
-    ).toEqual(station);
-    const changedId = store.ensureStation({ id: secondId, name: 'Studio' });
+    expect(store.ensureHost({ id: firstId, name: 'studio' }).unwrap()).toEqual(
+      host
+    );
+    const changedId = store.ensureHost({ id: secondId, name: 'Studio' });
     expect(changedId.isErr()).toBe(true);
     if (changedId.isErr()) {
       expect(changedId.error).toBeInstanceOf(ConflictError);
     }
-    const changedName = store.ensureStation({ id: firstId, name: 'Mini' });
+    const changedName = store.ensureHost({ id: firstId, name: 'Mini' });
     expect(changedName.isErr()).toBe(true);
     if (changedName.isErr()) {
       expect(changedName.error).toBeInstanceOf(ConflictError);
@@ -109,18 +107,18 @@ describe('identity edge cases', () => {
       idGenerator: (kind) => `${kind}_${'z'.repeat(26)}`,
     };
     const store = openIdentityStore(temporaryDatabase(), dependencies).unwrap();
-    const station = store.ensureStation({ name: 'Studio' });
-    expect(station.isErr()).toBe(true);
-    if (station.isErr()) {
-      expect(station.error).toBeInstanceOf(ValidationError);
+    const host = store.ensureHost({ name: 'Studio' });
+    expect(host.isErr()).toBe(true);
+    if (host.isErr()) {
+      expect(host.error).toBeInstanceOf(ValidationError);
     }
     expect(() =>
       store
         .databaseConnection()
         .run(
-          'INSERT INTO stations(id, name, name_norm, created_at) VALUES (?, ?, ?, ?)',
+          'INSERT INTO hosts(id, name, name_norm, created_at) VALUES (?, ?, ?, ?)',
           [
-            `st_${'z'.repeat(26)}`,
+            `ho_${'z'.repeat(26)}`,
             'Injected',
             'injected',
             '2026-10-26T22:00:00.000Z',
@@ -135,8 +133,8 @@ describe('identity edge cases', () => {
       temporaryDatabase(),
       fixedDependencies()
     ).unwrap();
-    const studio = store.ensureStation({ name: 'Studio' }).unwrap();
-    const mini = store.ensureStation({ name: 'Mini' }).unwrap();
+    const studio = store.ensureHost({ name: 'Studio' }).unwrap();
+    const mini = store.ensureHost({ name: 'Mini' }).unwrap();
     const { conversation } = store
       .registerConversation(registration(studio.id, 'native-1'))
       .unwrap();
@@ -144,12 +142,12 @@ describe('identity edge cases', () => {
 
     expect(() =>
       database.run(
-        'INSERT INTO aliases(station_id, provider, alias_norm, alias_display, conversation_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO aliases(host_id, provider, alias_norm, alias_display, conversation_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
         [
           mini.id,
           'codex',
-          'wrong-station',
-          'wrong-station',
+          'wrong-host',
+          'wrong-host',
           conversation.id,
           '2026-10-26T22:00:00.000Z',
         ]
@@ -157,7 +155,7 @@ describe('identity edge cases', () => {
     ).toThrow();
     expect(() =>
       database.run(
-        'INSERT INTO native_keys(station_id, provider, profile_key, native_conversation_id, conversation_id, first_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO native_keys(host_id, provider, profile_key, native_conversation_id, conversation_id, first_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
         [
           studio.id,
           'claude',
@@ -176,15 +174,15 @@ describe('identity edge cases', () => {
       temporaryDatabase(),
       fixedDependencies()
     ).unwrap();
-    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    const host = store.ensureHost({ name: 'Studio' }).unwrap();
     const codex = store
       .registerConversation(
-        registration(station.id, 'codex-1', { alias: 'reviewer' })
+        registration(host.id, 'codex-1', { alias: 'reviewer' })
       )
       .unwrap().conversation;
     const claude = store
       .registerConversation(
-        registration(station.id, 'claude-1', {
+        registration(host.id, 'claude-1', {
           alias: 'reviewer',
           provider: 'claude',
         })
@@ -197,7 +195,7 @@ describe('identity edge cases', () => {
     const conflict = store.assignAlias({
       alias: 'reviewer',
       conversationId: store
-        .registerConversation(registration(station.id, 'codex-2'))
+        .registerConversation(registration(host.id, 'codex-2'))
         .unwrap().conversation.id,
     });
     expect(conflict.isErr()).toBe(true);
@@ -207,23 +205,23 @@ describe('identity edge cases', () => {
     expect(
       store
         .resolveConversation({
+          hostId: host.id,
           reference: '@codex/reviewer',
-          stationId: station.id,
         })
         .unwrap()
     ).toEqual(codex);
     expect(
       store
         .resolveConversation({
+          hostId: host.id,
           reference: '@claude/reviewer',
-          stationId: station.id,
         })
         .unwrap()
     ).toEqual(claude);
     const qualifierConflict = store.resolveConversation({
+      hostId: host.id,
       provider: 'claude',
       reference: '@codex/reviewer',
-      stationId: station.id,
     });
     expect(qualifierConflict.isErr()).toBe(true);
     if (qualifierConflict.isErr()) {
@@ -237,10 +235,10 @@ describe('identity edge cases', () => {
       temporaryDatabase(),
       fixedDependencies()
     ).unwrap();
-    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    const host = store.ensureHost({ name: 'Studio' }).unwrap();
     for (const alias of ['rs_reviewer', `rs_${'0'.repeat(26)}`]) {
       const registered = store.registerConversation(
-        registration(station.id, `native-${alias}`, { alias })
+        registration(host.id, `native-${alias}`, { alias })
       );
       expect(registered.isErr()).toBe(true);
       if (registered.isErr()) {
@@ -251,7 +249,7 @@ describe('identity edge cases', () => {
     expect(store.listConversations().unwrap()).toEqual([]);
 
     const { conversation } = store
-      .registerConversation(registration(station.id, 'native-valid'))
+      .registerConversation(registration(host.id, 'native-valid'))
       .unwrap();
     const assigned = store.assignAlias({
       alias: 'RS_builder',
@@ -270,28 +268,28 @@ describe('identity edge cases', () => {
       temporaryDatabase(),
       fixedDependencies()
     ).unwrap();
-    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    const host = store.ensureHost({ name: 'Studio' }).unwrap();
     const firstParent = store
-      .registerConversation(registration(station.id, 'parent-1'))
+      .registerConversation(registration(host.id, 'parent-1'))
       .unwrap().conversation;
     const secondParent = store
-      .registerConversation(registration(station.id, 'parent-2'))
+      .registerConversation(registration(host.id, 'parent-2'))
       .unwrap().conversation;
     store
       .registerConversation(
-        registration(station.id, 'child', { parentId: firstParent.id })
+        registration(host.id, 'child', { parentId: firstParent.id })
       )
       .unwrap();
 
     const changedLineage = store.registerConversation(
-      registration(station.id, 'child', { parentId: secondParent.id })
+      registration(host.id, 'child', { parentId: secondParent.id })
     );
     expect(changedLineage.isErr()).toBe(true);
     if (changedLineage.isErr()) {
       expect(changedLineage.error).toBeInstanceOf(ConflictError);
     }
     const changedProvider = store.forkConversation({
-      ...registration(station.id, 'claude-child', {
+      ...registration(host.id, 'claude-child', {
         provider: 'claude',
       }),
       parentId: firstParent.id,
@@ -301,7 +299,7 @@ describe('identity edge cases', () => {
       expect(changedProvider.error).toBeInstanceOf(ConflictError);
     }
     const changedProfile = store.forkConversation({
-      ...registration(station.id, 'profile-child', {
+      ...registration(host.id, 'profile-child', {
         profileKey: 'account-b',
       }),
       parentId: firstParent.id,
@@ -318,9 +316,9 @@ describe('identity edge cases', () => {
       temporaryDatabase(),
       fixedDependencies()
     ).unwrap();
-    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    const host = store.ensureHost({ name: 'Studio' }).unwrap();
     const existing = store
-      .registerConversation(registration(station.id, 'existing'))
+      .registerConversation(registration(host.id, 'existing'))
       .unwrap().conversation;
     const database = store.databaseConnection();
     database.run(`
@@ -329,14 +327,14 @@ describe('identity edge cases', () => {
       WHEN NEW.native_conversation_id = 'domain-error'
       BEGIN
         INSERT INTO aliases(
-          station_id,
+          host_id,
           provider,
           alias_norm,
           alias_display,
           conversation_id,
           created_at
         ) VALUES (
-          NEW.station_id,
+          NEW.host_id,
           NEW.provider,
           'claimed-late',
           'claimed-late',
@@ -347,7 +345,7 @@ describe('identity edge cases', () => {
     `);
 
     const rejected = store.registerConversation(
-      registration(station.id, 'domain-error', { alias: 'claimed-late' })
+      registration(host.id, 'domain-error', { alias: 'claimed-late' })
     );
     expect(rejected.isErr()).toBe(true);
     if (rejected.isErr()) {
@@ -368,7 +366,7 @@ describe('identity edge cases', () => {
       temporaryDatabase(),
       fixedDependencies()
     ).unwrap();
-    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    const host = store.ensureHost({ name: 'Studio' }).unwrap();
     const database = store.databaseConnection();
     database.run(`
       CREATE TRIGGER reject_test_alias
@@ -380,7 +378,7 @@ describe('identity edge cases', () => {
     `);
 
     const rejected = store.registerConversation(
-      registration(station.id, 'native-rejected', { alias: 'reject' })
+      registration(host.id, 'native-rejected', { alias: 'reject' })
     );
     expect(rejected.isErr()).toBe(true);
     if (rejected.isErr()) {
@@ -395,7 +393,7 @@ describe('identity edge cases', () => {
     database.run('DROP TRIGGER reject_test_alias');
     expect(
       store
-        .registerConversation(registration(station.id, 'native-rejected'))
+        .registerConversation(registration(host.id, 'native-rejected'))
         .unwrap().created
     ).toBe(true);
     store.close();
@@ -404,16 +402,16 @@ describe('identity edge cases', () => {
   test('keeps omitted authority observational and fences another connection', () => {
     const path = temporaryDatabase();
     const store = openIdentityStore(path, fixedDependencies()).unwrap();
-    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    const host = store.ensureHost({ name: 'Studio' }).unwrap();
     const { conversation } = store
-      .registerConversation(registration(station.id, 'native-1'))
+      .registerConversation(registration(host.id, 'native-1'))
       .unwrap();
     const second = openIdentityStore(path, fixedDependencies()).unwrap();
     const nativeKey: NativeKey = {
+      hostId: host.id,
       nativeConversationId: 'native-1',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     };
 
     const first = store
@@ -477,13 +475,13 @@ describe('identity edge cases', () => {
     store.close();
   });
 
-  test('resolves canonical IDs independently of alias station scope', () => {
+  test('resolves canonical IDs independently of alias host scope', () => {
     const store = openIdentityStore(
       temporaryDatabase(),
       fixedDependencies()
     ).unwrap();
-    const studio = store.ensureStation({ name: 'Studio' }).unwrap();
-    const mini = store.ensureStation({ name: 'Mini' }).unwrap();
+    const studio = store.ensureHost({ name: 'Studio' }).unwrap();
+    const mini = store.ensureHost({ name: 'Mini' }).unwrap();
     const { conversation } = store
       .registerConversation(
         registration(studio.id, 'native-1', { alias: 'builder' })
@@ -492,12 +490,12 @@ describe('identity edge cases', () => {
 
     expect(
       store
-        .resolveConversation({ reference: conversation.id, stationId: mini.id })
+        .resolveConversation({ hostId: mini.id, reference: conversation.id })
         .unwrap()
     ).toEqual(conversation);
     expect(
       store
-        .resolveConversation({ reference: 'builder', stationId: mini.id })
+        .resolveConversation({ hostId: mini.id, reference: 'builder' })
         .isErr()
     ).toBe(true);
     store.close();

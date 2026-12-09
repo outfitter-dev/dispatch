@@ -19,7 +19,7 @@ type Fixture = Readonly<{
   inbox: InboxStore;
   messageId: string;
   recipientId: string;
-  stationId: string;
+  hostId: string;
 }>;
 
 const fixture = (
@@ -36,21 +36,19 @@ const fixture = (
     clock: () => '2026-10-26T22:00:00.000Z',
     idGenerator: (kind) => {
       identitySequence += 1;
-      return kind === 'st'
-        ? `st_${String(sequence).padStart(26, '0')}`
+      return kind === 'ho'
+        ? `ho_${String(sequence).padStart(26, '0')}`
         : `rs_${String(sequence * 10 + identitySequence).padStart(26, '0')}`;
     },
   }).unwrap();
   stores.push(identity);
-  const station = identity
-    .ensureStation({ name: `local-${sequence}` })
-    .unwrap();
+  const host = identity.ensureHost({ name: `local-${sequence}` }).unwrap();
   const sender = identity
     .registerConversation({
+      hostId: host.id,
       nativeConversationId: `sender-native-${sequence}`,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     })
     .unwrap().conversation;
   const provider = options.provider ?? 'claude';
@@ -61,10 +59,10 @@ const fixture = (
   const recipient = identity
     .registerConversation({
       alias: `recipient-${sequence}`,
+      hostId: host.id,
       nativeConversationId: nativeSessionId,
       profileKey,
       provider,
-      stationId: station.id,
     })
     .unwrap().conversation;
   identity
@@ -72,10 +70,10 @@ const fixture = (
       authority: 'manage',
       conversationId: recipient.id,
       expectedGeneration: 0,
+      hostId: host.id,
       nativeConversationId: nativeSessionId,
       profileKey,
       provider,
-      stationId: station.id,
     })
     .unwrap();
   const inbox = createInboxStore(identity, {
@@ -87,18 +85,18 @@ const fixture = (
     .send({
       activation: 'request_delivery',
       body: options.body ?? 'Review the durable request and report the result.',
+      hostId: host.id,
       idempotencyKey: `admission-${sequence}`,
       recipientProvider: provider,
       recipientReference: recipient.id,
       senderActorId: sender.id,
-      stationId: station.id,
     })
     .unwrap();
   return {
+    hostId: host.id,
     inbox,
     messageId: message.id,
     recipientId: recipient.id,
-    stationId: station.id,
   };
 };
 
@@ -116,7 +114,7 @@ describe('Claude delivery ledger bridge', () => {
     const result = await deliverClaudeMessage({
       idempotencyKey: 'delivery-one',
       inbox: state.inbox,
-      localStationId: state.stationId,
+      localHostId: state.hostId,
       messageId: state.messageId,
       socketPath: '/private/channel.sock',
       submit: (input) => {
@@ -153,9 +151,9 @@ describe('Claude delivery ledger bridge', () => {
     expect(state.inbox.listFacts(state.messageId).unwrap()).toEqual([]);
   });
 
-  test('rejects unsupported station, provider, and profile before provider I/O', async () => {
+  test('rejects unsupported host, provider, and profile before provider I/O', async () => {
     const cases = [
-      { state: fixture(), stationId: 'st_99999999999999999999999999' },
+      { hostId: 'ho_99999999999999999999999999', state: fixture() },
       { state: fixture({ provider: 'codex' }) },
       { state: fixture({ profileKey: 'work' }) },
     ];
@@ -171,7 +169,7 @@ describe('Claude delivery ledger bridge', () => {
       const result = await deliverClaudeMessage({
         idempotencyKey: `unsupported-${submissions}`,
         inbox: item.state.inbox,
-        localStationId: item.stationId ?? item.state.stationId,
+        localHostId: item.hostId ?? item.state.hostId,
         messageId: item.state.messageId,
         socketPath: '/private/channel.sock',
         submit: rejectSubmission,
@@ -191,7 +189,7 @@ describe('Claude delivery ledger bridge', () => {
     const result = await deliverClaudeMessage({
       idempotencyKey: 'invalid-native-target',
       inbox: state.inbox,
-      localStationId: state.stationId,
+      localHostId: state.hostId,
       messageId: state.messageId,
       socketPath: '/private/channel.sock',
       submit: () => {
@@ -214,7 +212,7 @@ describe('Claude delivery ledger bridge', () => {
       const result = await deliverClaudeMessage({
         idempotencyKey: `invalid-socket-${submissions}`,
         inbox: state.inbox,
-        localStationId: state.stationId,
+        localHostId: state.hostId,
         messageId: state.messageId,
         socketPath,
         submit: () => {
@@ -241,7 +239,7 @@ describe('Claude delivery ledger bridge', () => {
     const invalidResume = await deliverClaudeMessage({
       idempotencyKey: 'held-reserved',
       inbox: reserved.inbox,
-      localStationId: reserved.stationId,
+      localHostId: reserved.hostId,
       messageId: reserved.messageId,
       socketPath: '',
     });
@@ -253,7 +251,7 @@ describe('Claude delivery ledger bridge', () => {
     const validResume = await deliverClaudeMessage({
       idempotencyKey: 'held-reserved',
       inbox: reserved.inbox,
-      localStationId: reserved.stationId,
+      localHostId: reserved.hostId,
       messageId: reserved.messageId,
       socketPath: '/private/channel.sock',
       submit: (delivery) => {
@@ -276,7 +274,7 @@ describe('Claude delivery ledger bridge', () => {
     const acceptedInput = {
       idempotencyKey: 'accepted-key',
       inbox: accepted.inbox,
-      localStationId: accepted.stationId,
+      localHostId: accepted.hostId,
       messageId: accepted.messageId,
       socketPath: '/private/channel.sock',
       submit: (input: ClaudeChannelSubmitInput) => {
@@ -304,7 +302,7 @@ describe('Claude delivery ledger bridge', () => {
       ...acceptedInput,
       idempotencyKey: 'unknown-key',
       inbox: unknown.inbox,
-      localStationId: unknown.stationId,
+      localHostId: unknown.hostId,
       messageId: unknown.messageId,
       submit: () => {
         unknownSubmissions += 1;
@@ -335,7 +333,7 @@ describe('Claude delivery ledger bridge', () => {
     const held = await deliverClaudeMessage({
       idempotencyKey: 'submitting-key',
       inbox: submitting.inbox,
-      localStationId: submitting.stationId,
+      localHostId: submitting.hostId,
       messageId: submitting.messageId,
       socketPath: '',
       submit: () => {
@@ -357,7 +355,7 @@ describe('Claude delivery ledger bridge', () => {
     const input = {
       idempotencyKey: 'concurrent-key',
       inbox: state.inbox,
-      localStationId: state.stationId,
+      localHostId: state.hostId,
       messageId: state.messageId,
       socketPath: '/private/channel.sock',
       submit: async (delivery: ClaudeChannelSubmitInput) => {
@@ -390,7 +388,7 @@ describe('Claude delivery ledger bridge', () => {
       const result = await deliverClaudeMessage({
         idempotencyKey: `maximum-${deliveredBytes}`,
         inbox: state.inbox,
-        localStationId: state.stationId,
+        localHostId: state.hostId,
         messageId: state.messageId,
         socketPath: '/private/channel.sock',
         submit: (delivery) => {
@@ -413,7 +411,7 @@ describe('Claude delivery ledger bridge', () => {
     const rejection = await deliverClaudeMessage({
       idempotencyKey: 'rejected-key',
       inbox: rejected.inbox,
-      localStationId: rejected.stationId,
+      localHostId: rejected.hostId,
       messageId: rejected.messageId,
       socketPath: '/private/channel.sock',
       submit: () =>
@@ -435,7 +433,7 @@ describe('Claude delivery ledger bridge', () => {
     const noSocket = await deliverClaudeMessage({
       idempotencyKey: 'unavailable-key',
       inbox: unavailable.inbox,
-      localStationId: unavailable.stationId,
+      localHostId: unavailable.hostId,
       messageId: unavailable.messageId,
       socketPath: '/private/channel.sock',
       submit: () =>
@@ -455,7 +453,7 @@ describe('Claude delivery ledger bridge', () => {
     const ambiguous = await deliverClaudeMessage({
       idempotencyKey: 'ambiguous-key',
       inbox: unknown.inbox,
-      localStationId: unknown.stationId,
+      localHostId: unknown.hostId,
       messageId: unknown.messageId,
       socketPath: '/private/channel.sock',
       submit: () =>

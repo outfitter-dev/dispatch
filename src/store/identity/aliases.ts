@@ -20,7 +20,7 @@ export interface NormalizedAlias {
 }
 
 const joinedConversationSelect =
-  'SELECT c.id, c.station_id, c.provider, c.parent_id, c.created_at FROM conversations c';
+  'SELECT c.id, c.host_id, c.provider, c.parent_id, c.created_at FROM conversations c';
 
 const isProvider = (value: string): value is Provider =>
   value === 'antigravity' || value === 'claude' || value === 'codex';
@@ -98,7 +98,7 @@ export class AliasRepository {
       return Trails.Result.ok();
     }
     const existing = this.findOwner(
-      conversation.stationId,
+      conversation.hostId,
       conversation.provider,
       alias.normalized
     );
@@ -111,9 +111,9 @@ export class AliasRepository {
       );
     }
     this.database.run(
-      'INSERT INTO aliases(station_id, provider, alias_norm, alias_display, conversation_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO aliases(host_id, provider, alias_norm, alias_display, conversation_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       [
-        conversation.stationId,
+        conversation.hostId,
         conversation.provider,
         alias.normalized,
         alias.display,
@@ -155,7 +155,7 @@ export class AliasRepository {
     }
     try {
       const rows = this.rows(
-        input.stationId,
+        input.hostId,
         parsed.value.alias.normalized,
         parsed.value.provider
       );
@@ -168,18 +168,18 @@ export class AliasRepository {
   }
 
   ownerExists(
-    stationId: string,
+    hostId: string,
     provider: Provider,
     alias: NormalizedAlias | null
   ): boolean {
     return (
       alias !== null &&
-      this.findOwner(stationId, provider, alias.normalized) !== null
+      this.findOwner(hostId, provider, alias.normalized) !== null
     );
   }
 
   private rows(
-    stationId: string,
+    hostId: string,
     alias: string,
     provider: Provider | undefined
   ): ConversationRow[] {
@@ -188,28 +188,28 @@ export class AliasRepository {
           .query<ConversationRow, [string, string]>(
             `${joinedConversationSelect}
              JOIN aliases a ON c.id = a.conversation_id
-             WHERE a.station_id = ? AND a.alias_norm = ? ORDER BY c.provider`
+             WHERE a.host_id = ? AND a.alias_norm = ? ORDER BY c.provider`
           )
-          .all(stationId, alias)
+          .all(hostId, alias)
       : this.database
           .query<ConversationRow, [string, Provider, string]>(
             `${joinedConversationSelect}
              JOIN aliases a ON c.id = a.conversation_id
-             WHERE a.station_id = ? AND a.provider = ? AND a.alias_norm = ?`
+             WHERE a.host_id = ? AND a.provider = ? AND a.alias_norm = ?`
           )
-          .all(stationId, provider, alias);
+          .all(hostId, provider, alias);
   }
 
   private findOwner(
-    stationId: string,
+    hostId: string,
     provider: Provider,
     alias: string
   ): string | null {
     const row = this.database
       .query<{ conversation_id: string }, [string, Provider, string]>(
-        'SELECT conversation_id FROM aliases WHERE station_id = ? AND provider = ? AND alias_norm = ?'
+        'SELECT conversation_id FROM aliases WHERE host_id = ? AND provider = ? AND alias_norm = ?'
       )
-      .get(stationId, provider, alias);
+      .get(hostId, provider, alias);
     return row?.conversation_id ?? null;
   }
 }

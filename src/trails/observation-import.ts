@@ -26,11 +26,11 @@ export const observationImport = trail('observation.import', {
   ],
   implementation: (input, context): Result<HookFileImportSummary, Error> => {
     const identity = identityStoreResource.from(context);
-    const station = identity.ensureStation({
-      name: input.station,
+    const host = identity.ensureHost({
+      name: input.host,
     });
-    if (station.isErr()) {
-      return station;
+    if (host.isErr()) {
+      return host;
     }
     const observations: Result<ObservationStore, Error> =
       observationStoreFrom(context);
@@ -38,16 +38,21 @@ export const observationImport = trail('observation.import', {
       return observations;
     }
     return importHookFile(observations.value, {
+      hostId: host.value.id,
       key: `hook_${createHash('sha256')
         .update(JSON.stringify([input.provider, input.profile, input.path]))
         .digest('hex')}`,
       path: input.path,
       profileKey: input.profile,
       provider: input.provider,
-      stationId: station.value.id,
     });
   },
   input: z.object({
+    host: z
+      .string()
+      .min(1)
+      .default('local')
+      .describe('Local host name owning the captured native sessions'),
     path: z
       .string()
       .min(1)
@@ -61,11 +66,6 @@ export const observationImport = trail('observation.import', {
     provider: z
       .enum(['claude', 'codex'])
       .describe('Native provider whose records may be imported'),
-    station: z
-      .string()
-      .min(1)
-      .default('local')
-      .describe('Local station name owning the captured native sessions'),
   }),
   intent: 'write',
   output: z.object({

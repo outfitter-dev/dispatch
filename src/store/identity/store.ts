@@ -17,7 +17,7 @@ import type {
   ResolveConversationInput,
   RuntimeBinding,
   RuntimeBindingInput,
-  Station,
+  Host,
 } from './types.js';
 
 export type { IdentityStoreError } from './errors.js';
@@ -53,15 +53,15 @@ export class IdentityStore {
     return this.database;
   }
 
-  hasStation(id: string): boolean {
-    return this.conversations.hasStation(id);
+  hasHost(id: string): boolean {
+    return this.conversations.hasHost(id);
   }
 
-  ensureStation(input: {
+  ensureHost(input: {
     id?: string;
     name: string;
-  }): Trails.Result<Station, IdentityStoreError> {
-    return this.conversations.ensureStation(input);
+  }): Trails.Result<Host, IdentityStoreError> {
+    return this.conversations.ensureHost(input);
   }
 
   registerConversation(

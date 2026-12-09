@@ -6,13 +6,13 @@ export const managedLaunchReservation = Symbol('managed launch reservation');
 export type ManagedLaunchReservation = Readonly<{
   generation: number;
   idempotencyKey: string;
-  stationId: string;
+  hostId: string;
 }>;
 
 export const pendingLaunchAllowsBinding = (
   database: Database,
   conversationId: string,
-  stationId: string,
+  hostId: string,
   expectedGeneration: number,
   reservation: ManagedLaunchReservation | undefined
 ): boolean => {
@@ -26,7 +26,7 @@ export const pendingLaunchAllowsBinding = (
   }
   const pending = database
     .query<ManagedLaunchReservation, [string]>(
-      `SELECT station_id AS stationId, idempotency_key AS idempotencyKey, generation
+      `SELECT host_id AS hostId, idempotency_key AS idempotencyKey, generation
        FROM managed_rex_launches WHERE conversation_id = ? AND state = 'pending'`
     )
     .get(conversationId);
@@ -34,10 +34,10 @@ export const pendingLaunchAllowsBinding = (
     return true;
   }
   return (
-    reservation?.stationId === pending.stationId &&
+    reservation?.hostId === pending.hostId &&
     reservation.idempotencyKey === pending.idempotencyKey &&
     reservation.generation === pending.generation &&
-    stationId === pending.stationId &&
+    hostId === pending.hostId &&
     expectedGeneration + 1 === pending.generation
   );
 };

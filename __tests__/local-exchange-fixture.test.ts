@@ -240,6 +240,7 @@ exit 64
           codex: '/usr/bin/true',
         },
         expectedCommit,
+        hostName: 'local-test',
         outputName: 'run-test',
         productRoot: root,
         rex: {
@@ -250,7 +251,6 @@ exit 64
           sessionId: 'session:test',
           sessionName: 'radio-test',
         },
-        stationName: 'local-test',
       }),
       { mode: 0o600 }
     );

@@ -10,6 +10,19 @@ on 2026-10-26. Matt reaffirmed this as a Trails dogfood project. Final product a
 CLI names remain open. Radio terminology and `rexr` examples below preserve the
 earlier design vocabulary; they are provisional and no CLI is implemented.
 
+## Terminology decision (DIS-160, 2026-12-09)
+
+Prior to cutting over `dispatch-next` to public `outfitter-dev/dispatch`, the
+legacy `station` term was retired across SQLite schema (Migration 9: `stations` →
+`hosts`, `station_id` → `host_id`), Trails (`host.ensure`), CLI/MCP fields
+(`hostId`), environment variables (`DISPATCH_HOST_NAME`, `DISPATCH_HOST_ID`, with
+backwards-compatible `DISPATCH_STATION_*` fallbacks), and docs:
+
+- **`host`** (`ho_...`, accepting migrated `st_...` IDs): a machine/node identity
+  owning a local Dispatch database, workspace bindings, and native agent sessions.
+- **`server`**: the running local Dispatch daemon and HTTP MCP process on a host
+  (`dispatch server start|stop|status`).
+
 Detailed current hook research and first collector/inbox acceptance criteria:
 [Claude and Codex hook capability map](hook-capability-map.md).
 

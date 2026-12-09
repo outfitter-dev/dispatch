@@ -36,22 +36,23 @@ const bindWorker = (
   identity: ReturnType<typeof openIdentityStore> extends { unwrap(): infer T }
     ? T
     : never,
-  stationId: string,
+  hostId: string,
   nativeSessionId: string,
   blockId: string,
   instanceId = 'inst-1',
   sessionId = 'session:main'
 ) => {
   const registered = registerAgent(identity, {
+    hostId,
     nativeSessionId,
     profileKey: 'default',
     provider: 'codex',
-    stationId,
   }).unwrap();
   authorizeAgent(identity, {
     canonicalConversationId: registered.canonicalConversationId,
     confirm: true,
     expectedGeneration: 0,
+    hostId,
     nativeSessionId,
     operatorReference: 'operator-test',
     profileKey: 'default',
@@ -60,7 +61,6 @@ const bindWorker = (
     rexInstanceId: instanceId,
     rexServer: 'unix:///tmp/rex.sock',
     rexSessionId: sessionId,
-    stationId,
   }).unwrap();
   return registered.canonicalConversationId;
 };
@@ -69,8 +69,8 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
   test('verifies exact instance, block, PID, and process generation before stopping', async () => {
     const identity = openIdentityStore(':memory:').unwrap();
     try {
-      const station = identity.ensureStation({ name: 'local' }).unwrap();
-      const convId = bindWorker(identity, station.id, CODEX_UUID_1, 'block:w1');
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
+      const convId = bindWorker(identity, host.id, CODEX_UUID_1, 'block:w1');
 
       let exitSent = false;
       const client: AgentStopClient = {
@@ -100,8 +100,8 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
           expectedProcessGeneration: 'gen-stale-1',
           expectedProcessPid: 9999,
           expectedSessionId: 'session:main',
+          hostId: host.id,
           operatorReference: 'op-1',
-          stationId: station.id,
         },
         client
       );
@@ -120,8 +120,8 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
       clock: () => now.toISOString(),
     });
     try {
-      const station = identity.ensureStation({ name: 'local' }).unwrap();
-      const convId = bindWorker(identity, station.id, CODEX_UUID_1, 'block:w1');
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
+      const convId = bindWorker(identity, host.id, CODEX_UUID_1, 'block:w1');
 
       // Put worker in active turn.
       observations
@@ -134,10 +134,10 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
             source: 'codex',
           },
           nativeKey: {
+            hostId: host.id,
             nativeConversationId: CODEX_UUID_1,
             profileKey: 'default',
             provider: 'codex',
-            stationId: station.id,
           },
         })
         .unwrap();
@@ -174,8 +174,8 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
           expectedProcessGeneration: 'gen-1',
           expectedProcessPid: 1234,
           expectedSessionId: 'session:main',
+          hostId: host.id,
           operatorReference: 'op-1',
-          stationId: station.id,
         },
         client,
         observations
@@ -195,8 +195,8 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
           expectedProcessGeneration: 'gen-1',
           expectedProcessPid: 1234,
           expectedSessionId: 'session:main',
+          hostId: host.id,
           operatorReference: 'op-1',
-          stationId: station.id,
         },
         client,
         observations
@@ -210,11 +210,11 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
       const daemon = startWorkerDaemon({
         clock: () => now,
         hookStateDir: hookDir,
+        hostId: host.id,
         identity,
         observations,
         pollIntervalMs: 0,
         startRexEventStream: false,
-        stationId: station.id,
         stopClient: client,
       });
       appendHookRecord(
@@ -258,37 +258,37 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
     const identity = openIdentityStore(':memory:').unwrap();
     const inbox = new InboxStore(identity);
     try {
-      const station = identity.ensureStation({ name: 'local' }).unwrap();
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
       const parentId = bindWorker(
         identity,
-        station.id,
+        host.id,
         CODEX_UUID_1,
         'block:parent'
       );
       const childOwnedId = bindWorker(
         identity,
-        station.id,
+        host.id,
         CODEX_UUID_2,
         'block:child-owned'
       );
       const childOutliveId = bindWorker(
         identity,
-        station.id,
+        host.id,
         CODEX_UUID_3,
         'block:child-outlive'
       );
 
       recordWorkerOwnership(identity, {
         childConversationId: childOwnedId,
+        hostId: host.id,
         outliveParent: false,
         parentConversationId: parentId,
-        stationId: station.id,
       }).unwrap();
       recordWorkerOwnership(identity, {
         childConversationId: childOutliveId,
+        hostId: host.id,
         outliveParent: true,
         parentConversationId: parentId,
-        stationId: station.id,
       }).unwrap();
 
       // Add an unresolved inbox message to parent (blocks graceful, bypassed by --force).
@@ -296,10 +296,10 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
         .send({
           activation: 'request_delivery',
           body: 'Unacknowledged task',
+          hostId: host.id,
           idempotencyKey: 'force-msg-1',
           recipientReference: parentId,
           senderActorId: childOwnedId,
-          stationId: station.id,
         })
         .unwrap();
 
@@ -336,8 +336,8 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
           expectedProcessGeneration: 'gen-1',
           expectedProcessPid: 5555,
           expectedSessionId: 'session:main',
+          hostId: host.id,
           operatorReference: 'op-1',
-          stationId: station.id,
         },
         client
       );
@@ -355,8 +355,8 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
           expectedProcessPid: 5555,
           expectedSessionId: 'session:main',
           force: true,
+          hostId: host.id,
           operatorReference: 'op-1',
-          stationId: station.id,
         },
         client
       );
@@ -519,21 +519,22 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
 
         // Register & authorize the worker + coordinator.
         const worker = registerAgent(identity, {
+          hostId: workspace.hostId,
           nativeSessionId: CODEX_UUID_1,
           profileKey: 'default',
           provider: 'codex',
-          stationId: workspace.stationId,
         }).unwrap();
         const coordinator = registerAgent(identity, {
+          hostId: workspace.hostId,
           nativeSessionId: CODEX_UUID_2,
           profileKey: 'default',
           provider: 'codex',
-          stationId: workspace.stationId,
         }).unwrap();
         authorizeAgent(identity, {
           canonicalConversationId: worker.canonicalConversationId,
           confirm: true,
           expectedGeneration: 0,
+          hostId: workspace.hostId,
           nativeSessionId: CODEX_UUID_1,
           operatorReference: 'e2e-proof',
           profileKey: 'default',
@@ -542,7 +543,6 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
           rexInstanceId: workspace.instanceId,
           rexServer: endpoint,
           rexSessionId: workspace.sessionId,
-          stationId: workspace.stationId,
         }).unwrap();
 
         // 3. Prompt delivery -> recipient read/ACK/reply.
@@ -550,10 +550,10 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
           .send({
             activation: 'request_delivery',
             body: 'Implement and verify the migration',
+            hostId: workspace.hostId,
             idempotencyKey: 'e2e-prompt-1',
             recipientReference: worker.canonicalConversationId,
             senderActorId: coordinator.canonicalConversationId,
-            stationId: workspace.stationId,
           })
           .unwrap();
         inbox
@@ -633,8 +633,8 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
             expectedProcessPid: liveSnap?.processPid ?? 0,
             expectedSessionId: workspace.sessionId,
             gracefulTimeoutMs: 5000,
+            hostId: workspace.hostId,
             operatorReference: 'e2e-proof',
-            stationId: workspace.stationId,
           },
           stopClient,
           observations

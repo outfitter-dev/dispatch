@@ -279,7 +279,7 @@ const resolveHookStateDir = (): string => {
 
 const importTodaysCodexHooks = (
   observations: ObservationStore,
-  stationId: string
+  hostId: string
 ): void => {
   const hookDir = resolveHookStateDir();
   const day = new Date().toISOString().slice(0, 10);
@@ -288,34 +288,34 @@ const importTodaysCodexHooks = (
     return;
   }
   importHookFile(observations, {
+    hostId,
     key: `cold-start:codex:${day}:${hookDir}`,
     path,
     profileKey: 'default',
     provider: 'codex',
-    stationId,
   });
 };
 
 const ensureColdStartSenderConversation = (
   identity: IdentityStore,
-  stationId: string,
+  hostId: string,
   parentConversationId?: string
 ): string | null => {
   if (parentConversationId !== undefined) {
     return parentConversationId;
   }
   const registered = registerAgent(identity, {
+    hostId,
     nativeSessionId: '00000000-0000-7000-8000-000000000001',
     profileKey: 'dispatch-operator',
     provider: 'codex',
-    stationId,
   });
   return registered.isOk() ? registered.value.canonicalConversationId : null;
 };
 
 const findRecentSessionStartInObservations = (
   identity: IdentityStore,
-  stationId: string,
+  hostId: string,
   cwd: string,
   sinceIso: string,
   corroboratedNativeId: string | null
@@ -345,10 +345,10 @@ const findRecentSessionStartInObservations = (
          AND e.provider = 'codex'
          AND e.event_name = 'SessionStart'
          AND e.captured_at >= ?
-         AND (c.station_id IS NULL OR c.station_id = ?)
+         AND (c.host_id IS NULL OR c.host_id = ?)
        ORDER BY e.sequence DESC LIMIT 20`
     )
-    .all(sinceIso, stationId);
+    .all(sinceIso, hostId);
 
   const candidates = new Map<string, CodexReadinessSignal>();
   for (const row of rows) {
@@ -451,11 +451,11 @@ export const createRexCodexStartClient = (
       canonicalConversationId,
       parentConversationId,
       prompt,
-      stationId,
+      hostId,
     }) => {
       const senderActorId = ensureColdStartSenderConversation(
         options.identity,
-        stationId,
+        hostId,
         parentConversationId
       );
       if (senderActorId === null) {
@@ -465,10 +465,10 @@ export const createRexCodexStartClient = (
       const sent = inbox.send({
         activation: 'request_delivery',
         body: prompt,
+        hostId,
         idempotencyKey: `cold-start-prompt:${canonicalConversationId}`,
         recipientReference: canonicalConversationId,
         senderActorId,
-        stationId,
       });
       if (sent.isErr()) {
         return false;
@@ -477,7 +477,7 @@ export const createRexCodexStartClient = (
         codexPath: options.codexPath,
         idempotencyKey: `cold-start-deliver:${canonicalConversationId}`,
         inbox,
-        localStationId: stationId,
+        localHostId: hostId,
         messageId: sent.value.id,
       });
       return delivered.isOk() && delivered.value.status === 'accepted_pending';
@@ -492,12 +492,10 @@ export const createRexCodexStartClient = (
       const conversation = options.identity.getConversation(
         canonicalConversationId
       );
-      const stationId = conversation.isOk()
-        ? conversation.value.stationId
-        : null;
+      const hostId = conversation.isOk() ? conversation.value.hostId : null;
       return waitWithPolling(() => {
-        if (stationId !== null) {
-          importTodaysCodexHooks(observations, stationId);
+        if (hostId !== null) {
+          importTodaysCodexHooks(observations, hostId);
         }
         const reply = readLatestActorReply(
           options.identity,
@@ -552,8 +550,8 @@ export const createRexCodexStartClient = (
       } as const;
       const script = scriptByPlacement[input.placement];
       const paneEnv: Record<string, string> = {
+        DISPATCH_NEXT_HOST_ID: input.hostId,
         DISPATCH_NEXT_LAUNCH_TOKEN: input.launchToken,
-        DISPATCH_NEXT_STATION_ID: input.stationId,
       };
       if (resolvedDbPath !== null) {
         paneEnv.DISPATCH_NEXT_DB = resolvedDbPath;
@@ -598,7 +596,7 @@ export const createRexCodexStartClient = (
     waitForReadiness: (input) => {
       const startedAt = new Date(Date.now() - 2000).toISOString();
       return waitWithPolling(() => {
-        importTodaysCodexHooks(observations, input.workspace.stationId);
+        importTodaysCodexHooks(observations, input.workspace.hostId);
         let corroboratedNativeId: string | null = null;
         let isReadyStatus = false;
         try {
@@ -629,7 +627,7 @@ export const createRexCodexStartClient = (
         }
         const fromHooks = findRecentSessionStartInObservations(
           options.identity,
-          input.workspace.stationId,
+          input.workspace.hostId,
           input.cwd,
           startedAt,
           corroboratedNativeId

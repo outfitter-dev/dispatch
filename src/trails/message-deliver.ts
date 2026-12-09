@@ -17,16 +17,16 @@ import { identityStoreResource } from '../services/identity.js';
 import { inboxServicesFrom } from '../services/inbox.js';
 import type { DeliveryAttempt } from '../store/inbox/index.js';
 
-const stationIdInput = z
+const hostIdInput = z
   .string()
-  .regex(/^st_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
-  .describe('Exact canonical ID of the local station performing delivery');
+  .regex(/^ho_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+  .describe('Exact canonical ID of the local host performing delivery');
 
 const deliver = async (
   input: Readonly<{
     actorId: string;
     idempotencyKey: string;
-    localStationId: string;
+    localHostId: string;
     messageId: string;
     operatorReference: string;
   }>,
@@ -53,7 +53,7 @@ const deliver = async (
       idempotencyKey: input.idempotencyKey,
       identity: services.identityStore,
       inbox: services.inboxStore,
-      localStationId: input.localStationId,
+      localHostId: input.localHostId,
       message: owned.value.message,
     });
   }
@@ -62,7 +62,7 @@ const deliver = async (
       ? await deliverClaudeMessage({
           idempotencyKey: input.idempotencyKey,
           inbox: services.inboxStore,
-          localStationId: input.localStationId,
+          localHostId: input.localHostId,
           messageId: input.messageId,
           socketPath: context.env?.DISPATCH_CLAUDE_CHANNEL_SOCKET ?? '',
         })
@@ -70,7 +70,7 @@ const deliver = async (
           codexPath: context.env?.DISPATCH_CODEX_PATH,
           idempotencyKey: input.idempotencyKey,
           inbox: services.inboxStore,
-          localStationId: input.localStationId,
+          localHostId: input.localHostId,
           messageId: input.messageId,
         });
   return delivered.isErr()
@@ -87,7 +87,7 @@ export const messageDeliver = trail('message.deliver', {
       input: {
         actorId: 'rs_00000000000000000000000001',
         idempotencyKey: 'example-delivery',
-        localStationId: 'st_00000000000000000000000001',
+        localHostId: 'ho_00000000000000000000000001',
         messageId: 'missing',
         operatorReference: 'operator/example',
       },
@@ -98,7 +98,7 @@ export const messageDeliver = trail('message.deliver', {
   input: z.object({
     ...operatorActorInput,
     idempotencyKey: idempotencyInput,
-    localStationId: stationIdInput,
+    localHostId: hostIdInput,
     messageId: messageIdInput,
   }),
   intent: 'write',

@@ -43,10 +43,10 @@ const sourceNativeKey = (
   source: ObservationSource,
   nativeConversationId: string
 ): NativeKey => ({
+  hostId: source.hostId,
   nativeConversationId,
   profileKey: source.profileKey,
   provider: source.provider,
-  stationId: source.stationId,
 });
 
 const validGapReasons: ReadonlySet<ObservationGapReason> = new Set([
@@ -133,7 +133,7 @@ export class ObservationJournal {
     }
     if (
       source !== null &&
-      (nativeKey.stationId !== source.stationId ||
+      (nativeKey.hostId !== source.hostId ||
         nativeKey.provider !== source.provider ||
         nativeKey.profileKey.trim() !== source.profileKey)
     ) {

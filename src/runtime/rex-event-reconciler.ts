@@ -155,7 +155,7 @@ export type RexEventReconcilerOptions = Readonly<{
   server: string;
   signal?: AbortSignal;
   spawn?: (command: readonly string[]) => RexEventProcess;
-  stationId: string;
+  hostId: string;
 }>;
 
 const shouldCorroborateLaunchState = (event: RexEvent): boolean =>
@@ -182,7 +182,7 @@ export const createRexEventReconciler = (
       }
       const reconciled = reconcileManagedLaunches(
         options.identity,
-        options.stationId,
+        options.hostId,
         options.client
       );
       if (reconciled.isOk()) {
@@ -197,7 +197,7 @@ export const createRexEventReconciler = (
 
 export const verifyTransferSafeClosure = (
   identity: IdentityStore,
-  stationId: string,
+  hostId: string,
   client: ManagedReconcileClient
 ): Trails.Result<readonly ManagedReconciliation[], Trails.TrailsError> =>
-  reconcileManagedLaunches(identity, stationId, client);
+  reconcileManagedLaunches(identity, hostId, client);

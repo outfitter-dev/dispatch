@@ -124,11 +124,11 @@ describe('actor MCP boundary', () => {
         authority: 'manage',
         conversationId: context.recipientId,
         expectedGeneration: 1,
+        hostId: context.hostId,
         nativeConversationId: 'native-recipient',
         profileKey: 'default',
         provider: 'claude',
         rexBlockId: 'replacement',
-        stationId: context.stationId,
       })
       .unwrap();
     const result = await actor.callTool(
@@ -151,10 +151,10 @@ describe('actor MCP boundary', () => {
     const message = context.services.inboxStore
       .send({
         body: 'race target',
+        hostId: context.hostId,
         idempotencyKey: 'race-message',
         recipientReference: 'recipient',
         senderActorId: context.senderId,
-        stationId: context.stationId,
       })
       .unwrap();
     const actor = createMcpHarness({
@@ -180,11 +180,11 @@ describe('actor MCP boundary', () => {
               authority: 'manage',
               conversationId: context.recipientId,
               expectedGeneration: 1,
+              hostId: context.hostId,
               nativeConversationId: 'native-recipient',
               profileKey: 'default',
               provider: 'claude',
               rexBlockId: 'replacement',
-              stationId: context.stationId,
             })
             .isErr();
         }
@@ -206,11 +206,11 @@ describe('actor MCP boundary', () => {
           authority: 'manage',
           conversationId: context.recipientId,
           expectedGeneration: 1,
+          hostId: context.hostId,
           nativeConversationId: 'native-recipient',
           profileKey: 'default',
           provider: 'claude',
           rexBlockId: 'replacement',
-          stationId: context.stationId,
         })
         .isOk()
     ).toBe(true);

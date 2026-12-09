@@ -33,7 +33,7 @@ export type ManagedLaunchTarget = Readonly<{
   placement?: RexLaunchPlacement;
   profileKey: string;
   provider: 'claude' | 'codex';
-  stationId: string;
+  hostId: string;
   workspace: Omit<OwnedWorkspace, 'created'>;
 }>;
 
@@ -79,21 +79,21 @@ const targetFor = (request: ManagedLaunchRequest): ManagedLaunchTarget => ({
   canonicalConversationId: request.canonicalConversationId,
   cwd: request.cwd,
   generation: request.expectedGeneration + 1,
+  hostId: request.hostId,
   nativeSessionId: request.nativeSessionId,
   ...(request.placement !== undefined && request.placement !== 'window'
     ? { placement: request.placement }
     : {}),
   profileKey: request.profileKey,
   provider: request.provider,
-  stationId: request.stationId,
   workspace: {
+    hostId: request.workspace.hostId,
     instanceId: request.workspace.instanceId,
     server: request.workspace.server,
     sessionId: request.workspace.sessionId,
     sessionLabel: request.workspace.sessionLabel,
     starterBlockId: request.workspace.starterBlockId,
     starterWindowId: request.workspace.starterWindowId,
-    stationId: request.workspace.stationId,
   },
 });
 
@@ -177,10 +177,10 @@ const reserveLaunch = (
       return hold('Stale launch binding generation');
     }
     const claim = database.run(
-      `INSERT INTO managed_rex_launches (station_id, idempotency_key, conversation_id, generation, intent)
+      `INSERT INTO managed_rex_launches (host_id, idempotency_key, conversation_id, generation, intent)
        VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
       [
-        request.stationId,
+        request.hostId,
         request.idempotencyKey,
         request.canonicalConversationId,
         target.generation,
@@ -206,29 +206,29 @@ export const launchManagedAgent = (
     const database = identity.databaseConnection();
     const key = database
       .query<{ conversationId: string }, [string, string, string, string]>(
-        'SELECT conversation_id AS conversationId FROM native_keys WHERE station_id = ? AND provider = ? AND profile_key = ? AND native_conversation_id = ?'
+        'SELECT conversation_id AS conversationId FROM native_keys WHERE host_id = ? AND provider = ? AND profile_key = ? AND native_conversation_id = ?'
       )
       .get(
-        request.stationId,
+        request.hostId,
         request.provider,
         request.profileKey,
         request.nativeSessionId
       );
     if (
       key?.conversationId !== request.canonicalConversationId ||
-      request.workspace.stationId !== request.stationId
+      request.workspace.hostId !== request.hostId
     ) {
       return hold(
-        'The native identity and workspace must belong to this conversation and station'
+        'The native identity and workspace must belong to this conversation and host'
       );
     }
     const owned = database
       .query<{ sessionId: string }, [string, string, string, string, string]>(
         `SELECT session_id AS sessionId FROM managed_rex_workspaces
-       WHERE station_id = ? AND server = ? AND instance_id = ? AND session_id = ? AND session_label = ?`
+       WHERE host_id = ? AND server = ? AND instance_id = ? AND session_id = ? AND session_label = ?`
       )
       .get(
-        request.stationId,
+        request.hostId,
         request.workspace.server,
         request.workspace.instanceId,
         request.workspace.sessionId,
@@ -245,9 +245,9 @@ export const launchManagedAgent = (
     });
     const existing = database
       .query<LaunchRow, [string, string]>(
-        'SELECT intent, receipt, state FROM managed_rex_launches WHERE station_id = ? AND idempotency_key = ?'
+        'SELECT intent, receipt, state FROM managed_rex_launches WHERE host_id = ? AND idempotency_key = ?'
       )
-      .get(request.stationId, request.idempotencyKey);
+      .get(request.hostId, request.idempotencyKey);
     const binding = identity.currentBinding(request.canonicalConversationId);
     if (binding.isErr()) {
       return binding;
@@ -261,15 +261,15 @@ export const launchManagedAgent = (
     }
     const saveReceipt = (receipt: RexLaunchWindow) => {
       database.run(
-        'UPDATE managed_rex_launches SET receipt = ? WHERE station_id = ? AND idempotency_key = ?',
-        [JSON.stringify(receipt), request.stationId, request.idempotencyKey]
+        'UPDATE managed_rex_launches SET receipt = ? WHERE host_id = ? AND idempotency_key = ?',
+        [JSON.stringify(receipt), request.hostId, request.idempotencyKey]
       );
     };
     const runtime = client.launch(target, saveReceipt);
     if (runtime === null) {
       database.run(
-        'DELETE FROM managed_rex_launches WHERE station_id = ? AND idempotency_key = ? AND state = ? AND receipt IS NULL',
-        [request.stationId, request.idempotencyKey, 'pending']
+        'DELETE FROM managed_rex_launches WHERE host_id = ? AND idempotency_key = ? AND state = ? AND receipt IS NULL',
+        [request.hostId, request.idempotencyKey, 'pending']
       );
       return hold('Rex refused the launch before creating a resource');
     }
@@ -285,8 +285,8 @@ export const launchManagedAgent = (
         ...request,
         [managedLaunchReservation]: {
           generation: target.generation,
+          hostId: request.hostId,
           idempotencyKey: request.idempotencyKey,
-          stationId: request.stationId,
         },
         processPid: runtime.processPid,
         rexBlockId: runtime.blockId,
@@ -302,8 +302,8 @@ export const launchManagedAgent = (
       }
       const finalized = database.run(
         `UPDATE managed_rex_launches SET state = 'ready'
-         WHERE station_id = ? AND idempotency_key = ? AND state = 'pending' AND receipt = ?`,
-        [request.stationId, request.idempotencyKey, JSON.stringify(runtime)]
+         WHERE host_id = ? AND idempotency_key = ? AND state = 'pending' AND receipt = ?`,
+        [request.hostId, request.idempotencyKey, JSON.stringify(runtime)]
       );
       if (finalized.changes !== 1) {
         return hold(

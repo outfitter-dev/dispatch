@@ -11,13 +11,13 @@ import { createAdminStore } from '../src/admin/store.js';
 import { app } from '../src/app.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { ObservationStore } from '../src/store/observations/store.js';
-import { stationEnsure } from '../src/trails/station-admin.js';
+import { hostEnsure } from '../src/trails/host-admin.js';
 
 const appRoot = fileURLToPath(new URL('..', import.meta.url));
 const directories: string[] = [];
 const nativeSessionId = '018f1f04-95d1-7b31-b90f-fdfb913ad650';
 
-const stationOutput = z.object({
+const hostOutput = z.object({
   createdAt: z.string(),
   id: z.string(),
   name: z.string(),
@@ -27,10 +27,10 @@ const registrationOutput = z.object({
   authority: z.literal('observe'),
   canonicalConversationId: z.string(),
   created: z.boolean(),
+  hostId: z.string(),
   nativeSessionId: z.string(),
   profileKey: z.string(),
   provider: z.literal('codex'),
-  stationId: z.string(),
 });
 
 const authorizationOutput = z.object({
@@ -87,17 +87,15 @@ afterEach(() => {
 describe('agent admin real processes', () => {
   test('registers observe-only, explicitly authorizes, and persists evidence', () => {
     const databasePath = temporaryDatabase();
-    const stationProcess = runCli(databasePath, ['station', 'ensure']);
-    expect(stationProcess.success).toBe(true);
-    expect(stationProcess.stderr).toBe('');
-    const station = stationOutput.parse(JSON.parse(stationProcess.stdout));
-    expect(station.name).toBe('local');
+    const hostProcess = runCli(databasePath, ['host', 'ensure']);
+    expect(hostProcess.success).toBe(true);
+    expect(hostProcess.stderr).toBe('');
+    const host = hostOutput.parse(JSON.parse(hostProcess.stdout));
+    expect(host.name).toBe('local');
 
-    const repeatedStation = runCli(databasePath, ['station', 'ensure']);
-    expect(repeatedStation.success).toBe(true);
-    expect(stationOutput.parse(JSON.parse(repeatedStation.stdout))).toEqual(
-      station
-    );
+    const repeatedHost = runCli(databasePath, ['host', 'ensure']);
+    expect(repeatedHost.success).toBe(true);
+    expect(hostOutput.parse(JSON.parse(repeatedHost.stdout))).toEqual(host);
 
     const registeredProcess = runCli(databasePath, [
       'agent',
@@ -110,8 +108,8 @@ describe('agent admin real processes', () => {
       'default',
       '--provider',
       'codex',
-      '--station-id',
-      station.id,
+      '--host-id',
+      host.id,
     ]);
     expect(registeredProcess.success).toBe(true);
     expect(registeredProcess.stderr).toBe('');
@@ -136,8 +134,8 @@ describe('agent admin real processes', () => {
       'default',
       '--provider',
       'codex',
-      '--station-id',
-      station.id,
+      '--host-id',
+      host.id,
     ]);
     expect(authorizedProcess.success).toBe(true);
     expect(authorizedProcess.stderr).toBe('');
@@ -171,7 +169,7 @@ describe('agent admin real processes', () => {
         )
         .all()
         .map((row) => row.version)
-    ).toEqual([1, 2, 4, 5, 7, 8]);
+    ).toEqual([1, 2, 4, 5, 7, 8, 9]);
     expect(statSync(databasePath).mode % 0o1000).toBe(0o600);
     reopenedIdentity.close();
   });
@@ -183,7 +181,7 @@ describe('agent admin real processes', () => {
       stdin: 'pipe',
       stdout: 'pipe',
     });
-    const hiddenToolName = deriveToolName(app.name, stationEnsure.id);
+    const hiddenToolName = deriveToolName(app.name, hostEnsure.id);
     const requests = [
       {
         id: 1,

@@ -40,10 +40,10 @@ const fixture = (path = ':memory:') => {
     }
   ).unwrap();
   const registration = registerAgent(identity, {
+    hostId: workspace.hostId,
     nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad650',
     profileKey: 'default',
     provider: 'codex',
-    stationId: workspace.stationId,
   }).unwrap();
   const request = {
     ...registration,
@@ -253,11 +253,11 @@ test('fences competing authorization and direct bindings until the launch is aud
           authority: 'observe',
           conversationId: f.request.canonicalConversationId,
           expectedGeneration: 0,
+          hostId: f.request.hostId,
           nativeConversationId: f.request.nativeSessionId,
           processPid: 999,
           profileKey: f.request.profileKey,
           provider: f.request.provider,
-          stationId: f.request.stationId,
         });
         expect(binding.isErr()).toBe(true);
         if (binding.isErr()) {

@@ -28,7 +28,7 @@ interface ParsedFlags {
   pollMs?: number;
   server?: string;
   sessionId?: string;
-  stationId?: string;
+  hostId?: string;
   summary?: string;
   view?: DashboardViewMode;
   windowId?: string;
@@ -45,7 +45,7 @@ const STRING_FLAG_MAP: Readonly<
     | 'operatorActorId'
     | 'server'
     | 'sessionId'
-    | 'stationId'
+    | 'hostId'
     | 'summary'
     | 'windowId'
   >
@@ -54,11 +54,12 @@ const STRING_FLAG_MAP: Readonly<
   '--block-id': 'blockId',
   '--context': 'context',
   '--db': 'dbPath',
+  '--host-id': 'hostId',
   '--label': 'label',
   '--operator-actor-id': 'operatorActorId',
   '--server': 'server',
   '--session-id': 'sessionId',
-  '--station-id': 'stationId',
+  '--station-id': 'hostId',
   '--summary': 'summary',
   '--window-id': 'windowId',
 };
@@ -142,9 +143,9 @@ const printUsage = (): void => {
   process.stdout.write(
     [
       'Usage:',
-      '  bun bin/tui.ts [--server <unix://...>] [--station-id <id>] [--operator-actor-id <id>] [--db <path>] [--poll-ms <ms>] [--view <overview|attention>]',
-      '  bun bin/tui.ts toggle-dashboard --server <unix://...> --session-id <session:...> [--window-id <window:...>] [--station-id <id>] [--db <path>] [--label <label>] [--view <overview|attention>] [--json]',
-      '  bun bin/tui.ts enqueue-attention --agent-id <conversation-id> --kind <approval|question|completion> --summary <text> [--context <text>] [--choice <label> ...] [--impact <n>] [--block-id <id>] [--station-id <id>] [--db <path>] [--json]',
+      '  bun bin/tui.ts [--server <unix://...>] [--host-id <id>] [--operator-actor-id <id>] [--db <path>] [--poll-ms <ms>] [--view <overview|attention>]',
+      '  bun bin/tui.ts toggle-dashboard --server <unix://...> --session-id <session:...> [--window-id <window:...>] [--host-id <id>] [--db <path>] [--label <label>] [--view <overview|attention>] [--json]',
+      '  bun bin/tui.ts enqueue-attention --agent-id <conversation-id> --kind <approval|question|completion> --summary <text> [--context <text>] [--choice <label> ...] [--impact <n>] [--block-id <id>] [--host-id <id>] [--db <path>] [--json]',
       '',
     ].join('\n')
   );
@@ -189,11 +190,11 @@ const runEnqueueAttention = (flags: ParsedFlags): number => {
       blockId: flags.blockId ?? activeBinding?.rexBlockId ?? null,
       choices: flags.choices,
       context: flags.context ?? '',
+      hostId: flags.hostId ?? conversation.value.hostId,
       impact: flags.impact ?? (flags.kind === 'approval' ? 2 : 1),
       kind: flags.kind,
       provider: conversation.value.provider,
       requiresDigestPin: flags.kind === 'approval',
-      stationId: flags.stationId ?? conversation.value.stationId,
       summary: flags.summary.trim(),
       targetGeneration: activeBinding?.generation ?? null,
     });
@@ -227,10 +228,10 @@ if (subcommand === 'toggle-dashboard') {
   }
   const result = toggleFloatingDashboard({
     dbPath: flags.dbPath,
+    hostId: flags.hostId,
     label: flags.label,
     server: flags.server,
     sessionId: flags.sessionId,
-    stationId: flags.stationId,
     view: flags.view,
     windowId: flags.windowId,
   });
@@ -256,9 +257,9 @@ if (flags.help) {
 
 const dataSource = createDashboardDataSource({
   dbPath: flags.dbPath,
+  hostId: flags.hostId,
   operatorActorId: flags.operatorActorId,
   server: flags.server,
-  stationId: flags.stationId,
 });
 
 const tuiScriptPath = import.meta.filename;

@@ -130,27 +130,27 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
   test('serves full CLI/MCP parity over Streamable HTTP for both Codex CLI and Claude Code bearer clients', async () => {
     const identity = openIdentityStore(':memory:').unwrap();
     const observations = new ObservationStore(identity);
-    const station = identity.ensureStation({ name: 'local' }).unwrap();
+    const host = identity.ensureHost({ name: 'local' }).unwrap();
     const worker = registerAgent(identity, {
+      hostId: host.id,
       nativeSessionId: WORKER_UUID,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     }).unwrap();
     const operator = registerAgent(identity, {
+      hostId: host.id,
       nativeSessionId: OPERATOR_UUID,
       profileKey: 'dispatch-operator',
       provider: 'codex',
-      stationId: station.id,
     }).unwrap();
 
     // Seed a completed turn so event.wait matches 'done'.
     const nowIso = new Date().toISOString();
     const nativeKey = {
+      hostId: host.id,
       nativeConversationId: WORKER_UUID,
       profileKey: 'default',
       provider: 'codex' as const,
-      stationId: station.id,
     };
     observations
       .recordNativeObservation({
@@ -270,9 +270,9 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
               activation: 'inbox_only',
               actorId: operator.canonicalConversationId,
               body: 'Remote check-in from Claude Code HTTP MCP',
+              hostId: host.id,
               idempotencyKey: 'http-mcp-send-1',
               recipientReference: worker.canonicalConversationId,
-              stationId: station.id,
             },
             name: sendToolName,
           },
@@ -355,12 +355,12 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
 
   test('keeps HTTP streaming connection alive beyond Bun 10s default idle timeout for long event.wait', async () => {
     const identity = openIdentityStore(':memory:').unwrap();
-    const station = identity.ensureStation({ name: 'long-wait-st' }).unwrap();
+    const host = identity.ensureHost({ name: 'long-wait-st' }).unwrap();
     const worker = registerAgent(identity, {
+      hostId: host.id,
       nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad799',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     }).unwrap();
     const server = startOperatorMcpHttpServer({
       bearerToken: TEST_BEARER_TOKEN,

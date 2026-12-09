@@ -19,13 +19,13 @@ import { ObservationStore } from '../src/store/observations/store.js';
 import type { NativeObservationEnvelope } from '../src/store/observations/types.js';
 
 const ids = (): Record<IdentityIdKind, string[]> => ({
+  ho: ['ho_00000000000000000000000001'],
   rs: [
     'rs_00000000000000000000000001',
     'rs_00000000000000000000000002',
     'rs_00000000000000000000000003',
     'rs_00000000000000000000000004',
   ],
-  st: ['st_00000000000000000000000001'],
 });
 
 const setup = () => {
@@ -46,23 +46,23 @@ const setup = () => {
     clock: () => now,
     staleAfterMs: 60_000,
   });
-  const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+  const host = identity.ensureHost({ name: 'Studio' }).unwrap();
   return {
+    host,
     identity,
     observations,
     options: { resources: { 'store.identity': identity } },
     setNow: (value: string) => {
       now = value;
     },
-    station,
   };
 };
 
-const key = (stationId: string, nativeConversationId: string): NativeKey => ({
+const key = (hostId: string, nativeConversationId: string): NativeKey => ({
+  hostId,
   nativeConversationId,
   profileKey: 'default',
   provider: 'codex',
-  stationId,
 });
 
 const envelope = (
@@ -79,9 +79,9 @@ const envelope = (
 
 describe('public inspection reads', () => {
   test('returns exact native and radio-test binding metadata without implying delivery', async () => {
-    const { identity, observations, options, station } = setup();
+    const { identity, observations, options, host } = setup();
     try {
-      const nativeKey = key(station.id, 'native-radio-test');
+      const nativeKey = key(host.id, 'native-radio-test');
       const { conversation } = identity
         .registerConversation(nativeKey)
         .unwrap();
@@ -153,14 +153,14 @@ describe('public inspection reads', () => {
   });
 
   test('distinguishes an absent projection and pages a stable bounded inventory', async () => {
-    const { identity, options, setNow, station } = setup();
+    const { identity, options, setNow, host } = setup();
     try {
       const first = identity
-        .registerConversation(key(station.id, 'native-1'))
+        .registerConversation(key(host.id, 'native-1'))
         .unwrap().conversation;
       setNow('2026-10-26T22:00:01.000Z');
       const second = identity
-        .registerConversation(key(station.id, 'native-2'))
+        .registerConversation(key(host.id, 'native-2'))
         .unwrap().conversation;
       const pageOne = await run(app, 'agent.list', { limit: 1 }, options);
       expect(pageOne.isOk()).toBe(true);
@@ -172,7 +172,7 @@ describe('public inspection reads', () => {
       expect(firstValue.nextCursor).not.toBeNull();
 
       setNow('2026-10-26T22:00:00.500Z');
-      identity.registerConversation(key(station.id, 'native-3')).unwrap();
+      identity.registerConversation(key(host.id, 'native-3')).unwrap();
       const pageTwo = await run(
         app,
         'agent.list',
@@ -204,13 +204,13 @@ describe('public inspection reads', () => {
   });
 
   test('keeps a managed binding subject to delivery preflight', async () => {
-    const { identity, options, station } = setup();
+    const { identity, options, host } = setup();
     try {
       const nativeKey: NativeKey = {
+        hostId: host.id,
         nativeConversationId: 'native-managed',
         profileKey: 'default',
         provider: 'claude',
-        stationId: station.id,
       };
       const { conversation } = identity
         .registerConversation(nativeKey)
@@ -256,9 +256,9 @@ describe('public inspection reads', () => {
   });
 
   test('keeps an event cursor bound to one fixed agent snapshot', async () => {
-    const { identity, observations, options, station } = setup();
+    const { identity, observations, options, host } = setup();
     try {
-      const firstKey = key(station.id, 'native-1');
+      const firstKey = key(host.id, 'native-1');
       for (const [index, eventName] of [
         'SessionStart',
         'UserPromptSubmit',
@@ -324,7 +324,7 @@ describe('public inspection reads', () => {
       }
 
       const other = identity
-        .registerConversation(key(station.id, 'native-2'))
+        .registerConversation(key(host.id, 'native-2'))
         .unwrap().conversation;
       const wrongScope = await run(
         app,
@@ -349,7 +349,7 @@ describe('public inspection reads', () => {
   });
 
   test('rejects malformed cursors with explicit first-page recovery', async () => {
-    const { identity, options, station } = setup();
+    const { identity, options, host } = setup();
     try {
       const result = await run(
         app,
@@ -363,8 +363,8 @@ describe('public inspection reads', () => {
         expect(result.error.message).toContain('restart from the first page');
       }
 
-      identity.registerConversation(key(station.id, 'native-1')).unwrap();
-      identity.registerConversation(key(station.id, 'native-2')).unwrap();
+      identity.registerConversation(key(host.id, 'native-1')).unwrap();
+      identity.registerConversation(key(host.id, 'native-2')).unwrap();
       const first = await run(app, 'agent.list', { limit: 1 }, options);
       expect(first.isOk()).toBe(true);
       if (first.isErr()) {
@@ -405,10 +405,10 @@ describe('public inspection reads', () => {
   });
 
   test('keeps first-page recovery in public errors for empty and overlong cursors', async () => {
-    const { identity, options, station } = setup();
+    const { identity, options, host } = setup();
     try {
       const { conversation } = identity
-        .registerConversation(key(station.id, 'native-lengths'))
+        .registerConversation(key(host.id, 'native-lengths'))
         .unwrap();
       const overlong = 'x'.repeat(1025);
       const results = await Promise.all([
@@ -440,19 +440,19 @@ describe('public inspection reads', () => {
   });
 
   test('marks bounded native-key results when additional keys exist', async () => {
-    const { identity, options, station } = setup();
+    const { identity, options, host } = setup();
     try {
       const { conversation } = identity
-        .registerConversation(key(station.id, 'native-0'))
+        .registerConversation(key(host.id, 'native-0'))
         .unwrap();
       for (let index = 1; index <= 20; index += 1) {
         identity.databaseConnection().run(
           `INSERT INTO native_keys(
-             station_id, provider, profile_key, native_conversation_id,
+             host_id, provider, profile_key, native_conversation_id,
              conversation_id, first_seen_at
            ) VALUES (?, 'codex', 'default', ?, ?, ?)`,
           [
-            station.id,
+            host.id,
             `native-${index}`,
             conversation.id,
             '2026-10-26T22:00:00.000Z',

@@ -15,10 +15,10 @@ import { normalizeAlias } from '../store/identity/ids.js';
 const provider = z
   .enum(['claude', 'codex'])
   .describe('Native provider that owns the selected conversation');
-const stationId = z
+const hostId = z
   .string()
-  .regex(/^st_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
-  .describe('Exact registered local station ID');
+  .regex(/^ho_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+  .describe('Exact registered local host ID');
 const nativeSessionId = z
   .string()
   .uuid()
@@ -42,20 +42,20 @@ const agentRegisterInput = z.object({
     .describe(
       'Optional 1-80 character local alias using letters, numbers, dots, underscores, or hyphens; one leading @ is ignored, rs_ is reserved, and aliases never grant authority'
     ),
+  hostId,
   nativeSessionId,
   profileKey,
   provider,
-  stationId,
 });
 
 const agentRegistrationOutput = z.object({
   authority: z.literal('observe'),
   canonicalConversationId: z.string(),
   created: z.boolean(),
+  hostId: z.string(),
   nativeSessionId: z.string(),
   profileKey: z.string(),
   provider: z.enum(['claude', 'codex']),
-  stationId: z.string(),
 });
 
 const optionalAssociation = (description: string): z.ZodOptional<z.ZodString> =>
@@ -77,6 +77,7 @@ const agentAuthorizeInput = z.object({
     .int()
     .nonnegative()
     .describe('Current binding generation for compare-and-set fencing'),
+  hostId,
   nativeSessionId,
   operatorReference: z
     .string()
@@ -106,7 +107,6 @@ const agentAuthorizeInput = z.object({
   rexSessionId: optionalAssociation(
     'Optional corroborated Rex session ID; not a verification claim'
   ),
-  stationId,
 });
 
 const runtimeBindingOutput = z.object({
@@ -115,6 +115,7 @@ const runtimeBindingOutput = z.object({
   conversationId: z.string(),
   endedAt: z.string().nullable(),
   generation: z.number().int().positive(),
+  hostId: z.string(),
   nativeConversationId: z.string(),
   processPid: z.number().int().positive().nullable(),
   profileKey: z.string(),
@@ -123,7 +124,6 @@ const runtimeBindingOutput = z.object({
   rexInstanceId: z.string().nullable(),
   rexServer: z.string().nullable(),
   rexSessionId: z.string().nullable(),
-  stationId: z.string(),
 });
 
 const authorizationEvidenceOutput = z.object({
@@ -148,7 +148,7 @@ const authorizeImplementation = (
 ): Result<AuthorizationEvidence, Error> =>
   authorizeAgent(identityStoreResource.from(context), input);
 
-const missingStationId = `st_${'0'.repeat(25)}1`;
+const missingHostId = `ho_${'0'.repeat(25)}1`;
 const missingConversationId = `rs_${'0'.repeat(25)}1`;
 const exampleNativeSessionId = '018f1f04-95d1-7b31-b90f-fdfb913ad650';
 
@@ -159,12 +159,12 @@ export const agentRegister = trail('agent.register', {
     {
       error: 'NotFoundError',
       input: {
+        hostId: missingHostId,
         nativeSessionId: exampleNativeSessionId,
         profileKey: 'default',
         provider: 'codex',
-        stationId: missingStationId,
       },
-      name: 'Reject a missing station without seeding mock identity state',
+      name: 'Reject a missing host without seeding mock identity state',
     },
   ],
   idempotent: true,
@@ -187,11 +187,11 @@ export const agentAuthorize = trail('agent.authorize', {
         canonicalConversationId: missingConversationId,
         confirm: true,
         expectedGeneration: 0,
+        hostId: missingHostId,
         nativeSessionId: exampleNativeSessionId,
         operatorReference: 'example:missing-identity',
         profileKey: 'default',
         provider: 'codex',
-        stationId: missingStationId,
       },
       name: 'Reject a missing identity without seeding mock identity state',
     },

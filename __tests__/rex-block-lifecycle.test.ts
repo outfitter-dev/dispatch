@@ -105,10 +105,10 @@ describe('Detached and floating Rex block lifecycle', () => {
       ).unwrap();
 
       const detachedAgent = registerAgent(identity, {
+        hostId: workspace.hostId,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad701',
         profileKey: 'default',
         provider: 'codex',
-        stationId: workspace.stationId,
       }).unwrap();
 
       const detachedLaunch = launchManagedAgent(
@@ -143,10 +143,10 @@ describe('Detached and floating Rex block lifecycle', () => {
       expect(detachedLaunch.runtime.placement).toBe('detached');
 
       const floatAgent = registerAgent(identity, {
+        hostId: workspace.hostId,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad702',
         profileKey: 'default',
         provider: 'codex',
-        stationId: workspace.stationId,
       }).unwrap();
 
       const floatLaunch = launchManagedAgent(
@@ -179,46 +179,42 @@ describe('Detached and floating Rex block lifecycle', () => {
 
       expect(floatLaunch.runtime.layerId).toBe('layer:floated');
 
-      const reconciled = reconcileManagedLaunches(
-        identity,
-        workspace.stationId,
-        {
-          inspect: (_target, runtime) => ({
-            blocks:
-              runtime.blockId === 'block:detached'
-                ? [
-                    {
-                      blockId: 'block:detached',
-                      process: {
-                        generation: 'gen-det',
-                        lastExit: null,
-                        pid: 2001,
-                      },
-                      sessionId: workspace.sessionId,
-                      windowId: null,
+      const reconciled = reconcileManagedLaunches(identity, workspace.hostId, {
+        inspect: (_target, runtime) => ({
+          blocks:
+            runtime.blockId === 'block:detached'
+              ? [
+                  {
+                    blockId: 'block:detached',
+                    process: {
+                      generation: 'gen-det',
+                      lastExit: null,
+                      pid: 2001,
                     },
-                  ]
-                : [
-                    {
-                      blockId: 'block:floated',
-                      process: {
-                        generation: 'gen-flt',
-                        lastExit: null,
-                        pid: 2002,
-                      },
-                      sessionId: workspace.sessionId,
-                      windowId: workspace.starterWindowId,
+                    sessionId: workspace.sessionId,
+                    windowId: null,
+                  },
+                ]
+              : [
+                  {
+                    blockId: 'block:floated',
+                    process: {
+                      generation: 'gen-flt',
+                      lastExit: null,
+                      pid: 2002,
                     },
-                  ],
-            complete: true,
-            instanceId: workspace.instanceId,
-            server: workspace.server,
-            sessions: [
-              { label: workspace.sessionLabel, sessionId: workspace.sessionId },
-            ],
-          }),
-        }
-      ).unwrap();
+                    sessionId: workspace.sessionId,
+                    windowId: workspace.starterWindowId,
+                  },
+                ],
+          complete: true,
+          instanceId: workspace.instanceId,
+          server: workspace.server,
+          sessions: [
+            { label: workspace.sessionLabel, sessionId: workspace.sessionId },
+          ],
+        }),
+      }).unwrap();
 
       expect(reconciled).toHaveLength(2);
       expect(reconciled.every((item) => item.state === 'running')).toBe(true);

@@ -17,18 +17,18 @@ describe('Tiered output visibility', () => {
   test('reads latest actor reply from InboxStore as primary output', () => {
     const identity = openIdentityStore(':memory:').unwrap();
     try {
-      const station = identity.ensureStation({ name: 'local' }).unwrap();
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
       const worker = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad901',
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       }).unwrap();
       const coordinator = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad902',
         profileKey: 'default',
         provider: 'claude',
-        stationId: station.id,
       }).unwrap();
 
       const inbox = new InboxStore(identity);
@@ -36,10 +36,10 @@ describe('Tiered output visibility', () => {
         .send({
           activation: 'inbox_only',
           body: 'Work complete: PR #42 is ready.',
+          hostId: host.id,
           idempotencyKey: 'reply-1',
           recipientReference: coordinator.canonicalConversationId,
           senderActorId: worker.canonicalConversationId,
-          stationId: station.id,
         })
         .unwrap();
 

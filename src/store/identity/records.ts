@@ -4,7 +4,7 @@ import type {
   Provider,
   RuntimeBinding,
   RuntimeBindingInput,
-  Station,
+  Host,
 } from './types.js';
 
 export interface ConversationRow {
@@ -12,10 +12,10 @@ export interface ConversationRow {
   id: string;
   parent_id: string | null;
   provider: Provider;
-  station_id: string;
+  host_id: string;
 }
 
-export interface StationRow {
+export interface HostRow {
   created_at: string;
   id: string;
   name: string;
@@ -35,18 +35,18 @@ export interface BindingRow {
   rex_instance_id: string | null;
   rex_server: string | null;
   rex_session_id: string | null;
-  station_id: string;
+  host_id: string;
 }
 
 export const conversationFromRow = (row: ConversationRow): Conversation => ({
   createdAt: row.created_at,
+  hostId: row.host_id,
   id: row.id,
   parentId: row.parent_id,
   provider: row.provider,
-  stationId: row.station_id,
 });
 
-export const stationFromRow = (row: StationRow): Station => ({
+export const hostFromRow = (row: HostRow): Host => ({
   createdAt: row.created_at,
   id: row.id,
   name: row.name,
@@ -58,6 +58,7 @@ export const bindingFromRow = (row: BindingRow): RuntimeBinding => ({
   conversationId: row.conversation_id,
   endedAt: row.ended_at,
   generation: row.generation,
+  hostId: row.host_id,
   nativeConversationId: row.native_conversation_id,
   processPid: row.process_pid,
   profileKey: row.profile_key,
@@ -66,7 +67,6 @@ export const bindingFromRow = (row: BindingRow): RuntimeBinding => ({
   rexInstanceId: row.rex_instance_id,
   rexServer: row.rex_server,
   rexSessionId: row.rex_session_id,
-  stationId: row.station_id,
 });
 
 export const nativeKeyFromBindingInput = (
@@ -76,7 +76,7 @@ export const nativeKeyFromBindingInput = (
 export const nativeKeyValues = (
   input: NativeKey
 ): [string, Provider, string, string] => [
-  input.stationId,
+  input.hostId,
   input.provider,
   input.profileKey.trim(),
   input.nativeConversationId.trim(),
@@ -93,6 +93,7 @@ export const desiredBinding = (
     conversationId: input.conversationId,
     endedAt: null,
     generation,
+    hostId: nativeKey.hostId,
     nativeConversationId: nativeKey.nativeConversationId.trim(),
     processPid: input.processPid ?? null,
     profileKey: nativeKey.profileKey.trim(),
@@ -101,7 +102,6 @@ export const desiredBinding = (
     rexInstanceId: input.rexInstanceId ?? null,
     rexServer: input.rexServer ?? null,
     rexSessionId: input.rexSessionId ?? null,
-    stationId: nativeKey.stationId,
   };
 };
 
@@ -118,4 +118,4 @@ export const bindingsEqual = (
   row.rex_instance_id === desired.rexInstanceId &&
   row.rex_server === desired.rexServer &&
   row.rex_session_id === desired.rexSessionId &&
-  row.station_id === desired.stationId;
+  row.host_id === desired.hostId;

@@ -13,13 +13,13 @@ const stagingUrl = process.env.PROBE_STAGING_URL;
 const statusProbe = process.env.PROBE_SYSTEM_STATUS === '1';
 assert.ok(
   !statusProbe || !stagingUrl,
-  'The enrolled-station proof uses local workerd'
+  'The enrolled-host proof uses local workerd'
 );
 const producerToken = stagingUrl ? process.env.PRODUCER_TOKEN : randomUUID();
-const stationToken = stagingUrl ? process.env.STATION_TOKEN : randomUUID();
+const hostToken = stagingUrl ? process.env.HOST_TOKEN : randomUUID();
 assert.ok(
-  producerToken && stationToken && producerToken !== stationToken,
-  'Set distinct PRODUCER_TOKEN and STATION_TOKEN for the staging probe'
+  producerToken && hostToken && producerToken !== hostToken,
+  'Set distinct PRODUCER_TOKEN and HOST_TOKEN for the staging probe'
 );
 const id = randomUUID();
 const scratch = await mkdtemp(join(tmpdir(), 'dispatch-cloud-probe-'));
@@ -27,7 +27,7 @@ const scratch = await mkdtemp(join(tmpdir(), 'dispatch-cloud-probe-'));
 const dispatchBin = fileURLToPath(
   new URL('../../bin/server.ts', import.meta.url)
 );
-const stateDir = join(scratch, 'station');
+const stateDir = join(scratch, 'host');
 const dispatchCli = fileURLToPath(new URL('../../bin/cli.ts', import.meta.url));
 const dispatchEnv = {
   DISPATCH_HOSTED_STATE_DIR: stateDir,
@@ -35,7 +35,7 @@ const dispatchEnv = {
   PATH: process.env.PATH,
 };
 const execute = promisify(execFile);
-let station = 'probe';
+let host = 'probe';
 let worker;
 let server;
 const startWorker = async (port = 0) => {
@@ -48,9 +48,9 @@ const startWorker = async (port = 0) => {
     workers: [
       {
         bindings: {
-          PROBE_STATION_ID: station,
+          HOST_TOKEN: hostToken,
+          PROBE_HOST_ID: host,
           PRODUCER_TOKEN: producerToken,
-          STATION_TOKEN: stationToken,
         },
         compatibilityDate: '2026-11-01',
         durableObjects: {
@@ -73,8 +73,8 @@ const startServer = (gateway) => {
     env: {
       ...dispatchEnv,
       DISPATCH_HOSTED_GATEWAY: gateway.href,
-      ...(statusProbe ? { DISPATCH_HOSTED_STATION_ID: station } : {}),
-      DISPATCH_HOSTED_STATION_TOKEN: stationToken,
+      ...(statusProbe ? { DISPATCH_HOSTED_HOST_ID: host } : {}),
+      DISPATCH_HOSTED_HOST_TOKEN: hostToken,
     },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
@@ -140,14 +140,14 @@ try {
       [
         '--no-env-file',
         dispatchCli,
-        'station',
+        'host',
         'ensure',
         '--name',
         'hosted-proof',
       ],
       { env: dispatchEnv, timeout: 5000 }
     );
-    station = JSON.parse(enrolled.stdout).id;
+    host = JSON.parse(enrolled.stdout).id;
     const status = await execute(
       'bun',
       ['--no-env-file', dispatchCli, 'system', 'status'],
@@ -155,7 +155,7 @@ try {
     );
     expectedResult = JSON.parse(status.stdout);
   }
-  const stationPath = `/stations/${station}`;
+  const hostPath = `/hosts/${host}`;
   let gateway = stagingUrl ? new URL(stagingUrl) : await startWorker();
   if (stagingUrl) {
     assert.ok(
@@ -177,37 +177,27 @@ try {
         env: {
           ...dispatchEnv,
           DISPATCH_HOSTED_GATEWAY: gateway.href,
-          DISPATCH_HOSTED_STATION_ID: 'st_00000000000000000000000000',
-          DISPATCH_HOSTED_STATION_TOKEN: stationToken,
+          DISPATCH_HOSTED_HOST_ID: 'ho_00000000000000000000000000',
+          DISPATCH_HOSTED_HOST_TOKEN: hostToken,
         },
         timeout: 5000,
       }),
-      /station is not enrolled/
+      /host is not enrolled/
     );
-    const differentStation = await request(
+    const differentHost = await request(
       gateway,
-      '/stations/st_00000000000000000000000000',
+      '/hosts/ho_00000000000000000000000000',
       'GET',
-      stationToken
+      hostToken
     );
-    assert.equal(differentStation.status, 404);
+    assert.equal(differentHost.status, 404);
   }
-  const unauthorized = await request(gateway, stationPath, 'GET');
+  const unauthorized = await request(gateway, hostPath, 'GET');
   assert.equal(unauthorized.status, 401);
-  const enqueuePath = `${stationPath}?id=${id}`;
-  const stationEnqueue = await request(
-    gateway,
-    enqueuePath,
-    'POST',
-    stationToken
-  );
-  assert.equal(stationEnqueue.status, 401);
-  const producerPull = await request(
-    gateway,
-    stationPath,
-    'GET',
-    producerToken
-  );
+  const enqueuePath = `${hostPath}?id=${id}`;
+  const hostEnqueue = await request(gateway, enqueuePath, 'POST', hostToken);
+  assert.equal(hostEnqueue.status, 401);
+  const producerPull = await request(gateway, hostPath, 'GET', producerToken);
   assert.equal(producerPull.status, 401);
   const producerEnqueue = await request(
     gateway,
@@ -220,7 +210,7 @@ try {
   startServer(gateway);
   const waiting = await awaitStatus((status) => status.invocation?.id === id);
   assert.equal(waiting.executions, 0);
-  assert.equal(waiting.station, station);
+  assert.equal(waiting.host, host);
   assert.equal(
     waiting.operation,
     statusProbe ? 'system.status' : 'transport_probe'
@@ -234,7 +224,7 @@ try {
     gateway,
     `/approve/${id}`,
     'POST',
-    stationToken
+    hostToken
   );
   assert.equal(remoteApproval.status, 404);
 
@@ -246,7 +236,7 @@ try {
   assert.deepEqual(reopened.invocation, waiting.invocation);
   assert.equal(reopened.executions, 0);
   const pending = await json(
-    await request(gateway, stationPath, 'GET', stationToken),
+    await request(gateway, hostPath, 'GET', hostToken),
     200
   );
   assert.equal(pending.invocation.id, id);
@@ -283,12 +273,12 @@ try {
   const replay = await request(gateway, enqueuePath, 'POST', producerToken);
   assert.equal(replay.status, 200);
   const afterReplay = await json(
-    await request(gateway, stationPath, 'GET', stationToken),
+    await request(gateway, hostPath, 'GET', hostToken),
     200
   );
   assert.equal(afterReplay.invocation, null);
   console.log(
-    `PASS (${stagingUrl ? 'Cloudflare staging' : 'local workerd restart'}): Dispatch pulled one ${statusProbe ? 'enrolled-station system.status' : 'transport'} invocation, required exact local approval, executed once, persisted the ACK and suppressed producer replay`
+    `PASS (${stagingUrl ? 'Cloudflare staging' : 'local workerd restart'}): Dispatch pulled one ${statusProbe ? 'enrolled-host system.status' : 'transport'} invocation, required exact local approval, executed once, persisted the ACK and suppressed producer replay`
   );
 } finally {
   try {

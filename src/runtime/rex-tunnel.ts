@@ -29,7 +29,7 @@ const validatePort = (
 };
 
 /**
- * Builds the `rex forward` argv for tunneling a remote worker station's
+ * Builds the `rex forward` argv for tunneling a remote worker host's
  * loopback-bound Streamable HTTP MCP server (`127.0.0.1:<remotePort>`) to
  * local loopback (`127.0.0.1:<localPort>`) over Rex's private transport.
  */

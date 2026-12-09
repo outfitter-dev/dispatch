@@ -15,7 +15,7 @@ import {
   runCli,
   runMcp,
   senderNativeId,
-  stationSchema,
+  hostSchema,
   temporaryDatabase,
   toolCallResultSchema,
 } from './messaging-process-fixture.js';
@@ -102,7 +102,7 @@ const sendMessage = (
 
 const deliveryArguments = (
   senderId: string,
-  stationId: string,
+  hostId: string,
   messageId: string,
   key: string
 ) => [
@@ -112,8 +112,8 @@ const deliveryArguments = (
   senderId,
   '--idempotency-key',
   key,
-  '--local-station-id',
-  stationId,
+  '--local-host-id',
+  hostId,
   '--message-id',
   messageId,
   '--operator-reference',
@@ -136,7 +136,7 @@ const attemptsFor = (database: string, senderId: string, messageId: string) =>
       ])
     ).attempts;
 
-const registerWorkProfile = (database: string, stationId: string): string => {
+const registerWorkProfile = (database: string, hostId: string): string => {
   const registered = z
     .object({ canonicalConversationId: z.string() })
     .parse(
@@ -151,8 +151,8 @@ const registerWorkProfile = (database: string, stationId: string): string => {
         'work',
         '--provider',
         'claude',
-        '--station-id',
-        stationId,
+        '--host-id',
+        hostId,
       ])
     );
   runCli(database, [
@@ -171,8 +171,8 @@ const registerWorkProfile = (database: string, stationId: string): string => {
     'work',
     '--provider',
     'claude',
-    '--station-id',
-    stationId,
+    '--host-id',
+    hostId,
   ]);
   return registered.canonicalConversationId;
 };
@@ -191,19 +191,17 @@ describe('Claude delivery through real processes', () => {
   // The aggregate budget covers sequential CLI and MCP subprocess startups on CI.
   test('preflights before I/O, submits once, and stays hidden from MCP', async () => {
     const database = temporaryDatabase();
-    const station = stationSchema.parse(
-      runCli(database, ['station', 'ensure'])
-    );
+    const host = hostSchema.parse(runCli(database, ['host', 'ensure']));
     const senderId = register(
       database,
-      station.id,
+      host.id,
       'sender',
       senderNativeId,
       'codex'
     );
     const recipientId = register(
       database,
-      station.id,
+      host.id,
       'recipient',
       RECIPIENT_NATIVE_ID,
       'claude'
@@ -211,7 +209,7 @@ describe('Claude delivery through real processes', () => {
     expect(
       authorize(
         database,
-        station.id,
+        host.id,
         recipientId,
         RECIPIENT_NATIVE_ID,
         'claude',
@@ -221,7 +219,7 @@ describe('Claude delivery through real processes', () => {
 
     register(
       database,
-      station.id,
+      host.id,
       'unmanaged-recipient',
       UNMANAGED_NATIVE_ID,
       'claude'
@@ -239,7 +237,7 @@ describe('Claude delivery through real processes', () => {
       'inbox-only-message',
       'inbox_only'
     );
-    const workRecipientId = registerWorkProfile(database, station.id);
+    const workRecipientId = registerWorkProfile(database, host.id);
     const wrongProfile = sendMessage(
       database,
       senderId,
@@ -250,7 +248,7 @@ describe('Claude delivery through real processes', () => {
     expect(
       authorize(
         database,
-        station.id,
+        host.id,
         recipientId,
         RECIPIENT_NATIVE_ID,
         'claude',
@@ -291,7 +289,7 @@ describe('Claude delivery through real processes', () => {
       const result = await runDeliveryCli(
         database,
         socketPath,
-        deliveryArguments(senderId, station.id, invalid.message.id, invalid.key)
+        deliveryArguments(senderId, host.id, invalid.message.id, invalid.key)
       );
       expect(result.exitCode).not.toBe(0);
       expect(attemptsFor(database, senderId, invalid.message.id)).toEqual([]);
@@ -306,7 +304,7 @@ describe('Claude delivery through real processes', () => {
     );
     const arguments_ = deliveryArguments(
       senderId,
-      station.id,
+      host.id,
       acceptedMessage.id,
       'accepted-delivery'
     );

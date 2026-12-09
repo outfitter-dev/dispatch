@@ -3,7 +3,7 @@ import type { Database } from 'bun:sqlite';
 const migrationThree = `
 CREATE TABLE inbox_messages (
   id TEXT PRIMARY KEY,
-  station_id TEXT NOT NULL REFERENCES stations(id),
+  host_id TEXT NOT NULL REFERENCES hosts(id),
   sender_actor_id TEXT NOT NULL REFERENCES conversations(id),
   recipient_actor_id TEXT NOT NULL REFERENCES conversations(id),
   recipient_provider TEXT NOT NULL CHECK(recipient_provider IN ('claude', 'codex', 'antigravity')),

@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 
-const stationPath = (env) => `/stations/${env.PROBE_STATION_ID ?? 'probe'}`;
+const hostPath = (env) => `/hosts/${env.PROBE_HOST_ID ?? 'probe'}`;
 const invocationId = /^[a-f0-9-]{36}$/;
 const response = (status, value) =>
   Response.json(value, {
@@ -24,10 +24,10 @@ const authorized = (header, token) => {
 export class ProbeMailbox extends DurableObject {
   async fetch(request) {
     const path = new URL(request.url).pathname;
-    const station = stationPath(this.env);
-    const producer = request.method === 'POST' && path === station;
-    const pull = request.method === 'GET' && path === station;
-    const ack = request.method === 'POST' && path.startsWith(`${station}/ack/`);
+    const host = hostPath(this.env);
+    const producer = request.method === 'POST' && path === host;
+    const pull = request.method === 'GET' && path === host;
+    const ack = request.method === 'POST' && path.startsWith(`${host}/ack/`);
     if (!producer && !pull && !ack) {
       return response(404, { error: 'Unknown probe route' });
     }
@@ -41,18 +41,18 @@ export class ProbeMailbox extends DurableObject {
 
     const id = producer
       ? new URL(request.url).searchParams.get('id')
-      : path.slice(`${station}/ack/`.length);
+      : path.slice(`${host}/ack/`.length);
     if (!id || !invocationId.test(id)) {
       return response(400, { error: 'Invalid probe ID' });
     }
     return this.ctx.storage.transaction(async (storage) => {
       const row = await storage.get('invocation');
       if (producer && !row) {
-        const stationId = this.env.PROBE_STATION_ID ?? 'probe';
+        const hostId = this.env.PROBE_HOST_ID ?? 'probe';
         const invocation = {
+          host: hostId,
           id,
-          kind: stationId === 'probe' ? 'transport_probe' : 'system_status',
-          station: stationId,
+          kind: hostId === 'probe' ? 'transport_probe' : 'system_status',
         };
         await storage.put('invocation', { acknowledged: false, invocation });
         return response(201, { invocation });
@@ -74,8 +74,8 @@ export class ProbeMailbox extends DurableObject {
 export default {
   fetch(request, env) {
     const path = new URL(request.url).pathname;
-    const producer = request.method === 'POST' && path === stationPath(env);
-    const token = producer ? env.PRODUCER_TOKEN : env.STATION_TOKEN;
+    const producer = request.method === 'POST' && path === hostPath(env);
+    const token = producer ? env.PRODUCER_TOKEN : env.HOST_TOKEN;
     if (!authorized(request.headers.get('authorization'), token)) {
       return response(401, { error: 'Unauthorized' });
     }

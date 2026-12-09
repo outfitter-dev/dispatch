@@ -40,35 +40,35 @@ const dependencies = (
 });
 
 const defaultIds = (): Record<IdentityIdKind, string[]> => ({
+  ho: ['ho_00000000000000000000000001'],
   rs: [
     'rs_00000000000000000000000001',
     'rs_00000000000000000000000002',
     'rs_00000000000000000000000003',
   ],
-  st: ['st_00000000000000000000000001'],
 });
 
 const registerInput = (
-  stationId: string,
+  hostId: string,
   overrides: Partial<RegisterConversationInput> = {}
 ): RegisterConversationInput => ({
+  hostId,
   nativeConversationId: 'native-1',
   profileKey: 'default',
   provider: 'codex',
-  stationId,
   ...overrides,
 });
 
 const forkInput = (
-  stationId: string,
+  hostId: string,
   parentId: string,
   nativeConversationId: string
 ): RegisterConversationInput & { parentId: string } => ({
+  hostId,
   nativeConversationId,
   parentId,
   profileKey: 'default',
   provider: 'codex',
-  stationId,
 });
 
 afterEach(() => {
@@ -89,19 +89,19 @@ describe('identity store', () => {
     }
     const store = opened.value;
 
-    const station = store.ensureStation({ name: 'Studio' });
-    expect(station.isOk()).toBe(true);
-    if (station.isErr()) {
+    const host = store.ensureHost({ name: 'Studio' });
+    expect(host.isOk()).toBe(true);
+    if (host.isErr()) {
       return;
     }
-    expect(station.value.id).toMatch(/^st_[0-9a-hjkmnp-tv-z]{26}$/);
+    expect(host.value.id).toMatch(/^ho_[0-9a-hjkmnp-tv-z]{26}$/);
 
     const first = store.registerConversation({
       alias: 'reviewer',
+      hostId: host.value.id,
       nativeConversationId: 'native-1',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.value.id,
     });
     expect(first.isOk()).toBe(true);
     if (first.isErr()) {
@@ -112,10 +112,10 @@ describe('identity store', () => {
 
     const resumed = store.registerConversation({
       alias: 'reviewer',
+      hostId: host.value.id,
       nativeConversationId: 'native-1',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.value.id,
     });
     expect(resumed.isOk()).toBe(true);
     if (resumed.isErr()) {
@@ -142,10 +142,10 @@ describe('identity store', () => {
       temporaryDatabase(),
       dependencies(ids)
     ).unwrap();
-    const station = opened.ensureStation({ name: 'Studio' }).unwrap();
+    const host = opened.ensureHost({ name: 'Studio' }).unwrap();
     const codexOne = opened
       .registerConversation(
-        registerInput(station.id, {
+        registerInput(host.id, {
           alias: 'reviewer',
           nativeConversationId: '1',
         })
@@ -153,12 +153,12 @@ describe('identity store', () => {
       .unwrap().conversation;
     opened
       .registerConversation(
-        registerInput(station.id, { nativeConversationId: '2' })
+        registerInput(host.id, { nativeConversationId: '2' })
       )
       .unwrap();
     const claude = opened
       .registerConversation(
-        registerInput(station.id, {
+        registerInput(host.id, {
           alias: 'reviewer',
           nativeConversationId: '3',
           provider: 'claude',
@@ -169,38 +169,38 @@ describe('identity store', () => {
     expect(
       opened
         .resolveConversation({
+          hostId: host.id,
           reference: codexOne.id,
-          stationId: station.id,
         })
         .unwrap()
     ).toEqual(codexOne);
     expect(
       opened
         .resolveConversation({
+          hostId: host.id,
           reference: 'rs_123456789abd',
-          stationId: station.id,
         })
         .unwrap()
     ).toEqual(claude);
     const ambiguousPrefix = opened.resolveConversation({
+      hostId: host.id,
       reference: 'rs_123456789abc',
-      stationId: station.id,
     });
     expect(ambiguousPrefix.isErr()).toBe(true);
     if (ambiguousPrefix.isErr()) {
       expect(ambiguousPrefix.error).toBeInstanceOf(AmbiguousError);
     }
     const tooShort = opened.resolveConversation({
+      hostId: host.id,
       reference: 'rs_123456789ab',
-      stationId: station.id,
     });
     expect(tooShort.isErr()).toBe(true);
     if (tooShort.isErr()) {
       expect(tooShort.error).toBeInstanceOf(ValidationError);
     }
     const ambiguousAlias = opened.resolveConversation({
+      hostId: host.id,
       reference: '@reviewer',
-      stationId: station.id,
     });
     expect(ambiguousAlias.isErr()).toBe(true);
     if (ambiguousAlias.isErr()) {
@@ -209,9 +209,9 @@ describe('identity store', () => {
     expect(
       opened
         .resolveConversation({
+          hostId: host.id,
           provider: 'codex',
           reference: '@Reviewer',
-          stationId: station.id,
         })
         .unwrap()
     ).toEqual(codexOne);
@@ -223,17 +223,17 @@ describe('identity store', () => {
       temporaryDatabase(),
       dependencies(defaultIds())
     ).unwrap();
-    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    const host = store.ensureHost({ name: 'Studio' }).unwrap();
     const first = store
       .registerConversation(
-        registerInput(station.id, {
+        registerInput(host.id, {
           alias: 'builder',
           nativeConversationId: '1',
         })
       )
       .unwrap().conversation;
     const conflict = store.registerConversation(
-      registerInput(station.id, { alias: 'Builder', nativeConversationId: '2' })
+      registerInput(host.id, { alias: 'Builder', nativeConversationId: '2' })
     );
     expect(conflict.isErr()).toBe(true);
     if (conflict.isErr()) {
@@ -241,7 +241,7 @@ describe('identity store', () => {
     }
     expect(store.listConversations().unwrap()).toEqual([first]);
     const retried = store.registerConversation(
-      registerInput(station.id, { nativeConversationId: '2' })
+      registerInput(host.id, { nativeConversationId: '2' })
     );
     expect(retried.isOk()).toBe(true);
     store.close();
@@ -252,24 +252,24 @@ describe('identity store', () => {
       temporaryDatabase(),
       dependencies(defaultIds())
     ).unwrap();
-    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    const host = store.ensureHost({ name: 'Studio' }).unwrap();
     const parent = store
-      .registerConversation(registerInput(station.id))
+      .registerConversation(registerInput(host.id))
       .unwrap().conversation;
     const fork = store
-      .forkConversation(forkInput(station.id, parent.id, 'native-fork'))
+      .forkConversation(forkInput(host.id, parent.id, 'native-fork'))
       .unwrap();
     expect(fork.id).not.toBe(parent.id);
     expect(fork.parentId).toBe(parent.id);
     const reused = store.forkConversation(
-      forkInput(station.id, parent.id, 'native-fork')
+      forkInput(host.id, parent.id, 'native-fork')
     );
     expect(reused.isErr()).toBe(true);
     if (reused.isErr()) {
       expect(reused.error).toBeInstanceOf(ConflictError);
     }
     const reconciled = store
-      .registerConversation(forkInput(station.id, parent.id, 'native-fork'))
+      .registerConversation(forkInput(host.id, parent.id, 'native-fork'))
       .unwrap();
     expect(reconciled).toEqual({ conversation: fork, created: false });
     store.close();
@@ -280,19 +280,19 @@ describe('identity store', () => {
       temporaryDatabase(),
       dependencies(defaultIds())
     ).unwrap();
-    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    const host = store.ensureHost({ name: 'Studio' }).unwrap();
     const { conversation } = store
-      .registerConversation(registerInput(station.id))
+      .registerConversation(registerInput(host.id))
       .unwrap();
     const base: RuntimeBindingInput = {
       conversationId: conversation.id,
       expectedGeneration: 0,
+      hostId: host.id,
       nativeConversationId: 'native-1',
       processPid: 10,
       profileKey: 'default',
       provider: 'codex',
       rexBlockId: 'block-1',
-      stationId: station.id,
     };
     const first = store.bindRuntime(base).unwrap();
     expect(first).toMatchObject({ authority: 'observe', generation: 1 });
@@ -335,18 +335,18 @@ describe('identity store', () => {
       ...dependencies(defaultIds()),
       clock: () => now,
     }).unwrap();
-    const station = store.ensureStation({ name: 'Studio' }).unwrap();
+    const host = store.ensureHost({ name: 'Studio' }).unwrap();
     const { conversation } = store
-      .registerConversation(registerInput(station.id))
+      .registerConversation(registerInput(host.id))
       .unwrap();
     const input: RuntimeBindingInput = {
       authority: 'manage',
       conversationId: conversation.id,
       expectedGeneration: 0,
+      hostId: host.id,
       nativeConversationId: 'native-1',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     };
     const first = store.bindRuntime(input).unwrap();
 
@@ -379,19 +379,19 @@ describe('identity store', () => {
     const path = temporaryDatabase();
     const ids = defaultIds();
     const firstStore = openIdentityStore(path, dependencies(ids)).unwrap();
-    const station = firstStore.ensureStation({ name: 'Studio' }).unwrap();
+    const host = firstStore.ensureHost({ name: 'Studio' }).unwrap();
     const { conversation } = firstStore
-      .registerConversation(registerInput(station.id, { alias: 'persistent' }))
+      .registerConversation(registerInput(host.id, { alias: 'persistent' }))
       .unwrap();
     firstStore
       .bindRuntime({
         conversationId: conversation.id,
         expectedGeneration: 0,
+        hostId: host.id,
         nativeConversationId: 'native-1',
         profileKey: 'default',
         provider: 'codex',
         rexBlockId: 'block-1',
-        stationId: station.id,
       })
       .unwrap();
     firstStore.close();
@@ -400,9 +400,9 @@ describe('identity store', () => {
     expect(
       reopened
         .resolveConversation({
+          hostId: host.id,
           provider: 'codex',
           reference: 'persistent',
-          stationId: station.id,
         })
         .unwrap()
     ).toEqual(conversation);
@@ -419,13 +419,13 @@ describe('identity store', () => {
     const idsTwo = defaultIds();
     idsTwo.rs[0] = 'rs_90000000000000000000000001';
     const firstStore = openIdentityStore(path, dependencies(idsOne)).unwrap();
-    const station = firstStore.ensureStation({ name: 'Studio' }).unwrap();
+    const host = firstStore.ensureHost({ name: 'Studio' }).unwrap();
     const secondStore = openIdentityStore(path, dependencies(idsTwo)).unwrap();
     const first = firstStore
-      .registerConversation(registerInput(station.id))
+      .registerConversation(registerInput(host.id))
       .unwrap().conversation;
     const repeated = secondStore
-      .registerConversation(registerInput(station.id))
+      .registerConversation(registerInput(host.id))
       .unwrap();
     expect(repeated).toEqual({ conversation: first, created: false });
     secondStore.close();
@@ -438,12 +438,12 @@ describe('identity store', () => {
     const idsTwo = defaultIds();
     idsTwo.rs[0] = 'rs_70000000000000000000000001';
     const firstStore = openIdentityStore(path, dependencies(idsOne)).unwrap();
-    const station = firstStore.ensureStation({ name: 'Studio' }).unwrap();
+    const host = firstStore.ensureHost({ name: 'Studio' }).unwrap();
     const parent = firstStore
-      .registerConversation(registerInput(station.id))
+      .registerConversation(registerInput(host.id))
       .unwrap().conversation;
     const secondStore = openIdentityStore(path, dependencies(idsTwo)).unwrap();
-    const racedInput = forkInput(station.id, parent.id, 'native-raced-fork');
+    const racedInput = forkInput(host.id, parent.id, 'native-raced-fork');
     const database = firstStore.databaseConnection();
     const originalQuery = database.query.bind(database);
     let competitor:
@@ -488,9 +488,9 @@ describe('identity store', () => {
     expect(competitor).toBeDefined();
     expect(competitor?.isOk()).toBe(true);
     const resolvedAlias = firstStore.resolveConversation({
+      hostId: host.id,
       provider: 'codex',
       reference: 'raced-alias',
-      stationId: station.id,
     });
 
     expect(fork.isErr()).toBe(true);

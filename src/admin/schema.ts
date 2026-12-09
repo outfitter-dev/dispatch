@@ -8,7 +8,7 @@ const migrationFour = `
 CREATE TABLE agent_authority_audit (
   conversation_id TEXT NOT NULL,
   generation INTEGER NOT NULL CHECK(generation > 0),
-  station_id TEXT NOT NULL,
+  host_id TEXT NOT NULL,
   provider TEXT NOT NULL CHECK(provider IN ('claude', 'codex')),
   profile_key TEXT NOT NULL,
   native_session_id TEXT NOT NULL,
@@ -28,7 +28,7 @@ WHEN NOT EXISTS (
   SELECT 1 FROM runtime_bindings
   WHERE conversation_id = NEW.conversation_id
     AND generation = NEW.generation
-    AND station_id = NEW.station_id
+    AND host_id = NEW.host_id
     AND provider = NEW.provider
     AND profile_key = NEW.profile_key
     AND native_conversation_id = NEW.native_session_id

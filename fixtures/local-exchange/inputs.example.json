@@ -3,7 +3,7 @@
   "expectedCommit": "359202eee2fa7fcaf27360864c876d084a2b697c",
   "artifactRoot": "/absolute/path/to/new-private-artifact-parent",
   "outputName": "run-YYYYMMDDTHHMMSSZ-random",
-  "stationName": "local",
+  "hostName": "local",
   "rex": {
     "executable": "/absolute/path/to/rex",
     "server": "unix:///absolute/path/to/rex/server.sock",

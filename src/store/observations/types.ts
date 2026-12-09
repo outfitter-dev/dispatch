@@ -85,7 +85,7 @@ export type ObservationSource = Readonly<{
   path: string;
   profileKey: string;
   provider: Provider;
-  stationId: string;
+  hostId: string;
 }>;
 
 export type ObservationSourceGeneration = Readonly<{

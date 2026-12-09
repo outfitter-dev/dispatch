@@ -37,29 +37,29 @@ const fixture = () => {
   const identity = openIdentityStore(
     join(directory, 'dispatch.sqlite')
   ).unwrap();
-  const station = identity.ensureStation({ name: 'local' }).unwrap();
+  const host = identity.ensureHost({ name: 'local' }).unwrap();
   const sender = identity
     .registerConversation({
+      hostId: host.id,
       nativeConversationId: 'sender-native',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     })
     .unwrap().conversation;
   const recipient = identity
     .registerConversation({
+      hostId: host.id,
       nativeConversationId: THREAD_ID,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     })
     .unwrap().conversation;
   const outsider = identity
     .registerConversation({
+      hostId: host.id,
       nativeConversationId: 'outsider-native',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     })
     .unwrap().conversation;
   identity
@@ -67,10 +67,10 @@ const fixture = () => {
       authority: 'manage',
       conversationId: recipient.id,
       expectedGeneration: 0,
+      hostId: host.id,
       nativeConversationId: THREAD_ID,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     })
     .unwrap();
   const services = createInboxServices(identity).unwrap();
@@ -78,22 +78,22 @@ const fixture = () => {
     .send({
       activation: 'request_delivery',
       body: 'Review the durable request.',
+      hostId: host.id,
       idempotencyKey: 'message-intent',
       recipientReference: recipient.id,
       senderActorId: sender.id,
-      stationId: station.id,
     })
     .unwrap();
   return {
     counter,
     executable,
+    host,
     identity,
     message,
     outsider,
     recipient,
     resources: { [identityStoreResource.id]: identity },
     sender,
-    station,
   };
 };
 
@@ -113,7 +113,7 @@ describe('message.deliver surface', () => {
     expect(Object.keys(messageDeliver.input.shape).toSorted()).toEqual([
       'actorId',
       'idempotencyKey',
-      'localStationId',
+      'localHostId',
       'messageId',
       'operatorReference',
     ]);
@@ -128,7 +128,7 @@ describe('message.deliver surface', () => {
       {
         actorId: context.sender.id,
         idempotencyKey: 'delivery-intent',
-        localStationId: context.station.id,
+        localHostId: context.host.id,
         messageId: context.message.id,
         operatorReference: 'test:delivery',
       },
@@ -153,7 +153,7 @@ describe('message.deliver surface', () => {
     const input = {
       actorId: context.outsider.id,
       idempotencyKey: 'delivery-intent',
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       operatorReference: 'test:delivery',
     };

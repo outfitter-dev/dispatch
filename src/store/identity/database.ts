@@ -5,6 +5,7 @@ import * as Trails from '@ontrails/core';
 
 import { migrateAcpProvider } from './acp-provider-migration.js';
 import { internalError } from './errors.js';
+import { migrateStationToHost } from './host-migration.js';
 import { createIdentityId } from './ids.js';
 import { migrateIdentityDatabase } from './schema.js';
 import type { IdentityStoreDependencies } from './types.js';
@@ -96,6 +97,7 @@ export const openIdentityDatabase = (
     }
     migrateIdentityDatabase(database);
     migrateAcpProvider(database);
+    migrateStationToHost(database);
     if (!inMemory) {
       secureDatabaseFile(path, false);
       secureSidecars(path);

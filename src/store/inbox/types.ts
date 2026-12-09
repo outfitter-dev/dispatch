@@ -39,7 +39,7 @@ export type AddressedMessage = Readonly<{
   recipientProvider: Provider;
   replyTo: string | null;
   senderActorId: string;
-  stationId: string;
+  hostId: string;
 }>;
 
 export type MessageFact = Readonly<{
@@ -101,7 +101,7 @@ export type SendMessageInput = Readonly<{
   recipientProvider?: Provider;
   recipientReference: string;
   senderActorId: string;
-  stationId: string;
+  hostId: string;
 }>;
 
 export type InboxStoreDependencies = Readonly<{

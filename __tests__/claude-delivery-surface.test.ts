@@ -25,21 +25,21 @@ const fixture = () => {
   const identity = openIdentityStore(
     join(directory, 'dispatch.sqlite')
   ).unwrap();
-  const station = identity.ensureStation({ name: 'local' }).unwrap();
+  const host = identity.ensureHost({ name: 'local' }).unwrap();
   const sender = identity
     .registerConversation({
+      hostId: host.id,
       nativeConversationId: 'sender-native',
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     })
     .unwrap().conversation;
   const recipient = identity
     .registerConversation({
+      hostId: host.id,
       nativeConversationId: NATIVE_ID,
       profileKey: 'default',
       provider: 'claude',
-      stationId: station.id,
     })
     .unwrap().conversation;
   identity
@@ -47,10 +47,10 @@ const fixture = () => {
       authority: 'manage',
       conversationId: recipient.id,
       expectedGeneration: 0,
+      hostId: host.id,
       nativeConversationId: NATIVE_ID,
       profileKey: 'default',
       provider: 'claude',
-      stationId: station.id,
     })
     .unwrap();
   const services = createInboxServices(identity).unwrap();
@@ -58,21 +58,21 @@ const fixture = () => {
     .send({
       activation: 'request_delivery',
       body: 'Review the Claude channel delivery.',
+      hostId: host.id,
       idempotencyKey: 'message-intent',
       recipientReference: recipient.id,
       senderActorId: sender.id,
-      stationId: station.id,
     })
     .unwrap();
   return {
     directory,
+    host,
     identity,
     message,
     recipient,
     resources: { [identityStoreResource.id]: identity },
     sender,
     services,
-    station,
   };
 };
 
@@ -113,7 +113,7 @@ describe('Claude message.deliver surface', () => {
     const input = {
       actorId: context.sender.id,
       idempotencyKey: 'claude-delivery',
-      localStationId: context.station.id,
+      localHostId: context.host.id,
       messageId: context.message.id,
       operatorReference: 'test:claude-delivery',
     };
@@ -160,7 +160,7 @@ describe('Claude message.deliver surface', () => {
         {
           actorId: context.sender.id,
           idempotencyKey: 'invalid-config',
-          localStationId: context.station.id,
+          localHostId: context.host.id,
           messageId: context.message.id,
           operatorReference: 'test:invalid-config',
         },

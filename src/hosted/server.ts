@@ -24,9 +24,9 @@ export const startDispatchServer = async (
   directory: string,
   origin: string,
   token: string,
-  station = 'probe'
+  host = 'probe'
 ) => {
-  const gateway = createHostedGateway(origin, token, station);
+  const gateway = createHostedGateway(origin, token, host);
   if (!isAbsolute(directory)) {
     throw new Error('Use an absolute state directory');
   }
@@ -40,7 +40,7 @@ export const startDispatchServer = async (
     join(directory, 'hosted.sqlite'),
     gateway.scope
   );
-  const operation = station === 'probe' ? 'transport_probe' : 'system.status';
+  const operation = host === 'probe' ? 'transport_probe' : 'system.status';
   const execute = () =>
     operation === 'transport_probe'
       ? 'local_probe_completed'
@@ -70,6 +70,7 @@ export const startDispatchServer = async (
           return Response.json({
             executions,
             gateway: gatewayState,
+            host,
             invocation: invocation && {
               ...invocation,
               result:
@@ -78,7 +79,6 @@ export const startDispatchServer = async (
                   : result,
             },
             operation,
-            station,
           });
         }
         if (request.method === 'POST' && path.startsWith('/approve/')) {

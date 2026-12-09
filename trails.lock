@@ -45,17 +45,37 @@
               "canonicalConversationId": "rs_00000000000000000000000001",
               "confirm": true,
               "expectedGeneration": 0,
+              "hostId": "ho_00000000000000000000000001",
               "nativeSessionId": "018f1f04-95d1-7b31-b90f-fdfb913ad650",
               "operatorReference": "example:missing-identity",
               "profileKey": "default",
-              "provider": "codex",
-              "stationId": "st_00000000000000000000000001"
+              "provider": "codex"
             },
             "kind": "error",
             "name": "Reject a missing identity without seeding mock identity state",
             "provenance": {
               "source": "trail.examples"
             }
+          }
+        ],
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"hostId\" added",
+            "id": "agent.authorize",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "agent.authorize",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
           }
         ],
         "id": "agent.authorize",
@@ -73,6 +93,10 @@
             "expectedGeneration": {
               "description": "Current binding generation for compare-and-set fencing",
               "type": "number"
+            },
+            "hostId": {
+              "description": "Exact registered local host ID",
+              "type": "string"
             },
             "nativeSessionId": {
               "description": "Exact provider-native session UUID selected by the operator",
@@ -113,21 +137,17 @@
             "rexSessionId": {
               "description": "Optional corroborated Rex session ID; not a verification claim",
               "type": "string"
-            },
-            "stationId": {
-              "description": "Exact registered local station ID",
-              "type": "string"
             }
           },
           "required": [
             "canonicalConversationId",
             "confirm",
             "expectedGeneration",
+            "hostId",
             "nativeSessionId",
             "operatorReference",
             "profileKey",
-            "provider",
-            "stationId"
+            "provider"
           ],
           "type": "object"
         },
@@ -163,6 +183,9 @@
                 },
                 "generation": {
                   "type": "number"
+                },
+                "hostId": {
+                  "type": "string"
                 },
                 "nativeConversationId": {
                   "type": "string"
@@ -226,9 +249,6 @@
                       "type": "null"
                     }
                   ]
-                },
-                "stationId": {
-                  "type": "string"
                 }
               },
               "required": [
@@ -237,6 +257,7 @@
                 "conversationId",
                 "endedAt",
                 "generation",
+                "hostId",
                 "nativeConversationId",
                 "processPid",
                 "profileKey",
@@ -244,8 +265,7 @@
                 "rexBlockId",
                 "rexInstanceId",
                 "rexServer",
-                "rexSessionId",
-                "stationId"
+                "rexSessionId"
               ],
               "type": "object"
             },
@@ -379,6 +399,9 @@
                     "type": "object"
                   },
                   "createdAt": {
+                    "type": "string"
+                  },
+                  "hostId": {
                     "type": "string"
                   },
                   "id": {
@@ -811,14 +834,12 @@
                       "persisted-unverified"
                     ],
                     "type": "string"
-                  },
-                  "stationId": {
-                    "type": "string"
                   }
                 },
                 "required": [
                   "capabilities",
                   "createdAt",
+                  "hostId",
                   "id",
                   "nativeKeys",
                   "nativeKeysTruncated",
@@ -827,8 +848,7 @@
                   "parentId",
                   "provider",
                   "runtimeBinding",
-                  "runtimeBindingAvailability",
-                  "stationId"
+                  "runtimeBindingAvailability"
                 ],
                 "type": "object"
               },
@@ -881,16 +901,54 @@
           {
             "error": "NotFoundError",
             "input": {
+              "hostId": "ho_00000000000000000000000001",
               "nativeSessionId": "018f1f04-95d1-7b31-b90f-fdfb913ad650",
               "profileKey": "default",
-              "provider": "codex",
-              "stationId": "st_00000000000000000000000001"
+              "provider": "codex"
             },
             "kind": "error",
-            "name": "Reject a missing station without seeding mock identity state",
+            "name": "Reject a missing host without seeding mock identity state",
             "provenance": {
               "source": "trail.examples"
             }
+          }
+        ],
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"hostId\" added",
+            "id": "agent.register",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "agent.register",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Output field \"hostId\" added",
+            "id": "agent.register",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Output field \"stationId\" removed",
+            "id": "agent.register",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
           }
         ],
         "id": "agent.register",
@@ -899,6 +957,10 @@
           "properties": {
             "alias": {
               "description": "Optional 1-80 character local alias using letters, numbers, dots, underscores, or hyphens; one leading @ is ignored, rs_ is reserved, and aliases never grant authority",
+              "type": "string"
+            },
+            "hostId": {
+              "description": "Exact registered local host ID",
               "type": "string"
             },
             "nativeSessionId": {
@@ -916,17 +978,13 @@
                 "codex"
               ],
               "type": "string"
-            },
-            "stationId": {
-              "description": "Exact registered local station ID",
-              "type": "string"
             }
           },
           "required": [
+            "hostId",
             "nativeSessionId",
             "profileKey",
-            "provider",
-            "stationId"
+            "provider"
           ],
           "type": "object"
         },
@@ -945,6 +1003,9 @@
             "created": {
               "type": "boolean"
             },
+            "hostId": {
+              "type": "string"
+            },
             "nativeSessionId": {
               "type": "string"
             },
@@ -957,19 +1018,16 @@
                 "codex"
               ],
               "type": "string"
-            },
-            "stationId": {
-              "type": "string"
             }
           },
           "required": [
             "authority",
             "canonicalConversationId",
             "created",
+            "hostId",
             "nativeSessionId",
             "profileKey",
-            "provider",
-            "stationId"
+            "provider"
           ],
           "type": "object"
         },
@@ -1072,6 +1130,9 @@
                   "type": "object"
                 },
                 "createdAt": {
+                  "type": "string"
+                },
+                "hostId": {
                   "type": "string"
                 },
                 "id": {
@@ -1504,14 +1565,12 @@
                     "persisted-unverified"
                   ],
                   "type": "string"
-                },
-                "stationId": {
-                  "type": "string"
                 }
               },
               "required": [
                 "capabilities",
                 "createdAt",
+                "hostId",
                 "id",
                 "nativeKeys",
                 "nativeKeysTruncated",
@@ -1520,8 +1579,7 @@
                 "parentId",
                 "provider",
                 "runtimeBinding",
-                "runtimeBindingAvailability",
-                "stationId"
+                "runtimeBindingAvailability"
               ],
               "type": "object"
             }
@@ -2589,6 +2647,80 @@
       {
         "cli": {
           "path": [
+            "host",
+            "ensure"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "host",
+                "ensure"
+              ],
+              "source": "derived",
+              "target": "host.ensure"
+            }
+          ]
+        },
+        "description": "Create or return one canonical local host identity without discovery or native I/O",
+        "exampleCount": 1,
+        "examples": [
+          {
+            "expectedMatch": {
+              "name": "local"
+            },
+            "input": {},
+            "kind": "success",
+            "name": "Ensure the default local host",
+            "provenance": {
+              "source": "trail.examples"
+            }
+          }
+        ],
+        "id": "host.ensure",
+        "idempotent": true,
+        "input": {
+          "properties": {
+            "name": {
+              "default": "local",
+              "description": "Local host name containing 1-80 characters",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
+        "output": {
+          "properties": {
+            "createdAt": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "createdAt",
+            "id",
+            "name"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
             "inbox",
             "list"
           ],
@@ -2667,6 +2799,9 @@
                   "createdAt": {
                     "type": "string"
                   },
+                  "hostId": {
+                    "type": "string"
+                  },
                   "id": {
                     "type": "string"
                   },
@@ -2726,15 +2861,13 @@
                   },
                   "senderActorId": {
                     "type": "string"
-                  },
-                  "stationId": {
-                    "type": "string"
                   }
                 },
                 "required": [
                   "activation",
                   "body",
                   "createdAt",
+                  "hostId",
                   "id",
                   "idempotencyKey",
                   "recipientActorId",
@@ -2744,8 +2877,7 @@
                   "recipientProfileKey",
                   "recipientProvider",
                   "replyTo",
-                  "senderActorId",
-                  "stationId"
+                  "senderActorId"
                 ],
                 "type": "object"
               },
@@ -3178,7 +3310,7 @@
             "input": {
               "actorId": "rs_00000000000000000000000001",
               "idempotencyKey": "example-delivery",
-              "localStationId": "st_00000000000000000000000001",
+              "localHostId": "ho_00000000000000000000000001",
               "messageId": "missing",
               "operatorReference": "operator/example"
             },
@@ -3187,6 +3319,26 @@
             "provenance": {
               "source": "trail.examples"
             }
+          }
+        ],
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"localHostId\" added",
+            "id": "message.deliver",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"localStationId\" removed",
+            "id": "message.deliver",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
           }
         ],
         "id": "message.deliver",
@@ -3200,8 +3352,8 @@
               "description": "Stable idempotency key for this actor and operation",
               "type": "string"
             },
-            "localStationId": {
-              "description": "Exact canonical ID of the local station performing delivery",
+            "localHostId": {
+              "description": "Exact canonical ID of the local host performing delivery",
               "type": "string"
             },
             "messageId": {
@@ -3217,7 +3369,7 @@
             "actorId",
             "operatorReference",
             "idempotencyKey",
-            "localStationId",
+            "localHostId",
             "messageId"
           ],
           "type": "object"
@@ -3610,6 +3762,9 @@
                 "createdAt": {
                   "type": "string"
                 },
+                "hostId": {
+                  "type": "string"
+                },
                 "id": {
                   "type": "string"
                 },
@@ -3669,15 +3824,13 @@
                 },
                 "senderActorId": {
                   "type": "string"
-                },
-                "stationId": {
-                  "type": "string"
                 }
               },
               "required": [
                 "activation",
                 "body",
                 "createdAt",
+                "hostId",
                 "id",
                 "idempotencyKey",
                 "recipientActorId",
@@ -3687,8 +3840,7 @@
                 "recipientProfileKey",
                 "recipientProvider",
                 "replyTo",
-                "senderActorId",
-                "stationId"
+                "senderActorId"
               ],
               "type": "object"
             }
@@ -3779,7 +3931,7 @@
               "type": "string"
             },
             "recipientReference": {
-              "description": "Recipient canonical logical ID, unique logical ID prefix, or alias in the sender station",
+              "description": "Recipient canonical logical ID, unique logical ID prefix, or alias in the sender host",
               "type": "string"
             }
           },
@@ -3808,6 +3960,9 @@
                   "type": "string"
                 },
                 "createdAt": {
+                  "type": "string"
+                },
+                "hostId": {
                   "type": "string"
                 },
                 "id": {
@@ -3869,15 +4024,13 @@
                 },
                 "senderActorId": {
                   "type": "string"
-                },
-                "stationId": {
-                  "type": "string"
                 }
               },
               "required": [
                 "activation",
                 "body",
                 "createdAt",
+                "hostId",
                 "id",
                 "idempotencyKey",
                 "recipientActorId",
@@ -3887,8 +4040,7 @@
                 "recipientProfileKey",
                 "recipientProvider",
                 "replyTo",
-                "senderActorId",
-                "stationId"
+                "senderActorId"
               ],
               "type": "object"
             }
@@ -4057,6 +4209,9 @@
                 "createdAt": {
                   "type": "string"
                 },
+                "hostId": {
+                  "type": "string"
+                },
                 "id": {
                   "type": "string"
                 },
@@ -4116,15 +4271,13 @@
                 },
                 "senderActorId": {
                   "type": "string"
-                },
-                "stationId": {
-                  "type": "string"
                 }
               },
               "required": [
                 "activation",
                 "body",
                 "createdAt",
+                "hostId",
                 "id",
                 "idempotencyKey",
                 "recipientActorId",
@@ -4134,8 +4287,7 @@
                 "recipientProfileKey",
                 "recipientProvider",
                 "replyTo",
-                "senderActorId",
-                "stationId"
+                "senderActorId"
               ],
               "type": "object"
             },
@@ -4197,9 +4349,34 @@
             }
           }
         ],
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Optional input field \"host\" added",
+            "id": "observation.import",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"station\" removed",
+            "id": "observation.import",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "observation.import",
         "input": {
           "properties": {
+            "host": {
+              "default": "local",
+              "description": "Local host name owning the captured native sessions",
+              "type": "string"
+            },
             "path": {
               "description": "Absolute path to a private native hook capture file",
               "type": "string"
@@ -4215,11 +4392,6 @@
                 "claude",
                 "codex"
               ],
-              "type": "string"
-            },
-            "station": {
-              "default": "local",
-              "description": "Local station name owning the captured native sessions",
               "type": "string"
             }
           },
@@ -4312,6 +4484,26 @@
         },
         "description": "Attach, float-toggle, split-place, or transfer a live Rex agent block without restarting its process",
         "exampleCount": 0,
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"hostId\" added",
+            "id": "runtime.agent.attach",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "runtime.agent.attach",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "runtime.agent.attach",
         "input": {
           "properties": {
@@ -4359,6 +4551,10 @@
               "description": "Whether to focus the attached block",
               "type": "boolean"
             },
+            "hostId": {
+              "description": "Exact host with an existing Dispatch-owned Rex workspace",
+              "type": "string"
+            },
             "layerState": {
               "description": "Target floating-layer state (defaults to toggle when floating)",
               "enum": [
@@ -4390,10 +4586,6 @@
               ],
               "type": "string"
             },
-            "stationId": {
-              "description": "Exact station with an existing Dispatch-owned Rex workspace",
-              "type": "string"
-            },
             "toSessionId": {
               "description": "Destination Rex session ID when mode is transfer",
               "type": "string"
@@ -4401,7 +4593,7 @@
           },
           "required": [
             "blockId",
-            "stationId"
+            "hostId"
           ],
           "type": "object"
         },
@@ -4499,12 +4691,36 @@
         },
         "description": "Detach or minimize a live Rex agent block while keeping its process running",
         "exampleCount": 0,
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"hostId\" added",
+            "id": "runtime.agent.detach",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "runtime.agent.detach",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "runtime.agent.detach",
         "idempotent": true,
         "input": {
           "properties": {
             "blockId": {
               "description": "Server-side Rex block ID to detach or minimize without stopping its process",
+              "type": "string"
+            },
+            "hostId": {
+              "description": "Exact host with an existing Dispatch-owned Rex workspace",
               "type": "string"
             },
             "mode": {
@@ -4515,15 +4731,11 @@
                 "minimize"
               ],
               "type": "string"
-            },
-            "stationId": {
-              "description": "Exact station with an existing Dispatch-owned Rex workspace",
-              "type": "string"
             }
           },
           "required": [
             "blockId",
-            "stationId"
+            "hostId"
           ],
           "type": "object"
         },
@@ -4604,6 +4816,26 @@
         },
         "description": "Resolve a block’s current session via target.resolve, focus it on the server, and optionally invoke single-shot client surfacing",
         "exampleCount": 0,
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"hostId\" added",
+            "id": "runtime.agent.focus",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "runtime.agent.focus",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "runtime.agent.focus",
         "idempotent": true,
         "input": {
@@ -4624,14 +4856,14 @@
               "description": "Timeout for the single-shot client.perform surfacing call",
               "type": "number"
             },
-            "stationId": {
-              "description": "Exact station with an existing Dispatch-owned Rex workspace",
+            "hostId": {
+              "description": "Exact host with an existing Dispatch-owned Rex workspace",
               "type": "string"
             }
           },
           "required": [
             "blockId",
-            "stationId"
+            "hostId"
           ],
           "type": "object"
         },
@@ -4760,8 +4992,55 @@
             }
           ]
         },
-        "description": "Resume one exact registered native conversation in its station’s owned Rex workspace",
+        "description": "Resume one exact registered native conversation in its host’s owned Rex workspace",
         "exampleCount": 0,
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Description updated",
+            "id": "runtime.agent.launch",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"hostId\" added",
+            "id": "runtime.agent.launch",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "runtime.agent.launch",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Output field \"hostId\" added",
+            "id": "runtime.agent.launch",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Output field \"stationId\" removed",
+            "id": "runtime.agent.launch",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "runtime.agent.launch",
         "idempotent": true,
         "input": {
@@ -4781,6 +5060,10 @@
             "expectedGeneration": {
               "description": "Current binding generation for compare-and-set fencing",
               "type": "number"
+            },
+            "hostId": {
+              "description": "Exact host with an existing Dispatch-owned Rex workspace",
+              "type": "string"
             },
             "idempotencyKey": {
               "description": "Stable local launch key, reused when inspecting a repeated call",
@@ -4816,10 +5099,6 @@
                 "codex"
               ],
               "type": "string"
-            },
-            "stationId": {
-              "description": "Exact station with an existing Dispatch-owned Rex workspace",
-              "type": "string"
             }
           },
           "required": [
@@ -4827,11 +5106,11 @@
             "confirm",
             "cwd",
             "expectedGeneration",
+            "hostId",
             "idempotencyKey",
             "nativeSessionId",
             "operatorReference",
-            "provider",
-            "stationId"
+            "provider"
           ],
           "type": "object"
         },
@@ -4852,6 +5131,9 @@
             },
             "generation": {
               "type": "number"
+            },
+            "hostId": {
+              "type": "string"
             },
             "nativeSessionId": {
               "type": "string"
@@ -4914,11 +5196,11 @@
               ],
               "type": "object"
             },
-            "stationId": {
-              "type": "string"
-            },
             "workspace": {
               "properties": {
+                "hostId": {
+                  "type": "string"
+                },
                 "instanceId": {
                   "type": "string"
                 },
@@ -4936,19 +5218,16 @@
                 },
                 "starterWindowId": {
                   "type": "string"
-                },
-                "stationId": {
-                  "type": "string"
                 }
               },
               "required": [
+                "hostId",
                 "instanceId",
                 "server",
                 "sessionId",
                 "sessionLabel",
                 "starterBlockId",
-                "starterWindowId",
-                "stationId"
+                "starterWindowId"
               ],
               "type": "object"
             }
@@ -4958,11 +5237,11 @@
             "created",
             "cwd",
             "generation",
+            "hostId",
             "nativeSessionId",
             "profileKey",
             "provider",
             "runtime",
-            "stationId",
             "workspace"
           ],
           "type": "object"
@@ -4995,6 +5274,26 @@
         },
         "description": "Read tiered agent output: actor reply (primary), opt-in bounded last turn from transcript_path, or explicit Rex terminal.format screen debug",
         "exampleCount": 0,
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Optional input field \"hostId\" added",
+            "id": "runtime.agent.output",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "runtime.agent.output",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "runtime.agent.output",
         "input": {
           "properties": {
@@ -5004,6 +5303,10 @@
             },
             "conversationId": {
               "description": "Target canonical conversation ID when mode is reply",
+              "type": "string"
+            },
+            "hostId": {
+              "description": "Exact host with an existing Dispatch-owned Rex workspace",
               "type": "string"
             },
             "maxBytes": {
@@ -5018,10 +5321,6 @@
                 "transcript",
                 "screen"
               ],
-              "type": "string"
-            },
-            "stationId": {
-              "description": "Exact station with an existing Dispatch-owned Rex workspace",
               "type": "string"
             },
             "transcriptPath": {
@@ -5173,6 +5472,44 @@
         },
         "description": "Cold-start a fresh Codex worker in a detached or minimized-float Rex block with readiness gating, actor-MCP wiring, and parent ownership",
         "exampleCount": 0,
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"hostId\" added",
+            "id": "runtime.agent.start",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "runtime.agent.start",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Output field \"hostId\" added",
+            "id": "runtime.agent.start",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Output field \"stationId\" removed",
+            "id": "runtime.agent.start",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "runtime.agent.start",
         "idempotent": true,
         "input": {
@@ -5183,6 +5520,10 @@
             },
             "cwd": {
               "description": "Canonical absolute working directory for the new Codex worker",
+              "type": "string"
+            },
+            "hostId": {
+              "description": "Exact host with an existing Dispatch-owned Rex workspace",
               "type": "string"
             },
             "idempotencyKey": {
@@ -5234,18 +5575,14 @@
               "default": 30000,
               "description": "Readiness gate deadline waiting for SessionStart / OSC 7501 before returning firstMessageSent: false",
               "type": "number"
-            },
-            "stationId": {
-              "description": "Exact station with an existing Dispatch-owned Rex workspace",
-              "type": "string"
             }
           },
           "required": [
             "confirm",
             "cwd",
+            "hostId",
             "idempotencyKey",
-            "operatorReference",
-            "stationId"
+            "operatorReference"
           ],
           "type": "object"
         },
@@ -5296,6 +5633,9 @@
                   "type": "null"
                 }
               ]
+            },
+            "hostId": {
+              "type": "string"
             },
             "launchToken": {
               "type": "string"
@@ -5375,9 +5715,6 @@
               ],
               "type": "string"
             },
-            "stationId": {
-              "type": "string"
-            },
             "windowId": {
               "anyOf": [
                 {
@@ -5397,6 +5734,7 @@
             "cwd",
             "firstMessageSent",
             "generation",
+            "hostId",
             "launchToken",
             "layerId",
             "mode",
@@ -5407,7 +5745,6 @@
             "processGeneration",
             "processPid",
             "readiness",
-            "stationId",
             "windowId"
           ],
           "type": "object"
@@ -5440,6 +5777,26 @@
         },
         "description": "Safely stop a live managed agent session via graceful /exit, Stop-hook turn-boundary arming, or explicit --force block close with cross-session absence confirmation",
         "exampleCount": 0,
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"hostId\" added",
+            "id": "runtime.agent.stop",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "runtime.agent.stop",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "runtime.agent.stop",
         "input": {
           "properties": {
@@ -5486,12 +5843,12 @@
               "description": "Wait timeout for cross-session block absence confirmation",
               "type": "number"
             },
-            "operatorReference": {
-              "description": "Reference to operator approval for stopping this session",
+            "hostId": {
+              "description": "Exact host with an existing Dispatch-owned Rex workspace",
               "type": "string"
             },
-            "stationId": {
-              "description": "Exact station with an existing Dispatch-owned Rex workspace",
+            "operatorReference": {
+              "description": "Reference to operator approval for stopping this session",
               "type": "string"
             }
           },
@@ -5503,8 +5860,8 @@
             "expectedProcessGeneration",
             "expectedProcessPid",
             "expectedSessionId",
-            "operatorReference",
-            "stationId"
+            "hostId",
+            "operatorReference"
           ],
           "type": "object"
         },
@@ -5621,6 +5978,44 @@
         },
         "description": "Launch or reload one named Antigravity session through the local agy CLI",
         "exampleCount": 0,
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"hostId\" added",
+            "id": "runtime.antigravity.launch",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "runtime.antigravity.launch",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Output field \"hostId\" added",
+            "id": "runtime.antigravity.launch",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Output field \"stationId\" removed",
+            "id": "runtime.antigravity.launch",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "runtime.antigravity.launch",
         "idempotent": true,
         "input": {
@@ -5629,22 +6024,22 @@
               "description": "Absolute workspace directory",
               "type": "string"
             },
+            "hostId": {
+              "description": "Exact Dispatch host ID",
+              "type": "string"
+            },
             "name": {
-              "description": "Name within this Dispatch station",
+              "description": "Name within this Dispatch host",
               "type": "string"
             },
             "profile": {
               "description": "Antigravity CLI app-data profile name",
               "type": "string"
-            },
-            "stationId": {
-              "description": "Exact Dispatch station ID",
-              "type": "string"
             }
           },
           "required": [
+            "hostId",
             "name",
-            "stationId",
             "cwd",
             "profile"
           ],
@@ -5665,11 +6060,15 @@
             "executable": {
               "type": "string"
             },
+            "hostId": {
+              "description": "Exact Dispatch host ID",
+              "type": "string"
+            },
             "id": {
               "type": "string"
             },
             "name": {
-              "description": "Name within this Dispatch station",
+              "description": "Name within this Dispatch host",
               "type": "string"
             },
             "nativeSessionId": {
@@ -5683,15 +6082,11 @@
             },
             "state": {
               "const": "ready"
-            },
-            "stationId": {
-              "description": "Exact Dispatch station ID",
-              "type": "string"
             }
           },
           "required": [
+            "hostId",
             "name",
-            "stationId",
             "cwd",
             "executable",
             "id",
@@ -5731,21 +6126,59 @@
         },
         "description": "Inspect a named Antigravity enrollment and its local ownership state",
         "exampleCount": 0,
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"hostId\" added",
+            "id": "runtime.antigravity.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "runtime.antigravity.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Output field \"hostId\" added",
+            "id": "runtime.antigravity.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Output field \"stationId\" removed",
+            "id": "runtime.antigravity.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "runtime.antigravity.status",
         "input": {
           "properties": {
-            "name": {
-              "description": "Name within this Dispatch station",
+            "hostId": {
+              "description": "Exact Dispatch host ID",
               "type": "string"
             },
-            "stationId": {
-              "description": "Exact Dispatch station ID",
+            "name": {
+              "description": "Name within this Dispatch host",
               "type": "string"
             }
           },
           "required": [
-            "name",
-            "stationId"
+            "hostId",
+            "name"
           ],
           "type": "object"
         },
@@ -5762,11 +6195,15 @@
             "executable": {
               "type": "string"
             },
+            "hostId": {
+              "description": "Exact Dispatch host ID",
+              "type": "string"
+            },
             "id": {
               "type": "string"
             },
             "name": {
-              "description": "Name within this Dispatch station",
+              "description": "Name within this Dispatch host",
               "type": "string"
             },
             "nativeSessionId": {
@@ -5792,15 +6229,11 @@
                 "loading"
               ],
               "type": "string"
-            },
-            "stationId": {
-              "description": "Exact Dispatch station ID",
-              "type": "string"
             }
           },
           "required": [
+            "hostId",
             "name",
-            "stationId",
             "cwd",
             "executable",
             "id",
@@ -5839,16 +6272,36 @@
         },
         "description": "Read Codex, Claude, and Antigravity OSC 7501 status and redacted OSC 7577 resume corroboration in one Dispatch-owned Rex session",
         "exampleCount": 0,
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"hostId\" added",
+            "id": "runtime.workspace.activity",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "runtime.workspace.activity",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "runtime.workspace.activity",
         "input": {
           "properties": {
-            "stationId": {
-              "description": "Station with a Dispatch-owned Rex workspace",
+            "hostId": {
+              "description": "Host with a Dispatch-owned Rex workspace",
               "type": "string"
             }
           },
           "required": [
-            "stationId"
+            "hostId"
           ],
           "type": "object"
         },
@@ -6159,15 +6612,44 @@
             }
           ]
         },
-        "description": "Create or verify the dedicated Dispatch-owned Rex session on one local station",
+        "description": "Create or verify the dedicated Dispatch-owned Rex session on one local host",
         "exampleCount": 0,
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Description updated",
+            "id": "runtime.workspace.ensure",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Output field \"hostId\" added",
+            "id": "runtime.workspace.ensure",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Output field \"stationId\" removed",
+            "id": "runtime.workspace.ensure",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "runtime.workspace.ensure",
         "idempotent": true,
         "input": {
           "properties": {
             "name": {
               "default": "local",
-              "description": "Local station name",
+              "description": "Local host name",
               "type": "string"
             },
             "server": {
@@ -6194,6 +6676,9 @@
             "created": {
               "type": "boolean"
             },
+            "hostId": {
+              "type": "string"
+            },
             "instanceId": {
               "type": "string"
             },
@@ -6211,20 +6696,17 @@
             },
             "starterWindowId": {
               "type": "string"
-            },
-            "stationId": {
-              "type": "string"
             }
           },
           "required": [
             "created",
+            "hostId",
             "instanceId",
             "server",
             "sessionId",
             "sessionLabel",
             "starterBlockId",
-            "starterWindowId",
-            "stationId"
+            "starterWindowId"
           ],
           "type": "object"
         },
@@ -6256,11 +6738,35 @@
         },
         "description": "Explicitly focus an exact live agent pane in its owned Rex session",
         "exampleCount": 0,
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"hostId\" added",
+            "id": "runtime.workspace.jump",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "runtime.workspace.jump",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "runtime.workspace.jump",
         "input": {
           "properties": {
             "blockId": {
               "description": "Exact pane ID returned by workspace activity",
+              "type": "string"
+            },
+            "hostId": {
+              "description": "Host with a Dispatch-owned Rex workspace",
               "type": "string"
             },
             "processGeneration": {
@@ -6270,14 +6776,10 @@
             "processPid": {
               "description": "Process ID returned by workspace activity",
               "type": "number"
-            },
-            "stationId": {
-              "description": "Station with a Dispatch-owned Rex workspace",
-              "type": "string"
             }
           },
           "required": [
-            "stationId",
+            "hostId",
             "blockId",
             "processGeneration",
             "processPid"
@@ -6331,18 +6833,38 @@
         },
         "description": "Reconcile owned launch lifecycle from fresh Rex inventory without closing panes",
         "exampleCount": 0,
+        "forces": [
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Required input field \"hostId\" added",
+            "id": "runtime.workspace.reconcile",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-09T16:45:18.849Z",
+            "change": "modified",
+            "detail": "Input field \"stationId\" removed",
+            "id": "runtime.workspace.reconcile",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          }
+        ],
         "id": "runtime.workspace.reconcile",
         "idempotent": true,
         "input": {
           "properties": {
+            "hostId": {
+              "description": "Exact host with an owned Rex workspace",
+              "type": "string"
+            },
             "intervalMs": {
               "default": 1000,
               "description": "Delay between bounded read-only Rex inventory sweeps",
               "type": "number"
-            },
-            "stationId": {
-              "description": "Exact station with an owned Rex workspace",
-              "type": "string"
             },
             "sweeps": {
               "default": 1,
@@ -6351,7 +6873,7 @@
             }
           },
           "required": [
-            "stationId"
+            "hostId"
           ],
           "type": "object"
         },
@@ -6484,80 +7006,6 @@
           "required": [
             "recentClosures",
             "sweeps"
-          ],
-          "type": "object"
-        },
-        "permit": "public",
-        "resources": [
-          "store.identity"
-        ],
-        "surfaces": []
-      },
-      {
-        "cli": {
-          "path": [
-            "station",
-            "ensure"
-          ],
-          "routes": [
-            {
-              "kind": "canonical",
-              "path": [
-                "station",
-                "ensure"
-              ],
-              "source": "derived",
-              "target": "station.ensure"
-            }
-          ]
-        },
-        "description": "Create or return one canonical local station identity without discovery or native I/O",
-        "exampleCount": 1,
-        "examples": [
-          {
-            "expectedMatch": {
-              "name": "local"
-            },
-            "input": {},
-            "kind": "success",
-            "name": "Ensure the default local station",
-            "provenance": {
-              "source": "trail.examples"
-            }
-          }
-        ],
-        "id": "station.ensure",
-        "idempotent": true,
-        "input": {
-          "properties": {
-            "name": {
-              "default": "local",
-              "description": "Local station name containing 1-80 characters",
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        "kind": "trail",
-        "meta": {
-          "intendedSurface": "cli-only"
-        },
-        "output": {
-          "properties": {
-            "createdAt": {
-              "type": "string"
-            },
-            "id": {
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "createdAt",
-            "id",
-            "name"
           ],
           "type": "object"
         },
@@ -6743,6 +7191,17 @@
         "surfaces": []
       }
     ],
+    "forces": [
+      {
+        "acceptedAt": "2026-12-09T16:45:18.849Z",
+        "change": "removed",
+        "detail": "Trail \"station.ensure\" removed",
+        "id": "station.ensure",
+        "kind": "trail",
+        "severity": "breaking",
+        "source": "trails compile --force"
+      }
+    ],
     "library": {
       "app": "dispatch-next",
       "collisions": [],
@@ -6764,6 +7223,10 @@
               "expectedGeneration": {
                 "description": "Current binding generation for compare-and-set fencing",
                 "type": "number"
+              },
+              "hostId": {
+                "description": "Exact registered local host ID",
+                "type": "string"
               },
               "nativeSessionId": {
                 "description": "Exact provider-native session UUID selected by the operator",
@@ -6804,21 +7267,17 @@
               "rexSessionId": {
                 "description": "Optional corroborated Rex session ID; not a verification claim",
                 "type": "string"
-              },
-              "stationId": {
-                "description": "Exact registered local station ID",
-                "type": "string"
               }
             },
             "required": [
               "canonicalConversationId",
               "confirm",
               "expectedGeneration",
+              "hostId",
               "nativeSessionId",
               "operatorReference",
               "profileKey",
-              "provider",
-              "stationId"
+              "provider"
             ],
             "type": "object"
           },
@@ -6852,6 +7311,9 @@
                   },
                   "generation": {
                     "type": "number"
+                  },
+                  "hostId": {
+                    "type": "string"
                   },
                   "nativeConversationId": {
                     "type": "string"
@@ -6915,9 +7377,6 @@
                         "type": "null"
                       }
                     ]
-                  },
-                  "stationId": {
-                    "type": "string"
                   }
                 },
                 "required": [
@@ -6926,6 +7385,7 @@
                   "conversationId",
                   "endedAt",
                   "generation",
+                  "hostId",
                   "nativeConversationId",
                   "processPid",
                   "profileKey",
@@ -6933,8 +7393,7 @@
                   "rexBlockId",
                   "rexInstanceId",
                   "rexServer",
-                  "rexSessionId",
-                  "stationId"
+                  "rexSessionId"
                 ],
                 "type": "object"
               },
@@ -7035,6 +7494,9 @@
                       "type": "object"
                     },
                     "createdAt": {
+                      "type": "string"
+                    },
+                    "hostId": {
                       "type": "string"
                     },
                     "id": {
@@ -7467,14 +7929,12 @@
                         "persisted-unverified"
                       ],
                       "type": "string"
-                    },
-                    "stationId": {
-                      "type": "string"
                     }
                   },
                   "required": [
                     "capabilities",
                     "createdAt",
+                    "hostId",
                     "id",
                     "nativeKeys",
                     "nativeKeysTruncated",
@@ -7483,8 +7943,7 @@
                     "parentId",
                     "provider",
                     "runtimeBinding",
-                    "runtimeBindingAvailability",
-                    "stationId"
+                    "runtimeBindingAvailability"
                   ],
                   "type": "object"
                 },
@@ -7521,6 +7980,10 @@
                 "description": "Optional 1-80 character local alias using letters, numbers, dots, underscores, or hyphens; one leading @ is ignored, rs_ is reserved, and aliases never grant authority",
                 "type": "string"
               },
+              "hostId": {
+                "description": "Exact registered local host ID",
+                "type": "string"
+              },
               "nativeSessionId": {
                 "description": "Exact provider-native session UUID selected by the operator",
                 "type": "string"
@@ -7536,17 +7999,13 @@
                   "codex"
                 ],
                 "type": "string"
-              },
-              "stationId": {
-                "description": "Exact registered local station ID",
-                "type": "string"
               }
             },
             "required": [
+              "hostId",
               "nativeSessionId",
               "profileKey",
-              "provider",
-              "stationId"
+              "provider"
             ],
             "type": "object"
           },
@@ -7563,6 +8022,9 @@
               "created": {
                 "type": "boolean"
               },
+              "hostId": {
+                "type": "string"
+              },
               "nativeSessionId": {
                 "type": "string"
               },
@@ -7575,19 +8037,16 @@
                   "codex"
                 ],
                 "type": "string"
-              },
-              "stationId": {
-                "type": "string"
               }
             },
             "required": [
               "authority",
               "canonicalConversationId",
               "created",
+              "hostId",
               "nativeSessionId",
               "profileKey",
-              "provider",
-              "stationId"
+              "provider"
             ],
             "type": "object"
           },
@@ -7658,6 +8117,9 @@
                     "type": "object"
                   },
                   "createdAt": {
+                    "type": "string"
+                  },
+                  "hostId": {
                     "type": "string"
                   },
                   "id": {
@@ -8090,14 +8552,12 @@
                       "persisted-unverified"
                     ],
                     "type": "string"
-                  },
-                  "stationId": {
-                    "type": "string"
                   }
                 },
                 "required": [
                   "capabilities",
                   "createdAt",
+                  "hostId",
                   "id",
                   "nativeKeys",
                   "nativeKeysTruncated",
@@ -8106,8 +8566,7 @@
                   "parentId",
                   "provider",
                   "runtimeBinding",
-                  "runtimeBindingAvailability",
-                  "stationId"
+                  "runtimeBindingAvailability"
                 ],
                 "type": "object"
               }
@@ -9001,6 +9460,45 @@
           "trailId": "event.wait"
         },
         {
+          "description": "Create or return one canonical local host identity without discovery or native I/O",
+          "exportName": "hostEnsure",
+          "input": {
+            "properties": {
+              "name": {
+                "default": "local",
+                "description": "Local host name containing 1-80 characters",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "createdAt": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "id",
+              "name"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "host.ensure"
+        },
+        {
           "description": "List a bounded page from one actor inbox as a local operator",
           "exportName": "inboxList",
           "input": {
@@ -9047,6 +9545,9 @@
                       "type": "string"
                     },
                     "createdAt": {
+                      "type": "string"
+                    },
+                    "hostId": {
                       "type": "string"
                     },
                     "id": {
@@ -9108,15 +9609,13 @@
                     },
                     "senderActorId": {
                       "type": "string"
-                    },
-                    "stationId": {
-                      "type": "string"
                     }
                   },
                   "required": [
                     "activation",
                     "body",
                     "createdAt",
+                    "hostId",
                     "id",
                     "idempotencyKey",
                     "recipientActorId",
@@ -9126,8 +9625,7 @@
                     "recipientProfileKey",
                     "recipientProvider",
                     "replyTo",
-                    "senderActorId",
-                    "stationId"
+                    "senderActorId"
                   ],
                   "type": "object"
                 },
@@ -9476,8 +9974,8 @@
                 "description": "Stable idempotency key for this actor and operation",
                 "type": "string"
               },
-              "localStationId": {
-                "description": "Exact canonical ID of the local station performing delivery",
+              "localHostId": {
+                "description": "Exact canonical ID of the local host performing delivery",
                 "type": "string"
               },
               "messageId": {
@@ -9493,7 +9991,7 @@
               "actorId",
               "operatorReference",
               "idempotencyKey",
-              "localStationId",
+              "localHostId",
               "messageId"
             ],
             "type": "object"
@@ -9813,6 +10311,9 @@
                   "createdAt": {
                     "type": "string"
                   },
+                  "hostId": {
+                    "type": "string"
+                  },
                   "id": {
                     "type": "string"
                   },
@@ -9872,15 +10373,13 @@
                   },
                   "senderActorId": {
                     "type": "string"
-                  },
-                  "stationId": {
-                    "type": "string"
                   }
                 },
                 "required": [
                   "activation",
                   "body",
                   "createdAt",
+                  "hostId",
                   "id",
                   "idempotencyKey",
                   "recipientActorId",
@@ -9890,8 +10389,7 @@
                   "recipientProfileKey",
                   "recipientProvider",
                   "replyTo",
-                  "senderActorId",
-                  "stationId"
+                  "senderActorId"
                 ],
                 "type": "object"
               }
@@ -9946,7 +10444,7 @@
                 "type": "string"
               },
               "recipientReference": {
-                "description": "Recipient canonical logical ID, unique logical ID prefix, or alias in the sender station",
+                "description": "Recipient canonical logical ID, unique logical ID prefix, or alias in the sender host",
                 "type": "string"
               }
             },
@@ -9976,6 +10474,9 @@
                     "type": "string"
                   },
                   "createdAt": {
+                    "type": "string"
+                  },
+                  "hostId": {
                     "type": "string"
                   },
                   "id": {
@@ -10037,15 +10538,13 @@
                   },
                   "senderActorId": {
                     "type": "string"
-                  },
-                  "stationId": {
-                    "type": "string"
                   }
                 },
                 "required": [
                   "activation",
                   "body",
                   "createdAt",
+                  "hostId",
                   "id",
                   "idempotencyKey",
                   "recipientActorId",
@@ -10055,8 +10554,7 @@
                   "recipientProfileKey",
                   "recipientProvider",
                   "replyTo",
-                  "senderActorId",
-                  "stationId"
+                  "senderActorId"
                 ],
                 "type": "object"
               }
@@ -10191,6 +10689,9 @@
                   "createdAt": {
                     "type": "string"
                   },
+                  "hostId": {
+                    "type": "string"
+                  },
                   "id": {
                     "type": "string"
                   },
@@ -10250,15 +10751,13 @@
                   },
                   "senderActorId": {
                     "type": "string"
-                  },
-                  "stationId": {
-                    "type": "string"
                   }
                 },
                 "required": [
                   "activation",
                   "body",
                   "createdAt",
+                  "hostId",
                   "id",
                   "idempotencyKey",
                   "recipientActorId",
@@ -10268,8 +10767,7 @@
                   "recipientProfileKey",
                   "recipientProvider",
                   "replyTo",
-                  "senderActorId",
-                  "stationId"
+                  "senderActorId"
                 ],
                 "type": "object"
               },
@@ -10301,6 +10799,11 @@
           "exportName": "observationImport",
           "input": {
             "properties": {
+              "host": {
+                "default": "local",
+                "description": "Local host name owning the captured native sessions",
+                "type": "string"
+              },
               "path": {
                 "description": "Absolute path to a private native hook capture file",
                 "type": "string"
@@ -10316,11 +10819,6 @@
                   "claude",
                   "codex"
                 ],
-                "type": "string"
-              },
-              "station": {
-                "default": "local",
-                "description": "Local station name owning the captured native sessions",
                 "type": "string"
               }
             },
@@ -10440,6 +10938,10 @@
                 "description": "Whether to focus the attached block",
                 "type": "boolean"
               },
+              "hostId": {
+                "description": "Exact host with an existing Dispatch-owned Rex workspace",
+                "type": "string"
+              },
               "layerState": {
                 "description": "Target floating-layer state (defaults to toggle when floating)",
                 "enum": [
@@ -10471,10 +10973,6 @@
                 ],
                 "type": "string"
               },
-              "stationId": {
-                "description": "Exact station with an existing Dispatch-owned Rex workspace",
-                "type": "string"
-              },
               "toSessionId": {
                 "description": "Destination Rex session ID when mode is transfer",
                 "type": "string"
@@ -10482,7 +10980,7 @@
             },
             "required": [
               "blockId",
-              "stationId"
+              "hostId"
             ],
             "type": "object"
           },
@@ -10564,6 +11062,10 @@
                 "description": "Server-side Rex block ID to detach or minimize without stopping its process",
                 "type": "string"
               },
+              "hostId": {
+                "description": "Exact host with an existing Dispatch-owned Rex workspace",
+                "type": "string"
+              },
               "mode": {
                 "default": "detach",
                 "description": "Park mode: detach (session.detach_block) or minimize (floating layer minimized)",
@@ -10572,15 +11074,11 @@
                   "minimize"
                 ],
                 "type": "string"
-              },
-              "stationId": {
-                "description": "Exact station with an existing Dispatch-owned Rex workspace",
-                "type": "string"
               }
             },
             "required": [
               "blockId",
-              "stationId"
+              "hostId"
             ],
             "type": "object"
           },
@@ -10657,14 +11155,14 @@
                 "description": "Timeout for the single-shot client.perform surfacing call",
                 "type": "number"
               },
-              "stationId": {
-                "description": "Exact station with an existing Dispatch-owned Rex workspace",
+              "hostId": {
+                "description": "Exact host with an existing Dispatch-owned Rex workspace",
                 "type": "string"
               }
             },
             "required": [
               "blockId",
-              "stationId"
+              "hostId"
             ],
             "type": "object"
           },
@@ -10771,7 +11269,7 @@
           "trailId": "runtime.agent.focus"
         },
         {
-          "description": "Resume one exact registered native conversation in its station’s owned Rex workspace",
+          "description": "Resume one exact registered native conversation in its host’s owned Rex workspace",
           "exportName": "runtimeAgentLaunch",
           "input": {
             "properties": {
@@ -10790,6 +11288,10 @@
               "expectedGeneration": {
                 "description": "Current binding generation for compare-and-set fencing",
                 "type": "number"
+              },
+              "hostId": {
+                "description": "Exact host with an existing Dispatch-owned Rex workspace",
+                "type": "string"
               },
               "idempotencyKey": {
                 "description": "Stable local launch key, reused when inspecting a repeated call",
@@ -10825,10 +11327,6 @@
                   "codex"
                 ],
                 "type": "string"
-              },
-              "stationId": {
-                "description": "Exact station with an existing Dispatch-owned Rex workspace",
-                "type": "string"
               }
             },
             "required": [
@@ -10836,11 +11334,11 @@
               "confirm",
               "cwd",
               "expectedGeneration",
+              "hostId",
               "idempotencyKey",
               "nativeSessionId",
               "operatorReference",
-              "provider",
-              "stationId"
+              "provider"
             ],
             "type": "object"
           },
@@ -10859,6 +11357,9 @@
               },
               "generation": {
                 "type": "number"
+              },
+              "hostId": {
+                "type": "string"
               },
               "nativeSessionId": {
                 "type": "string"
@@ -10921,11 +11422,11 @@
                 ],
                 "type": "object"
               },
-              "stationId": {
-                "type": "string"
-              },
               "workspace": {
                 "properties": {
+                  "hostId": {
+                    "type": "string"
+                  },
                   "instanceId": {
                     "type": "string"
                   },
@@ -10943,19 +11444,16 @@
                   },
                   "starterWindowId": {
                     "type": "string"
-                  },
-                  "stationId": {
-                    "type": "string"
                   }
                 },
                 "required": [
+                  "hostId",
                   "instanceId",
                   "server",
                   "sessionId",
                   "sessionLabel",
                   "starterBlockId",
-                  "starterWindowId",
-                  "stationId"
+                  "starterWindowId"
                 ],
                 "type": "object"
               }
@@ -10965,11 +11463,11 @@
               "created",
               "cwd",
               "generation",
+              "hostId",
               "nativeSessionId",
               "profileKey",
               "provider",
               "runtime",
-              "stationId",
               "workspace"
             ],
             "type": "object"
@@ -10992,6 +11490,10 @@
                 "description": "Target canonical conversation ID when mode is reply",
                 "type": "string"
               },
+              "hostId": {
+                "description": "Exact host with an existing Dispatch-owned Rex workspace",
+                "type": "string"
+              },
               "maxBytes": {
                 "description": "Maximum UTF-8 bytes returned for transcript or screen modes",
                 "type": "number"
@@ -11004,10 +11506,6 @@
                   "transcript",
                   "screen"
                 ],
-                "type": "string"
-              },
-              "stationId": {
-                "description": "Exact station with an existing Dispatch-owned Rex workspace",
                 "type": "string"
               },
               "transcriptPath": {
@@ -11146,6 +11644,10 @@
                 "description": "Canonical absolute working directory for the new Codex worker",
                 "type": "string"
               },
+              "hostId": {
+                "description": "Exact host with an existing Dispatch-owned Rex workspace",
+                "type": "string"
+              },
               "idempotencyKey": {
                 "description": "Stable idempotency key for this cold-start invocation",
                 "type": "string"
@@ -11195,18 +11697,14 @@
                 "default": 30000,
                 "description": "Readiness gate deadline waiting for SessionStart / OSC 7501 before returning firstMessageSent: false",
                 "type": "number"
-              },
-              "stationId": {
-                "description": "Exact station with an existing Dispatch-owned Rex workspace",
-                "type": "string"
               }
             },
             "required": [
               "confirm",
               "cwd",
+              "hostId",
               "idempotencyKey",
-              "operatorReference",
-              "stationId"
+              "operatorReference"
             ],
             "type": "object"
           },
@@ -11255,6 +11753,9 @@
                     "type": "null"
                   }
                 ]
+              },
+              "hostId": {
+                "type": "string"
               },
               "launchToken": {
                 "type": "string"
@@ -11334,9 +11835,6 @@
                 ],
                 "type": "string"
               },
-              "stationId": {
-                "type": "string"
-              },
               "windowId": {
                 "anyOf": [
                   {
@@ -11356,6 +11854,7 @@
               "cwd",
               "firstMessageSent",
               "generation",
+              "hostId",
               "launchToken",
               "layerId",
               "mode",
@@ -11366,7 +11865,6 @@
               "processGeneration",
               "processPid",
               "readiness",
-              "stationId",
               "windowId"
             ],
             "type": "object"
@@ -11424,12 +11922,12 @@
                 "description": "Wait timeout for cross-session block absence confirmation",
                 "type": "number"
               },
-              "operatorReference": {
-                "description": "Reference to operator approval for stopping this session",
+              "hostId": {
+                "description": "Exact host with an existing Dispatch-owned Rex workspace",
                 "type": "string"
               },
-              "stationId": {
-                "description": "Exact station with an existing Dispatch-owned Rex workspace",
+              "operatorReference": {
+                "description": "Reference to operator approval for stopping this session",
                 "type": "string"
               }
             },
@@ -11441,8 +11939,8 @@
               "expectedProcessGeneration",
               "expectedProcessPid",
               "expectedSessionId",
-              "operatorReference",
-              "stationId"
+              "hostId",
+              "operatorReference"
             ],
             "type": "object"
           },
@@ -11543,22 +12041,22 @@
                 "description": "Absolute workspace directory",
                 "type": "string"
               },
+              "hostId": {
+                "description": "Exact Dispatch host ID",
+                "type": "string"
+              },
               "name": {
-                "description": "Name within this Dispatch station",
+                "description": "Name within this Dispatch host",
                 "type": "string"
               },
               "profile": {
                 "description": "Antigravity CLI app-data profile name",
                 "type": "string"
-              },
-              "stationId": {
-                "description": "Exact Dispatch station ID",
-                "type": "string"
               }
             },
             "required": [
+              "hostId",
               "name",
-              "stationId",
               "cwd",
               "profile"
             ],
@@ -11577,11 +12075,15 @@
               "executable": {
                 "type": "string"
               },
+              "hostId": {
+                "description": "Exact Dispatch host ID",
+                "type": "string"
+              },
               "id": {
                 "type": "string"
               },
               "name": {
-                "description": "Name within this Dispatch station",
+                "description": "Name within this Dispatch host",
                 "type": "string"
               },
               "nativeSessionId": {
@@ -11595,15 +12097,11 @@
               },
               "state": {
                 "const": "ready"
-              },
-              "stationId": {
-                "description": "Exact Dispatch station ID",
-                "type": "string"
               }
             },
             "required": [
+              "hostId",
               "name",
-              "stationId",
               "cwd",
               "executable",
               "id",
@@ -11625,18 +12123,18 @@
           "exportName": "runtimeAntigravityStatus",
           "input": {
             "properties": {
-              "name": {
-                "description": "Name within this Dispatch station",
+              "hostId": {
+                "description": "Exact Dispatch host ID",
                 "type": "string"
               },
-              "stationId": {
-                "description": "Exact Dispatch station ID",
+              "name": {
+                "description": "Name within this Dispatch host",
                 "type": "string"
               }
             },
             "required": [
-              "name",
-              "stationId"
+              "hostId",
+              "name"
             ],
             "type": "object"
           },
@@ -11650,11 +12148,15 @@
               "executable": {
                 "type": "string"
               },
+              "hostId": {
+                "description": "Exact Dispatch host ID",
+                "type": "string"
+              },
               "id": {
                 "type": "string"
               },
               "name": {
-                "description": "Name within this Dispatch station",
+                "description": "Name within this Dispatch host",
                 "type": "string"
               },
               "nativeSessionId": {
@@ -11680,15 +12182,11 @@
                   "loading"
                 ],
                 "type": "string"
-              },
-              "stationId": {
-                "description": "Exact Dispatch station ID",
-                "type": "string"
               }
             },
             "required": [
+              "hostId",
               "name",
-              "stationId",
               "cwd",
               "executable",
               "id",
@@ -11709,13 +12207,13 @@
           "exportName": "runtimeWorkspaceActivity",
           "input": {
             "properties": {
-              "stationId": {
-                "description": "Station with a Dispatch-owned Rex workspace",
+              "hostId": {
+                "description": "Host with a Dispatch-owned Rex workspace",
                 "type": "string"
               }
             },
             "required": [
-              "stationId"
+              "hostId"
             ],
             "type": "object"
           },
@@ -12003,13 +12501,13 @@
           "trailId": "runtime.workspace.activity"
         },
         {
-          "description": "Create or verify the dedicated Dispatch-owned Rex session on one local station",
+          "description": "Create or verify the dedicated Dispatch-owned Rex session on one local host",
           "exportName": "runtimeWorkspaceEnsure",
           "input": {
             "properties": {
               "name": {
                 "default": "local",
-                "description": "Local station name",
+                "description": "Local host name",
                 "type": "string"
               },
               "server": {
@@ -12034,6 +12532,9 @@
               "created": {
                 "type": "boolean"
               },
+              "hostId": {
+                "type": "string"
+              },
               "instanceId": {
                 "type": "string"
               },
@@ -12051,20 +12552,17 @@
               },
               "starterWindowId": {
                 "type": "string"
-              },
-              "stationId": {
-                "type": "string"
               }
             },
             "required": [
               "created",
+              "hostId",
               "instanceId",
               "server",
               "sessionId",
               "sessionLabel",
               "starterBlockId",
-              "starterWindowId",
-              "stationId"
+              "starterWindowId"
             ],
             "type": "object"
           },
@@ -12082,6 +12580,10 @@
                 "description": "Exact pane ID returned by workspace activity",
                 "type": "string"
               },
+              "hostId": {
+                "description": "Host with a Dispatch-owned Rex workspace",
+                "type": "string"
+              },
               "processGeneration": {
                 "description": "Process generation returned by workspace activity",
                 "type": "string"
@@ -12089,14 +12591,10 @@
               "processPid": {
                 "description": "Process ID returned by workspace activity",
                 "type": "number"
-              },
-              "stationId": {
-                "description": "Station with a Dispatch-owned Rex workspace",
-                "type": "string"
               }
             },
             "required": [
-              "stationId",
+              "hostId",
               "blockId",
               "processGeneration",
               "processPid"
@@ -12130,14 +12628,14 @@
           "exportName": "runtimeWorkspaceReconcile",
           "input": {
             "properties": {
+              "hostId": {
+                "description": "Exact host with an owned Rex workspace",
+                "type": "string"
+              },
               "intervalMs": {
                 "default": 1000,
                 "description": "Delay between bounded read-only Rex inventory sweeps",
                 "type": "number"
-              },
-              "stationId": {
-                "description": "Exact station with an owned Rex workspace",
-                "type": "string"
               },
               "sweeps": {
                 "default": 1,
@@ -12146,7 +12644,7 @@
               }
             },
             "required": [
-              "stationId"
+              "hostId"
             ],
             "type": "object"
           },
@@ -12286,45 +12784,6 @@
           "trailId": "runtime.workspace.reconcile"
         },
         {
-          "description": "Create or return one canonical local station identity without discovery or native I/O",
-          "exportName": "stationEnsure",
-          "input": {
-            "properties": {
-              "name": {
-                "default": "local",
-                "description": "Local station name containing 1-80 characters",
-                "type": "string"
-              }
-            },
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "createdAt": {
-                "type": "string"
-              },
-              "id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "createdAt",
-              "id",
-              "name"
-            ],
-            "type": "object"
-          },
-          "resources": [
-            "store.identity"
-          ],
-          "trailId": "station.ensure"
-        },
-        {
           "description": "Report implemented local messaging routes without claiming native owner readiness",
           "exportName": "systemStatus",
           "input": {
@@ -12384,6 +12843,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "c0bebbba18ff5d9f9097458eb8bea575f2a6f005b22c7ca78c03144df1860cdd",
+  "topoGraphHash": "2d23428a2a00f7351314a242a1794ed19aaa7df78ca5ba6a7f4c33e5420bbc93",
   "version": 5
 }

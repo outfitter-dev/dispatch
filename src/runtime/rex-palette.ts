@@ -128,7 +128,7 @@ export type RexPaletteSnippetOptions = Readonly<{
   paletteLuaPath: string;
   repoDir?: string;
   server?: string;
-  stationId?: string;
+  hostId?: string;
   tuiBin?: string;
 }>;
 
@@ -192,7 +192,7 @@ export const renderRexPaletteSnippet = (
   pushStringField('repo_dir', options.repoDir);
   pushStringField('dispatch_bin', options.dispatchBin);
   pushStringField('tui_bin', options.tuiBin);
-  pushStringField('station_id', options.stationId);
+  pushStringField('host_id', options.hostId);
   pushStringField('db_path', options.dbPath);
   pushStringField('server', options.server);
   pushStringField('actor_id', options.actorId);

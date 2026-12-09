@@ -1,9 +1,9 @@
 import type { Database } from 'bun:sqlite';
 
 const migrationOne = `
-CREATE TABLE stations (
+CREATE TABLE hosts (
   id TEXT PRIMARY KEY CHECK(
-    substr(id, 1, 3) = 'st_' AND
+    substr(id, 1, 3) IN ('ho_', 'st_') AND
     length(id) = 29 AND
     substr(id, 4, 1) GLOB '[0-7]' AND
     substr(id, 4) NOT GLOB '*[^0-9a-hjkmnp-tv-z]*'
@@ -20,52 +20,52 @@ CREATE TABLE conversations (
     substr(id, 4, 1) GLOB '[0-7]' AND
     substr(id, 4) NOT GLOB '*[^0-9a-hjkmnp-tv-z]*'
   ),
-  station_id TEXT NOT NULL,
+  host_id TEXT NOT NULL,
   provider TEXT NOT NULL CHECK(provider IN ('claude', 'codex')),
   parent_id TEXT,
   created_at TEXT NOT NULL,
   CHECK(parent_id IS NULL OR parent_id <> id),
-  UNIQUE(station_id, provider, id),
-  FOREIGN KEY(station_id) REFERENCES stations(id),
-  FOREIGN KEY(station_id, provider, parent_id)
-    REFERENCES conversations(station_id, provider, id)
+  UNIQUE(host_id, provider, id),
+  FOREIGN KEY(host_id) REFERENCES hosts(id),
+  FOREIGN KEY(host_id, provider, parent_id)
+    REFERENCES conversations(host_id, provider, id)
 ) STRICT;
 
 CREATE INDEX conversations_parent ON conversations(parent_id);
 
 CREATE TABLE native_keys (
-  station_id TEXT NOT NULL,
+  host_id TEXT NOT NULL,
   provider TEXT NOT NULL CHECK(provider IN ('claude', 'codex')),
   profile_key TEXT NOT NULL,
   native_conversation_id TEXT NOT NULL,
   conversation_id TEXT NOT NULL,
   first_seen_at TEXT NOT NULL,
-  PRIMARY KEY(station_id, provider, profile_key, native_conversation_id),
+  PRIMARY KEY(host_id, provider, profile_key, native_conversation_id),
   UNIQUE(
-    station_id,
+    host_id,
     provider,
     profile_key,
     native_conversation_id,
     conversation_id
   ),
-  FOREIGN KEY(station_id) REFERENCES stations(id),
-  FOREIGN KEY(station_id, provider, conversation_id)
-    REFERENCES conversations(station_id, provider, id)
+  FOREIGN KEY(host_id) REFERENCES hosts(id),
+  FOREIGN KEY(host_id, provider, conversation_id)
+    REFERENCES conversations(host_id, provider, id)
 ) STRICT;
 
 CREATE INDEX native_keys_conversation ON native_keys(conversation_id);
 
 CREATE TABLE aliases (
-  station_id TEXT NOT NULL,
+  host_id TEXT NOT NULL,
   provider TEXT NOT NULL CHECK(provider IN ('claude', 'codex')),
   alias_norm TEXT NOT NULL,
   alias_display TEXT NOT NULL,
   conversation_id TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  PRIMARY KEY(station_id, provider, alias_norm),
-  FOREIGN KEY(station_id) REFERENCES stations(id),
-  FOREIGN KEY(station_id, provider, conversation_id)
-    REFERENCES conversations(station_id, provider, id)
+  PRIMARY KEY(host_id, provider, alias_norm),
+  FOREIGN KEY(host_id) REFERENCES hosts(id),
+  FOREIGN KEY(host_id, provider, conversation_id)
+    REFERENCES conversations(host_id, provider, id)
 ) STRICT;
 
 CREATE INDEX aliases_conversation ON aliases(conversation_id);
@@ -73,7 +73,7 @@ CREATE INDEX aliases_conversation ON aliases(conversation_id);
 CREATE TABLE runtime_bindings (
   conversation_id TEXT NOT NULL REFERENCES conversations(id),
   generation INTEGER NOT NULL CHECK(generation > 0),
-  station_id TEXT NOT NULL,
+  host_id TEXT NOT NULL,
   provider TEXT NOT NULL,
   profile_key TEXT NOT NULL,
   native_conversation_id TEXT NOT NULL,
@@ -88,13 +88,13 @@ CREATE TABLE runtime_bindings (
   is_current INTEGER NOT NULL CHECK(is_current IN (0, 1)),
   PRIMARY KEY(conversation_id, generation),
   FOREIGN KEY(
-    station_id,
+    host_id,
     provider,
     profile_key,
     native_conversation_id,
     conversation_id
   ) REFERENCES native_keys(
-    station_id,
+    host_id,
     provider,
     profile_key,
     native_conversation_id,

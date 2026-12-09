@@ -19,7 +19,7 @@ export const migrateAttentionHandoffs = (database: Database): void => {
   database.run(`
     CREATE TABLE IF NOT EXISTS managed_attention_handoffs (
       id TEXT PRIMARY KEY,
-      station_id TEXT NOT NULL REFERENCES stations(id),
+      host_id TEXT NOT NULL REFERENCES hosts(id),
       conversation_id TEXT REFERENCES conversations(id),
       block_id TEXT NOT NULL,
       session_id TEXT NOT NULL,
@@ -34,8 +34,8 @@ export const migrateAttentionHandoffs = (database: Database): void => {
     ) STRICT
   `);
   database.run(`
-    CREATE INDEX IF NOT EXISTS managed_attention_handoffs_station_created
-      ON managed_attention_handoffs(station_id, created_at DESC)
+    CREATE INDEX IF NOT EXISTS managed_attention_handoffs_host_created
+      ON managed_attention_handoffs(host_id, created_at DESC)
   `);
 };
 
@@ -49,7 +49,7 @@ export type AttentionHandoffRequest = Readonly<{
   floatIfDetached?: boolean;
   reason: string;
   requestedBy: string;
-  stationId: string;
+  hostId: string;
 }>;
 
 export type AttentionHandoffReceipt = Readonly<{
@@ -64,7 +64,7 @@ export type AttentionHandoffReceipt = Readonly<{
   requestedBy: string;
   restoredLayer: boolean;
   sessionId: string;
-  stationId: string;
+  hostId: string;
   windowId: string;
 }>;
 
@@ -80,7 +80,7 @@ export type AttentionHandoffAuditRow = Readonly<{
   reason: string;
   requestedBy: string;
   sessionId: string;
-  stationId: string;
+  hostId: string;
   windowId: string;
 }>;
 
@@ -96,13 +96,13 @@ interface HandoffDbRow {
   reason: string;
   requested_by: string;
   session_id: string;
-  station_id: string;
+  host_id: string;
   window_id: string;
 }
 
 const activeManagedBlockIds = (
   identity: IdentityStore,
-  stationId: string
+  hostId: string
 ): ReadonlySet<string> => {
   const database = identity.databaseConnection();
   const blockIds = new Set<string>();
@@ -115,9 +115,9 @@ const activeManagedBlockIds = (
     const rows = database
       .query<{ receipt: string }, [string]>(
         `SELECT receipt FROM managed_rex_launches
-         WHERE station_id = ? AND state <> 'closed' AND receipt IS NOT NULL`
+         WHERE host_id = ? AND state <> 'closed' AND receipt IS NOT NULL`
       )
-      .all(stationId);
+      .all(hostId);
     for (const row of rows) {
       try {
         const parsed: unknown = JSON.parse(row.receipt);
@@ -140,9 +140,9 @@ const activeManagedBlockIds = (
       `SELECT DISTINCT rb.rex_block_id
        FROM runtime_bindings rb
        JOIN conversations c ON c.id = rb.conversation_id
-       WHERE c.station_id = ? AND rb.ended_at IS NULL AND rb.rex_block_id IS NOT NULL`
+       WHERE c.host_id = ? AND rb.ended_at IS NULL AND rb.rex_block_id IS NOT NULL`
     )
-    .all(stationId);
+    .all(hostId);
   for (const row of bindings) {
     blockIds.add(row.rex_block_id);
   }
@@ -199,13 +199,13 @@ export const handoffAttentionToHuman = (
     return valid;
   }
   try {
-    const workspace = getOwnedRexWorkspace(identity, request.stationId);
+    const workspace = getOwnedRexWorkspace(identity, request.hostId);
     if (workspace.isErr()) {
       return workspace;
     }
     const authorizedBlockIds =
       options.authorizedBlockIds ??
-      activeManagedBlockIds(identity, request.stationId);
+      activeManagedBlockIds(identity, request.hostId);
     const client =
       options.client ?? createRexBlockLifecycleClient(workspace.value.server);
 
@@ -247,13 +247,13 @@ export const handoffAttentionToHuman = (
     migrateAttentionHandoffs(database);
     database.run(
       `INSERT INTO managed_attention_handoffs(
-         id, station_id, conversation_id, block_id, session_id, window_id,
+         id, host_id, conversation_id, block_id, session_id, window_id,
          layer_id, requested_by, reason, client_id, client_action,
          client_surface_status, created_at
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         handoffId,
-        request.stationId,
+        request.hostId,
         request.conversationId ?? null,
         focused.value.blockId,
         focused.value.sessionId,
@@ -275,12 +275,12 @@ export const handoffAttentionToHuman = (
       conversationId: request.conversationId ?? null,
       createdAt,
       handoffId,
+      hostId: request.hostId,
       layerId: focused.value.layerId,
       reason: request.reason.trim(),
       requestedBy: request.requestedBy.trim(),
       restoredLayer: focused.value.restoredLayer,
       sessionId: focused.value.sessionId,
-      stationId: request.stationId,
       windowId: focused.value.windowId,
     });
   } catch (error) {
@@ -292,7 +292,7 @@ export const handoffAttentionToHuman = (
 
 export const listAttentionHandoffs = (
   identity: IdentityStore,
-  stationId: string,
+  hostId: string,
   limit = 50
 ): readonly AttentionHandoffAuditRow[] => {
   const database = identity.databaseConnection();
@@ -300,11 +300,11 @@ export const listAttentionHandoffs = (
   return database
     .query<HandoffDbRow, [string, number]>(
       `SELECT * FROM managed_attention_handoffs
-       WHERE station_id = ?
+       WHERE host_id = ?
        ORDER BY created_at DESC, id DESC
        LIMIT ?`
     )
-    .all(stationId, Math.max(1, Math.min(200, limit)))
+    .all(hostId, Math.max(1, Math.min(200, limit)))
     .map((row) => ({
       blockId: row.block_id,
       clientAction: row.client_action,
@@ -312,12 +312,12 @@ export const listAttentionHandoffs = (
       clientSurfaceStatus: row.client_surface_status,
       conversationId: row.conversation_id,
       createdAt: row.created_at,
+      hostId: row.host_id,
       id: row.id,
       layerId: row.layer_id,
       reason: row.reason,
       requestedBy: row.requested_by,
       sessionId: row.session_id,
-      stationId: row.station_id,
       windowId: row.window_id,
     }));
 };

@@ -15,6 +15,10 @@ import { identityStoreResource } from '../services/identity.js';
 import { internalError } from '../store/identity/errors.js';
 
 const input = z.object({
+  hostId: z
+    .string()
+    .regex(/^ho_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+    .describe('Exact host with an owned Rex workspace'),
   intervalMs: z
     .number()
     .int()
@@ -22,10 +26,6 @@ const input = z.object({
     .max(60_000)
     .default(1000)
     .describe('Delay between bounded read-only Rex inventory sweeps'),
-  stationId: z
-    .string()
-    .regex(/^st_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
-    .describe('Exact station with an owned Rex workspace'),
   sweeps: z
     .number()
     .int()
@@ -52,7 +52,7 @@ const implementation = async (
 > => {
   try {
     const identity = identityStoreResource.from(context);
-    const workspace = getOwnedRexWorkspace(identity, request.stationId);
+    const workspace = getOwnedRexWorkspace(identity, request.hostId);
     if (workspace.isErr()) {
       return workspace;
     }
@@ -68,18 +68,14 @@ const implementation = async (
           signal: context.abortSignal,
         });
       }
-      const result = reconcileManagedLaunches(
-        identity,
-        request.stationId,
-        client
-      );
+      const result = reconcileManagedLaunches(identity, request.hostId, client);
       if (result.isErr()) {
         return result;
       }
       sweeps.push({ results: result.value, sweep: index + 1 });
     }
     return Trails.Result.ok({
-      recentClosures: recentManagedClosures(identity, request.stationId),
+      recentClosures: recentManagedClosures(identity, request.hostId),
       sweeps,
     });
   } catch (error) {

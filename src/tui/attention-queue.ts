@@ -49,7 +49,7 @@ export type AttentionQueueItem = Readonly<{
   requiresDigestPin: boolean;
   resolvedAt: string | null;
   sourceMessageId: string | null;
-  stationId: string | null;
+  hostId: string | null;
   status: AttentionItemStatus;
   summary: string;
   targetGeneration: number | null;
@@ -92,7 +92,7 @@ export type EnqueueAttentionItemInput = Readonly<{
   provider?: DashboardAgentProvider;
   requiresDigestPin?: boolean;
   sourceMessageId?: string | null;
-  stationId?: string | null;
+  hostId?: string | null;
   summary: string;
   targetGeneration?: number | null;
 }>;
@@ -125,7 +125,7 @@ export type AttentionDeliveryPayload = Readonly<{
   idempotencyKey: string;
   item: AttentionQueueItem;
   resolutionType: Exclude<AttentionResolutionType, 'skipped'>;
-  stationId: string | null;
+  hostId: string | null;
   targetGeneration: number | null;
 }>;
 
@@ -198,7 +198,7 @@ interface AttentionItemRow {
   requires_digest_pin: number;
   resolved_at: string | null;
   source_message_id: string | null;
-  station_id: string | null;
+  host_id: string | null;
   status: AttentionItemStatus;
   summary: string;
   target_generation: number | null;
@@ -352,28 +352,28 @@ const parsePendingIntent = (
 
 const OPERATOR_PROFILE_KEY = 'dispatch-operator';
 
-const deterministicOperatorUuid = (stationId: string): string => {
+const deterministicOperatorUuid = (hostId: string): string => {
   const hex = createHash('sha256')
-    .update(`dispatch-operator:${stationId}`, 'utf-8')
+    .update(`dispatch-operator:${hostId}`, 'utf-8')
     .digest('hex')
     .slice(0, 32);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 };
 
 /**
- * Ensures a dedicated station-local operator identity (`dispatch-operator`)
+ * Ensures a dedicated host-local operator identity (`dispatch-operator`)
  * exists in the IdentityStore so human TUI decisions are never attributed to
  * the receiving worker.
  */
-export const ensureStationOperatorActor = (
+export const ensureHostOperatorActor = (
   identityStore: IdentityStore,
-  stationId: string
+  hostId: string
 ): string | null => {
   const registered = identityStore.registerConversation({
-    nativeConversationId: deterministicOperatorUuid(stationId),
+    hostId,
+    nativeConversationId: deterministicOperatorUuid(hostId),
     profileKey: OPERATOR_PROFILE_KEY,
     provider: 'codex',
-    stationId,
   });
   if (registered.isErr()) {
     return null;
@@ -390,7 +390,7 @@ export const ensureAttentionQueueSchema = (database: Database): void => {
   database.run(`
     CREATE TABLE IF NOT EXISTS attention_queue_items (
       id TEXT PRIMARY KEY,
-      station_id TEXT,
+      host_id TEXT,
       agent_id TEXT NOT NULL,
       agent_label TEXT NOT NULL,
       provider TEXT NOT NULL CHECK(provider IN ('antigravity', 'claude', 'codex', 'unknown')),
@@ -491,6 +491,7 @@ const itemFromRow = (row: AttentionItemRow): AttentionQueueItem => ({
   contentDigest: row.content_digest,
   context: row.context,
   createdAt: row.created_at,
+  hostId: row.host_id,
   id: row.id,
   impact: row.impact,
   kind: row.kind,
@@ -498,7 +499,6 @@ const itemFromRow = (row: AttentionItemRow): AttentionQueueItem => ({
   requiresDigestPin: row.requires_digest_pin === 1,
   resolvedAt: row.resolved_at,
   sourceMessageId: row.source_message_id,
-  stationId: row.station_id,
   status: row.status,
   summary: row.summary,
   targetGeneration: row.target_generation,
@@ -655,7 +655,7 @@ const formatDeliveryBody = (
 };
 
 const ITEM_SELECT = `
-  SELECT id, station_id, agent_id, agent_label, provider, block_id, kind,
+  SELECT id, host_id, agent_id, agent_label, provider, block_id, kind,
     impact, summary, context, choices_json, requires_digest_pin,
     target_generation, source_message_id, content_digest, status,
     created_at, updated_at, resolved_at
@@ -727,7 +727,7 @@ export class AttentionQueueStore {
     this.database
       .query(
         `INSERT INTO attention_queue_items (
-          id, station_id, agent_id, agent_label, provider, block_id, kind,
+          id, host_id, agent_id, agent_label, provider, block_id, kind,
           impact, summary, context, choices_json, requires_digest_pin,
           target_generation, source_message_id, content_digest, status,
           created_at, updated_at, resolved_at
@@ -735,7 +735,7 @@ export class AttentionQueueStore {
       )
       .run(
         id,
-        input.stationId ?? null,
+        input.hostId ?? null,
         input.agentId,
         input.agentLabel,
         provider,
@@ -761,6 +761,7 @@ export class AttentionQueueStore {
       contentDigest,
       context,
       createdAt: now,
+      hostId: input.hostId ?? null,
       id,
       impact,
       kind: input.kind,
@@ -768,7 +769,6 @@ export class AttentionQueueStore {
       requiresDigestPin,
       resolvedAt: null,
       sourceMessageId: input.sourceMessageId ?? null,
-      stationId: input.stationId ?? null,
       status: 'pending',
       summary: input.summary,
       targetGeneration,
@@ -875,7 +875,7 @@ export class AttentionQueueStore {
       .transaction(() => {
         const stuckRows = this.database
           .query<AttentionItemRow & { pending_intent_json: string | null }, []>(
-            `SELECT id, station_id, agent_id, agent_label, provider, block_id, kind,
+            `SELECT id, host_id, agent_id, agent_label, provider, block_id, kind,
               impact, summary, context, choices_json, requires_digest_pin,
               target_generation, source_message_id, content_digest, status,
               pending_intent_json, created_at, updated_at, resolved_at
@@ -1232,13 +1232,13 @@ export class AttentionQueueStore {
     if (this.inboxStore === null) {
       return { delivered: false, messageId: null, ok: true };
     }
-    const stationId = this.resolveStationId(input.item);
-    if (stationId === null) {
+    const hostId = this.resolveHostId(input.item);
+    if (hostId === null) {
       return {
         ok: false,
         outcome: {
           item: input.item,
-          message: `Cannot deliver decision for ${input.item.agentLabel}: station ID unavailable`,
+          message: `Cannot deliver decision for ${input.item.agentLabel}: host ID unavailable`,
           ok: false,
           reason: 'delivery_failed',
         },
@@ -1265,10 +1265,10 @@ export class AttentionQueueStore {
       activation: 'request_delivery',
       body,
       expectedRecipientBindingGeneration: input.item.targetGeneration,
+      hostId,
       idempotencyKey: input.deliveryKey,
       recipientReference: input.item.agentId,
       senderActorId: input.actorId,
-      stationId,
     });
     if (sent.isErr()) {
       if (sent.error.message.includes('generation mismatch')) {
@@ -1465,10 +1465,10 @@ export class AttentionQueueStore {
         choiceIndex: input.choiceIndex,
         choiceValue: input.choiceValue,
         contentDigest: input.item.contentDigest,
+        hostId: input.item.hostId,
         idempotencyKey: input.idempotencyKey,
         item: input.item,
         resolutionType: input.resolutionType,
-        stationId: input.item.stationId,
         targetGeneration: input.item.targetGeneration,
       });
     } catch (error) {
@@ -1490,15 +1490,15 @@ export class AttentionQueueStore {
     };
   }
 
-  private resolveStationId(item: AttentionQueueItem): string | null {
-    if (item.stationId !== null) {
-      return item.stationId;
+  private resolveHostId(item: AttentionQueueItem): string | null {
+    if (item.hostId !== null) {
+      return item.hostId;
     }
     if (this.identityStore === null) {
       return null;
     }
     const conversation = this.identityStore.getConversation(item.agentId);
-    return conversation.isOk() ? conversation.value.stationId : null;
+    return conversation.isOk() ? conversation.value.hostId : null;
   }
 
   private writeFinalResolutionInTransaction(input: {

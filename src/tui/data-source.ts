@@ -21,7 +21,7 @@ import type {
 } from '../store/observations/types.js';
 import {
   createAttentionQueueStore,
-  ensureStationOperatorActor,
+  ensureHostOperatorActor,
 } from './attention-queue.js';
 import type {
   AttentionItemKind,
@@ -64,7 +64,7 @@ export type DashboardDataSourceOptions = Readonly<{
   maxMessagesPerAgent?: number;
   operatorActorId?: string;
   server?: string;
-  stationId?: string;
+  hostId?: string;
 }>;
 
 const DEFAULT_MAX_AGENTS = 64;
@@ -204,12 +204,12 @@ const readInboxSnippets = (
     .toReversed();
 };
 
-const resolveStationWorkspace = (
+const resolveHostWorkspace = (
   identity: IdentityStore,
-  explicitStationId: string | undefined
+  explicitHostId: string | undefined
 ): OwnedWorkspace | null => {
-  if (explicitStationId !== undefined) {
-    const owned = getOwnedRexWorkspace(identity, explicitStationId);
+  if (explicitHostId !== undefined) {
+    const owned = getOwnedRexWorkspace(identity, explicitHostId);
     return owned.isOk() ? owned.value : null;
   }
   const database = identity.databaseConnection();
@@ -222,14 +222,14 @@ const resolveStationWorkspace = (
     return null;
   }
   const row = database
-    .query<{ station_id: string }, []>(
-      'SELECT station_id FROM managed_rex_workspaces WHERE session_id IS NOT NULL LIMIT 1'
+    .query<{ host_id: string }, []>(
+      'SELECT host_id FROM managed_rex_workspaces WHERE session_id IS NOT NULL LIMIT 1'
     )
     .get();
   if (row === null) {
     return null;
   }
-  const owned = getOwnedRexWorkspace(identity, row.station_id);
+  const owned = getOwnedRexWorkspace(identity, row.host_id);
   return owned.isOk() ? owned.value : null;
 };
 
@@ -292,7 +292,7 @@ const resolveAgentBindingFields = (
       : ('observed' as const);
   const sessionId =
     binding?.rexSessionId ??
-    (workspace !== null && model.stationId === workspace.stationId
+    (workspace !== null && model.hostId === workspace.hostId
       ? workspace.sessionId
       : null);
   const fallbackUpdated =
@@ -614,11 +614,11 @@ const syncStructuredInboxAttention = (
         created_at: string;
         id: string;
         sender_actor_id: string;
-        station_id: string;
+        host_id: string;
       },
       []
     >(
-      `SELECT id, station_id, sender_actor_id, body, created_at
+      `SELECT id, host_id, sender_actor_id, body, created_at
        FROM inbox_messages
        WHERE body LIKE '[attention:request]%'
        ORDER BY created_at DESC, id DESC
@@ -652,13 +652,13 @@ const syncStructuredInboxAttention = (
       choices: parsed.choices,
       context: parsed.context,
       createdAt: row.created_at,
+      hostId: row.host_id,
       id: deterministicId,
       impact: parsed.impact,
       kind: parsed.kind,
       provider: model.provider,
       requiresDigestPin: parsed.kind === 'approval',
       sourceMessageId: row.id,
-      stationId: row.station_id,
       summary: parsed.summary,
       targetGeneration: activeBinding?.generation ?? null,
     });
@@ -709,12 +709,12 @@ const syncStructuredObservationAttention = (
       choices: extracted.choices,
       context: extracted.context,
       createdAt: candidate.capturedAt,
+      hostId: model.hostId,
       id: deterministicId,
       impact: extracted.kind === 'approval' ? 2 : 1,
       kind: extracted.kind,
       provider: model.provider,
       requiresDigestPin: extracted.kind === 'approval',
-      stationId: model.stationId,
       summary: extracted.summary,
       targetGeneration: activeBinding?.generation ?? null,
     });
@@ -934,10 +934,10 @@ export const createDashboardDataSource = (
     if (identity === null || reader === null) {
       return { attentionItems, latestResolutions, listedModels, workspace };
     }
-    workspace = resolveStationWorkspace(identity, options.stationId);
+    workspace = resolveHostWorkspace(identity, options.hostId);
     const listed = reader.listDashboardAgents({
+      hostId: options.hostId,
       limit: maxAgents,
-      stationId: options.stationId,
     });
     if (listed.isOk()) {
       listedModels = listed.value;
@@ -982,8 +982,8 @@ export const createDashboardDataSource = (
       }
       if (reader !== null) {
         const listed = reader.listDashboardAgents({
+          hostId: options.hostId,
           limit: maxAgents,
-          stationId: options.stationId,
         });
         if (listed.isOk()) {
           if (identity !== null) {
@@ -1026,7 +1026,7 @@ export const createDashboardDataSource = (
           const boundBlockId = model.runtimeBinding?.rexBlockId ?? null;
           const matchesWorkspace =
             workspace !== null &&
-            (model.stationId === workspace.stationId ||
+            (model.hostId === workspace.hostId ||
               model.runtimeBinding?.rexSessionId === workspace.sessionId);
           const liveRow =
             boundBlockId === null || !matchesWorkspace
@@ -1089,14 +1089,14 @@ export const createDashboardDataSource = (
       let resolvedActorId = input.actorId ?? options.operatorActorId;
       if (resolvedActorId === undefined && identity !== null) {
         const item = attentionQueue.getItem(input.itemId);
-        let stationId = item?.stationId ?? options.stationId ?? null;
-        if (stationId === null && item !== null) {
+        let hostId = item?.hostId ?? options.hostId ?? null;
+        if (hostId === null && item !== null) {
           const conv = identity.getConversation(item.agentId);
-          stationId = conv.isOk() ? conv.value.stationId : null;
+          hostId = conv.isOk() ? conv.value.hostId : null;
         }
-        if (stationId !== null) {
+        if (hostId !== null) {
           resolvedActorId =
-            ensureStationOperatorActor(identity, stationId) ?? undefined;
+            ensureHostOperatorActor(identity, hostId) ?? undefined;
         }
       }
       return attentionQueue.resolve({

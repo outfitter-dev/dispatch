@@ -14,7 +14,7 @@ const workspaceInput = z.object({
     .min(1)
     .max(80)
     .default('local')
-    .describe('Local station name'),
+    .describe('Local host name'),
   server: z
     .string()
     .startsWith('unix:///')
@@ -47,7 +47,7 @@ const ensureImplementation = (
 
 export const runtimeWorkspaceEnsure = Trails.trail('runtime.workspace.ensure', {
   description:
-    'Create or verify the dedicated Dispatch-owned Rex session on one local station',
+    'Create or verify the dedicated Dispatch-owned Rex session on one local host',
   idempotent: true,
   implementation: ensureImplementation,
   input: workspaceInput,
@@ -55,13 +55,13 @@ export const runtimeWorkspaceEnsure = Trails.trail('runtime.workspace.ensure', {
   meta: { intendedSurface: 'cli-only' },
   output: z.object({
     created: z.boolean(),
+    hostId: z.string(),
     instanceId: z.string(),
     server: z.string(),
     sessionId: z.string(),
     sessionLabel: z.string(),
     starterBlockId: z.string(),
     starterWindowId: z.string(),
-    stationId: z.string(),
   }),
   permit: 'public',
   resources: [identityStoreResource],

@@ -15,7 +15,7 @@ import {
   runCli,
   runMcp,
   senderNativeId,
-  stationSchema,
+  hostSchema,
   temporaryDatabase,
   toolCallResultSchema,
 } from './messaging-process-fixture.js';
@@ -28,29 +28,27 @@ afterEach(() => {
 describe('messaging through real CLI and MCP processes', () => {
   test('preserves admission, actor provenance, authority, and surface boundaries', async () => {
     const database = temporaryDatabase();
-    const station = stationSchema.parse(
-      runCli(database, ['station', 'ensure'])
-    );
+    const host = hostSchema.parse(runCli(database, ['host', 'ensure']));
     const senderId = register(
       database,
-      station.id,
+      host.id,
       'sender',
       senderNativeId,
       'codex'
     );
     const recipientId = register(
       database,
-      station.id,
+      host.id,
       'recipient',
       recipientNativeId,
       'claude'
     );
     expect(
-      authorize(database, station.id, senderId, senderNativeId, 'codex', 0)
+      authorize(database, host.id, senderId, senderNativeId, 'codex', 0)
     ).toBe(1);
     const recipientGeneration = authorize(
       database,
-      station.id,
+      host.id,
       recipientId,
       recipientNativeId,
       'claude',
@@ -230,7 +228,7 @@ describe('messaging through real CLI and MCP processes', () => {
     expect(
       authorize(
         database,
-        station.id,
+        host.id,
         recipientId,
         recipientNativeId,
         'claude',
@@ -306,7 +304,7 @@ describe('messaging through real CLI and MCP processes', () => {
         )
         .all()
         .map((row) => row.version)
-    ).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     reopened.close();
     expect(statSync(database).mode % 0o1000).toBe(0o600);
   });

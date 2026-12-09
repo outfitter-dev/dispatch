@@ -13,7 +13,7 @@ const processDeadlineMs = 10_000;
 export const senderNativeId = '018f1f04-95d1-7b31-b90f-fdfb913ad650';
 export const recipientNativeId = '018f1f04-95d1-7b31-b90f-fdfb913ad651';
 
-export const stationSchema = z.object({ id: z.string(), name: z.string() });
+export const hostSchema = z.object({ id: z.string(), name: z.string() });
 const registrationSchema = z.object({
   canonicalConversationId: z.string(),
 });
@@ -153,7 +153,7 @@ export const actorEnvironment = (
 
 export const register = (
   database: string,
-  stationId: string,
+  hostId: string,
   alias: string,
   nativeSessionId: string,
   provider: 'claude' | 'codex'
@@ -170,14 +170,14 @@ export const register = (
       'default',
       '--provider',
       provider,
-      '--station-id',
-      stationId,
+      '--host-id',
+      hostId,
     ])
   ).canonicalConversationId;
 
 export const authorize = (
   database: string,
-  stationId: string,
+  hostId: string,
   actorId: string,
   nativeSessionId: string,
   provider: 'claude' | 'codex',
@@ -201,8 +201,8 @@ export const authorize = (
       'default',
       '--provider',
       provider,
-      '--station-id',
-      stationId,
+      '--host-id',
+      hostId,
       ...association,
     ])
   ).binding.generation;

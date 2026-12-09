@@ -103,7 +103,7 @@ export class ObservationStore {
     path: string;
     profileKey: string;
     provider: Provider;
-    stationId: string;
+    hostId: string;
   }): Trails.Result<ObservationSource, IdentityStoreError> {
     return this.sources.ensure(input);
   }

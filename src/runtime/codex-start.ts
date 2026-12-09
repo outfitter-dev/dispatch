@@ -35,7 +35,7 @@ export type CodexStartRequest = Readonly<{
   parentConversationId?: string;
   placement?: RexLaunchPlacement;
   readinessTimeoutMs?: number;
-  stationId: string;
+  hostId: string;
   workspace: OwnedWorkspace;
 }>;
 
@@ -63,7 +63,7 @@ export type CodexStartReceipt = Readonly<{
   processGeneration: string | null;
   processPid: number | null;
   readiness: 'ready' | 'timed_out';
-  stationId: string;
+  hostId: string;
   windowId: string | null;
 }>;
 
@@ -74,7 +74,7 @@ export type CodexStartClient = Readonly<{
     nativeSessionId: string;
     parentConversationId?: string;
     prompt: string;
-    stationId: string;
+    hostId: string;
   }) => Promise<boolean>;
   readOneshotOutput?: (input: {
     blockId: string;
@@ -89,7 +89,7 @@ export type CodexStartClient = Readonly<{
     launchToken: string;
     mode: CodexStartMode;
     placement: RexLaunchPlacement;
-    stationId: string;
+    hostId: string;
     workspace: OwnedWorkspace;
   }) => RexLaunchReceipt | null;
   waitForReadiness: (input: {
@@ -120,13 +120,13 @@ interface StartRow {
   process_generation: string | null;
   process_pid: number | null;
   readiness: 'pending' | 'ready' | 'timed_out';
-  station_id: string;
+  host_id: string;
   window_id: string | null;
 }
 
 const startsMigration = `
 CREATE TABLE IF NOT EXISTS managed_codex_starts (
-  station_id TEXT NOT NULL REFERENCES stations(id),
+  host_id TEXT NOT NULL REFERENCES hosts(id),
   idempotency_key TEXT NOT NULL,
   launch_token TEXT NOT NULL UNIQUE,
   mode TEXT NOT NULL CHECK(mode IN ('interactive', 'oneshot')),
@@ -146,7 +146,7 @@ CREATE TABLE IF NOT EXISTS managed_codex_starts (
   outlive_parent INTEGER NOT NULL DEFAULT 0 CHECK(outlive_parent IN (0, 1)),
   artifact_path TEXT,
   created_at TEXT NOT NULL,
-  PRIMARY KEY(station_id, idempotency_key)
+  PRIMARY KEY(host_id, idempotency_key)
 ) STRICT;
 `;
 
@@ -236,6 +236,7 @@ const rowToReceipt = (
   cwd,
   firstMessageSent: row.first_message_sent === 1,
   generation: row.generation,
+  hostId: row.host_id,
   launchToken: row.launch_token,
   layerId: row.layer_id,
   mode: row.mode,
@@ -246,7 +247,6 @@ const rowToReceipt = (
   processGeneration: row.process_generation,
   processPid: row.process_pid,
   readiness: row.readiness === 'ready' ? 'ready' : 'timed_out',
-  stationId: row.station_id,
   windowId: row.window_id,
 });
 
@@ -266,10 +266,10 @@ const validateStartRequest = (
       )
     );
   }
-  if (request.workspace.stationId !== request.stationId) {
+  if (request.workspace.hostId !== request.hostId) {
     return Trails.Result.err(
       new Trails.ConflictError(
-        'Workspace does not belong to the requested station'
+        'Workspace does not belong to the requested host'
       )
     );
   }
@@ -299,10 +299,10 @@ const registerAndAuthorizeReadyCodex = (
     spawned,
   } = input;
   const registered = registerAgent(identity, {
+    hostId: request.hostId,
     nativeSessionId: readiness.nativeSessionId,
     profileKey: 'default',
     provider: 'codex',
-    stationId: request.stationId,
   });
   if (registered.isErr()) {
     return registered;
@@ -317,6 +317,7 @@ const registerAndAuthorizeReadyCodex = (
     canonicalConversationId: registered.value.canonicalConversationId,
     confirm: true,
     expectedGeneration: currentBinding.value?.generation ?? 0,
+    hostId: request.hostId,
     nativeSessionId: readiness.nativeSessionId,
     operatorReference,
     processPid: spawned.processPid,
@@ -326,7 +327,6 @@ const registerAndAuthorizeReadyCodex = (
     rexInstanceId: request.workspace.instanceId,
     rexServer: request.workspace.server,
     rexSessionId: request.workspace.sessionId,
-    stationId: request.stationId,
   });
   if (authorized.isErr()) {
     return authorized;
@@ -339,9 +339,9 @@ const registerAndAuthorizeReadyCodex = (
   const colliding = database
     .query<{ conversation_id: string; generation: number }, [string, string]>(
       `SELECT conversation_id, generation FROM managed_rex_launches
-       WHERE station_id = ? AND idempotency_key = ?`
+       WHERE host_id = ? AND idempotency_key = ?`
     )
-    .get(request.stationId, managedLaunchKey);
+    .get(request.hostId, managedLaunchKey);
   if (
     colliding !== null &&
     (colliding.conversation_id !== canonicalConversationId ||
@@ -356,11 +356,11 @@ const registerAndAuthorizeReadyCodex = (
 
   database.run(
     `INSERT INTO managed_rex_launches (
-      station_id, idempotency_key, conversation_id, generation, intent, receipt, state
+      host_id, idempotency_key, conversation_id, generation, intent, receipt, state
     ) VALUES (?, ?, ?, ?, ?, ?, 'ready')
-    ON CONFLICT(station_id, idempotency_key) DO NOTHING`,
+    ON CONFLICT(host_id, idempotency_key) DO NOTHING`,
     [
-      request.stationId,
+      request.hostId,
       managedLaunchKey,
       canonicalConversationId,
       generation,
@@ -370,20 +370,20 @@ const registerAndAuthorizeReadyCodex = (
           canonicalConversationId,
           cwd: request.cwd,
           generation,
+          hostId: request.hostId,
           launchKind: 'cold_start',
           nativeSessionId: readiness.nativeSessionId,
           placement,
           profileKey: 'default',
           provider: 'codex',
-          stationId: request.stationId,
           workspace: {
+            hostId: request.workspace.hostId,
             instanceId: request.workspace.instanceId,
             server: request.workspace.server,
             sessionId: request.workspace.sessionId,
             sessionLabel: request.workspace.sessionLabel,
             starterBlockId: request.workspace.starterBlockId,
             starterWindowId: request.workspace.starterWindowId,
-            stationId: request.workspace.stationId,
           },
         },
       }),
@@ -394,9 +394,9 @@ const registerAndAuthorizeReadyCodex = (
   if (request.parentConversationId !== undefined) {
     const owned = recordWorkerOwnership(identity, {
       childConversationId: canonicalConversationId,
+      hostId: request.hostId,
       outliveParent,
       parentConversationId: request.parentConversationId,
-      stationId: request.stationId,
     });
     if (owned.isErr()) {
       return owned;
@@ -450,10 +450,10 @@ const finishOneshotStart = async (
   client.closeBlock?.(spawned.blockId);
   database.run(
     `UPDATE managed_rex_launches SET state = 'closed'
-     WHERE station_id = ? AND idempotency_key = ?
+     WHERE host_id = ? AND idempotency_key = ?
        AND conversation_id = ? AND generation = ?`,
     [
-      request.stationId,
+      request.hostId,
       `cold-start:${request.idempotencyKey}`,
       canonicalConversationId,
       generation,
@@ -506,6 +506,7 @@ const reserveOrReplayColdStart = (
   const intent = JSON.stringify({
     cwd: request.cwd,
     detectedEnvProvider,
+    hostId: request.hostId,
     initialPromptDigest,
     mode,
     oneshotWaitMs: request.oneshotWaitMs ?? DEFAULT_ONESHOT_WAIT_MS,
@@ -515,14 +516,13 @@ const reserveOrReplayColdStart = (
     placement,
     readinessTimeoutMs:
       request.readinessTimeoutMs ?? DEFAULT_READINESS_TIMEOUT_MS,
-    stationId: request.stationId,
   });
 
   const existing = database
     .query<StartRow, [string, string]>(
-      'SELECT * FROM managed_codex_starts WHERE station_id = ? AND idempotency_key = ?'
+      'SELECT * FROM managed_codex_starts WHERE host_id = ? AND idempotency_key = ?'
     )
-    .get(request.stationId, request.idempotencyKey);
+    .get(request.hostId, request.idempotencyKey);
 
   if (existing !== null) {
     if (existing.intent !== intent || existing.block_id === null) {
@@ -541,11 +541,11 @@ const reserveOrReplayColdStart = (
   const launchToken = `lt_${randomBytes(16).toString('hex')}`;
   database.run(
     `INSERT INTO managed_codex_starts (
-      station_id, idempotency_key, launch_token, mode, placement, intent,
+      host_id, idempotency_key, launch_token, mode, placement, intent,
       parent_conversation_id, outlive_parent, created_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      request.stationId,
+      request.hostId,
       request.idempotencyKey,
       launchToken,
       mode,
@@ -602,12 +602,12 @@ const finalizeReadyStart = async (
   database.run(
     `UPDATE managed_codex_starts
      SET native_session_id = ?, canonical_conversation_id = ?, generation = ?, readiness = 'ready'
-     WHERE station_id = ? AND idempotency_key = ?`,
+     WHERE host_id = ? AND idempotency_key = ?`,
     [
       readiness.nativeSessionId,
       canonicalConversationId,
       generation,
-      request.stationId,
+      request.hostId,
       request.idempotencyKey,
     ]
   );
@@ -616,10 +616,10 @@ const finalizeReadyStart = async (
     request.initialPrompt && client.deliverPrompt
       ? await client.deliverPrompt({
           canonicalConversationId,
+          hostId: request.hostId,
           nativeSessionId: readiness.nativeSessionId,
           parentConversationId: request.parentConversationId,
           prompt: request.initialPrompt,
-          stationId: request.stationId,
         })
       : false;
 
@@ -638,11 +638,11 @@ const finalizeReadyStart = async (
   database.run(
     `UPDATE managed_codex_starts
      SET first_message_sent = ?, artifact_path = ?
-     WHERE station_id = ? AND idempotency_key = ?`,
+     WHERE host_id = ? AND idempotency_key = ?`,
     [
       firstMessageSent ? 1 : 0,
       artifactPath,
-      request.stationId,
+      request.hostId,
       request.idempotencyKey,
     ]
   );
@@ -655,6 +655,7 @@ const finalizeReadyStart = async (
     cwd: request.cwd,
     firstMessageSent,
     generation,
+    hostId: request.hostId,
     launchToken,
     layerId: spawned.layerId ?? null,
     mode,
@@ -665,7 +666,6 @@ const finalizeReadyStart = async (
     processGeneration: spawned.processGeneration,
     processPid: spawned.processPid,
     readiness: 'ready',
-    stationId: request.stationId,
     windowId: spawned.windowId,
   });
 };
@@ -707,18 +707,18 @@ export const startColdCodexAgent = async (
     const database = identity.databaseConnection();
     const spawned = client.spawnColdCodex({
       cwd: request.cwd,
+      hostId: request.hostId,
       idempotencyKey: request.idempotencyKey,
       launchToken,
       mode,
       placement,
-      stationId: request.stationId,
       workspace: request.workspace,
     });
     if (spawned === null) {
       database.run(
         `DELETE FROM managed_codex_starts
-         WHERE station_id = ? AND idempotency_key = ? AND block_id IS NULL`,
-        [request.stationId, request.idempotencyKey]
+         WHERE host_id = ? AND idempotency_key = ? AND block_id IS NULL`,
+        [request.hostId, request.idempotencyKey]
       );
       return Trails.Result.err(
         new Trails.ConflictError(
@@ -730,14 +730,14 @@ export const startColdCodexAgent = async (
     database.run(
       `UPDATE managed_codex_starts
        SET block_id = ?, window_id = ?, layer_id = ?, process_pid = ?, process_generation = ?
-       WHERE station_id = ? AND idempotency_key = ?`,
+       WHERE host_id = ? AND idempotency_key = ?`,
       [
         spawned.blockId,
         spawned.windowId,
         spawned.layerId ?? null,
         spawned.processPid,
         spawned.processGeneration,
-        request.stationId,
+        request.hostId,
         request.idempotencyKey,
       ]
     );
@@ -755,8 +755,8 @@ export const startColdCodexAgent = async (
       database.run(
         `UPDATE managed_codex_starts
          SET readiness = 'timed_out', first_message_sent = 0
-         WHERE station_id = ? AND idempotency_key = ?`,
-        [request.stationId, request.idempotencyKey]
+         WHERE host_id = ? AND idempotency_key = ?`,
+        [request.hostId, request.idempotencyKey]
       );
       return Trails.Result.ok({
         artifactPath: null,
@@ -766,6 +766,7 @@ export const startColdCodexAgent = async (
         cwd: request.cwd,
         firstMessageSent: false,
         generation: null,
+        hostId: request.hostId,
         launchToken,
         layerId: spawned.layerId ?? null,
         mode,
@@ -776,7 +777,6 @@ export const startColdCodexAgent = async (
         processGeneration: spawned.processGeneration,
         processPid: spawned.processPid,
         readiness: 'timed_out',
-        stationId: request.stationId,
         windowId: spawned.windowId,
       });
     }

@@ -9,7 +9,7 @@ import { internalError, isUniqueConstraintError } from './errors.js';
 import { validateIdentityId } from './ids.js';
 import type { ConversationRow } from './records.js';
 import { conversationFromRow, nativeKeyValues } from './records.js';
-import { StationRepository } from './stations.js';
+import { HostRepository } from './hosts.js';
 import { transactionResult } from './transaction.js';
 import type {
   Conversation,
@@ -18,7 +18,7 @@ import type {
   Provider,
   RegisterConversationInput,
   ResolveConversationInput,
-  Station,
+  Host,
 } from './types.js';
 
 interface Registration {
@@ -27,9 +27,9 @@ interface Registration {
 }
 
 const conversationSelect =
-  'SELECT id, station_id, provider, parent_id, created_at FROM conversations';
+  'SELECT id, host_id, provider, parent_id, created_at FROM conversations';
 const joinedConversationSelect =
-  'SELECT c.id, c.station_id, c.provider, c.parent_id, c.created_at FROM conversations c';
+  'SELECT c.id, c.host_id, c.provider, c.parent_id, c.created_at FROM conversations c';
 
 const validateNativeKey = (
   input: NativeKey
@@ -51,24 +51,24 @@ export class ConversationRepository {
   private readonly aliases: AliasRepository;
   private readonly database: Database;
   private readonly dependencies: IdentityStoreDependencies;
-  private readonly stations: StationRepository;
+  private readonly hosts: HostRepository;
 
   constructor(database: Database, dependencies: IdentityStoreDependencies) {
     this.database = database;
     this.dependencies = dependencies;
     this.aliases = new AliasRepository(database, dependencies);
-    this.stations = new StationRepository(database, dependencies);
+    this.hosts = new HostRepository(database, dependencies);
   }
 
-  hasStation(id: string): boolean {
-    return this.stations.exists(id);
+  hasHost(id: string): boolean {
+    return this.hosts.exists(id);
   }
 
-  ensureStation(input: {
+  ensureHost(input: {
     id?: string;
     name: string;
-  }): Trails.Result<Station, IdentityStoreError> {
-    return this.stations.ensure(input);
+  }): Trails.Result<Host, IdentityStoreError> {
+    return this.hosts.ensure(input);
   }
 
   registerConversation(
@@ -235,7 +235,7 @@ export class ConversationRepository {
       .query<ConversationRow, [string, Provider, string, string]>(
         `${joinedConversationSelect}
          JOIN native_keys n ON c.id = n.conversation_id
-         WHERE n.station_id = ? AND n.provider = ? AND n.profile_key = ?
+         WHERE n.host_id = ? AND n.provider = ? AND n.profile_key = ?
            AND n.native_conversation_id = ?`
       )
       .get(...nativeKeyValues(input));
@@ -273,7 +273,7 @@ export class ConversationRepository {
     if (validation.isErr()) {
       return validation;
     }
-    if (this.aliases.ownerExists(input.stationId, input.provider, alias)) {
+    if (this.aliases.ownerExists(input.hostId, input.provider, alias)) {
       return Trails.Result.err(
         new Trails.AlreadyExistsError('Conversation alias is already assigned')
       );
@@ -285,10 +285,10 @@ export class ConversationRepository {
     }
     const conversation: Conversation = {
       createdAt: this.dependencies.clock(),
+      hostId: input.hostId,
       id,
       parentId: input.parentId ?? null,
       provider: input.provider,
-      stationId: input.stationId,
     };
     this.insertConversation(conversation, input);
     const aliasResult = this.aliases.assign(conversation, alias);
@@ -300,8 +300,8 @@ export class ConversationRepository {
   private validateNewConversation(
     input: RegisterConversationInput
   ): Trails.Result<void, IdentityStoreError> {
-    if (!this.stations.exists(input.stationId)) {
-      return Trails.Result.err(new Trails.NotFoundError('Station not found'));
+    if (!this.hosts.exists(input.hostId)) {
+      return Trails.Result.err(new Trails.NotFoundError('Host not found'));
     }
     if (input.parentId === undefined) {
       return Trails.Result.ok();
@@ -313,7 +313,7 @@ export class ConversationRepository {
       );
     }
     if (
-      parent.station_id !== input.stationId ||
+      parent.host_id !== input.hostId ||
       parent.provider !== input.provider ||
       !this.parentHasProfile(input.parentId, input.profileKey)
     ) {
@@ -361,17 +361,17 @@ export class ConversationRepository {
     input: NativeKey
   ): void {
     this.database.run(
-      'INSERT INTO conversations(id, station_id, provider, parent_id, created_at) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO conversations(id, host_id, provider, parent_id, created_at) VALUES (?, ?, ?, ?, ?)',
       [
         conversation.id,
-        conversation.stationId,
+        conversation.hostId,
         conversation.provider,
         conversation.parentId,
         conversation.createdAt,
       ]
     );
     this.database.run(
-      'INSERT INTO native_keys(station_id, provider, profile_key, native_conversation_id, conversation_id, first_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO native_keys(host_id, provider, profile_key, native_conversation_id, conversation_id, first_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
       [...nativeKeyValues(input), conversation.id, conversation.createdAt]
     );
   }

@@ -38,7 +38,7 @@ export type ClaudeChannelSubmit = (
 export type DeliverClaudeMessageInput = Readonly<{
   idempotencyKey: string;
   inbox: ClaudeDeliveryInbox;
-  localStationId: string;
+  localHostId: string;
   messageId: string;
   socketPath: string;
   submit?: ClaudeChannelSubmit;
@@ -49,10 +49,10 @@ const unsupported = (reason: string): Trails.Result<never, InboxStoreError> =>
 
 const preflight = (
   message: AddressedMessage,
-  localStationId: string
+  localHostId: string
 ): Trails.Result<void, InboxStoreError> => {
-  if (message.stationId !== localStationId) {
-    return unsupported('Claude delivery requires the configured local station');
+  if (message.hostId !== localHostId) {
+    return unsupported('Claude delivery requires the configured local host');
   }
   if (message.activation !== 'request_delivery') {
     return unsupported('Message did not request delivery');
@@ -173,7 +173,7 @@ export const deliverClaudeMessage = async (
   if (message.isErr()) {
     return message;
   }
-  const supported = preflight(message.value, input.localStationId);
+  const supported = preflight(message.value, input.localHostId);
   if (supported.isErr()) {
     return supported;
   }

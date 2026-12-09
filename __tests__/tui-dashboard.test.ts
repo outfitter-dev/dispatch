@@ -728,18 +728,18 @@ describe('Floating Dashboard helper', () => {
 
       try {
         // Seed real Dispatch SQLite state with a blocked agent + working agent + inbox message.
-        const station = identity.ensureStation({ name: 'local' }).unwrap();
+        const host = identity.ensureHost({ name: 'local' }).unwrap();
         const blockedAgent = registerAgent(identity, {
+          hostId: host.id,
           nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad801',
           profileKey: 'default',
           provider: 'claude',
-          stationId: station.id,
         }).unwrap();
         const workingAgent = registerAgent(identity, {
+          hostId: host.id,
           nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad802',
           profileKey: 'default',
           provider: 'codex',
-          stationId: station.id,
         }).unwrap();
 
         const nowIso = new Date().toISOString();
@@ -755,10 +755,10 @@ describe('Floating Dashboard helper', () => {
               source: 'claude',
             },
             nativeKey: {
+              hostId: host.id,
               nativeConversationId: '018f1f04-95d1-7b31-b90f-fdfb913ad801',
               profileKey: 'default',
               provider: 'claude',
-              stationId: station.id,
             },
           })
           .unwrap();
@@ -772,10 +772,10 @@ describe('Floating Dashboard helper', () => {
               source: 'codex',
             },
             nativeKey: {
+              hostId: host.id,
               nativeConversationId: '018f1f04-95d1-7b31-b90f-fdfb913ad802',
               profileKey: 'default',
               provider: 'codex',
-              stationId: station.id,
             },
           })
           .unwrap();
@@ -784,10 +784,10 @@ describe('Floating Dashboard helper', () => {
         inbox
           .send({
             body: 'Check DIS-149 and https://github.com/outfitter-dev/dispatch-next/pull/28',
+            hostId: host.id,
             idempotencyKey: 'tui-acceptance-msg-1',
             recipientReference: blockedAgent.canonicalConversationId,
             senderActorId: workingAgent.canonicalConversationId,
-            stationId: station.id,
           })
           .unwrap();
 
@@ -962,30 +962,30 @@ describe('Floating Dashboard helper', () => {
 });
 
 describe('Dashboard review regressions (DIS-149)', () => {
-  test('reads latest events beyond page 1, respects station scoping & recency beyond 64 agents, ignores informational/superseded notices, and uses canonical completionSeq', () => {
+  test('reads latest events beyond page 1, respects host scoping & recency beyond 64 agents, ignores informational/superseded notices, and uses canonical completionSeq', () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'dispatch-tui-reg-'));
     const dbPath = join(tempDir, 'dispatch.db');
     const identity = openIdentityStore(dbPath).unwrap();
     try {
       const observations = new ObservationStore(identity);
-      const stationA = identity.ensureStation({ name: 'station-a' }).unwrap();
-      const stationB = identity.ensureStation({ name: 'station-b' }).unwrap();
+      const hostA = identity.ensureHost({ name: 'host-a' }).unwrap();
+      const hostB = identity.ensureHost({ name: 'host-b' }).unwrap();
 
-      // Create 66 older idle agents in station A and 1 agent in station B.
+      // Create 66 older idle agents in host A and 1 agent in host B.
       for (let index = 0; index < 66; index += 1) {
         registerAgent(identity, {
+          hostId: hostA.id,
           nativeSessionId: `018f1f04-95d1-7b31-b90f-${String(index).padStart(12, '0')}`,
           profileKey: 'default',
           provider: 'claude',
-          stationId: stationA.id,
         }).unwrap();
       }
       const foreignSessionId = '018f1f04-95d1-7b31-b90f-000000009001';
       const foreignAgent = registerAgent(identity, {
+        hostId: hostB.id,
         nativeSessionId: foreignSessionId,
         profileKey: 'default',
         provider: 'claude',
-        stationId: stationB.id,
       }).unwrap();
       observations
         .recordNativeObservation({
@@ -998,28 +998,28 @@ describe('Dashboard review regressions (DIS-149)', () => {
             tool_name: 'Bash',
           },
           nativeKey: {
+            hostId: hostB.id,
             nativeConversationId: foreignSessionId,
             profileKey: 'default',
             provider: 'claude',
-            stationId: stationB.id,
           },
         })
         .unwrap();
 
-      // Register agent #67 in station A with >30 events, an informational notice,
+      // Register agent #67 in host A with >30 events, an informational notice,
       // a superseded permission notice, and a seen completion followed by duplicate Stop.
       const latestSessionId = '018f1f04-95d1-7b31-b90f-000000000067';
       const latestAgent = registerAgent(identity, {
+        hostId: hostA.id,
         nativeSessionId: latestSessionId,
         profileKey: 'default',
         provider: 'claude',
-        stationId: stationA.id,
       }).unwrap();
       const latestNativeKey = {
+        hostId: hostA.id,
         nativeConversationId: latestSessionId,
         profileKey: 'default',
         provider: 'claude' as const,
-        stationId: stationA.id,
       };
 
       const nowMs = Date.now();
@@ -1083,13 +1083,13 @@ describe('Dashboard review regressions (DIS-149)', () => {
 
       const dataSource = createDashboardDataSource({
         dbPath,
+        hostId: hostA.id,
         maxAgents: 64,
         maxLogsPerAgent: 10,
-        stationId: stationA.id,
       });
       try {
         const snap1 = dataSource.loadSnapshot();
-        // Station B agent is excluded when stationId=stationA.
+        // Host B agent is excluded when hostId=hostA.
         expect(
           snap1.agents.some(
             (agent) => agent.id === foreignAgent.canonicalConversationId
@@ -1227,13 +1227,13 @@ describe('Dashboard review regressions (DIS-149)', () => {
         warning: null,
         workspace: {
           created: false,
+          hostId: 'ho_01',
           instanceId: 'inst:1',
           server: 'unix:///tmp/rex.sock',
           sessionId: 'session:dispatch',
           sessionLabel: 'dispatch',
           starterBlockId: 'block:starter',
           starterWindowId: 'window:starter',
-          stationId: 'st_01',
         },
       }),
       onAgentFocused: (id) => {

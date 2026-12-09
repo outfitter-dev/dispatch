@@ -24,7 +24,7 @@ import { transactionResult } from './transaction.js';
 import type { ConversationRepository } from './conversations.js';
 
 const bindingSelect = `SELECT
-  conversation_id, generation, station_id, provider, profile_key,
+  conversation_id, generation, host_id, provider, profile_key,
   native_conversation_id, rex_server, rex_instance_id, rex_session_id,
   rex_block_id, process_pid, authority, bound_at, ended_at
   FROM runtime_bindings`;
@@ -138,7 +138,7 @@ export class RuntimeBindingRepository {
       !pendingLaunchAllowsBinding(
         this.database,
         input.conversationId,
-        nativeKey.stationId,
+        nativeKey.hostId,
         input.expectedGeneration,
         input[managedLaunchReservation]
       )
@@ -191,14 +191,14 @@ export class RuntimeBindingRepository {
   private insertBinding(binding: RuntimeBinding): void {
     this.database.run(
       `INSERT INTO runtime_bindings(
-        conversation_id, generation, station_id, provider, profile_key,
+        conversation_id, generation, host_id, provider, profile_key,
         native_conversation_id, rex_server, rex_instance_id, rex_session_id,
         rex_block_id, process_pid, authority, bound_at, ended_at, is_current
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       [
         binding.conversationId,
         binding.generation,
-        binding.stationId,
+        binding.hostId,
         binding.provider,
         binding.profileKey,
         binding.nativeConversationId,

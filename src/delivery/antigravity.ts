@@ -21,7 +21,7 @@ type DeliveryInput = Readonly<{
   idempotencyKey: string;
   identity: IdentityStore;
   inbox: InboxStore;
-  localStationId: string;
+  localHostId: string;
   message: AddressedMessage;
   connect?: typeof withLocalAcpSession;
 }>;
@@ -53,7 +53,7 @@ const acknowledgementServer = (
 export const deliverAntigravityMessage = async (input: DeliveryInput) => {
   const { identity, inbox, message } = input;
   if (
-    message.stationId !== input.localStationId ||
+    message.hostId !== input.localHostId ||
     message.recipientProvider !== 'antigravity'
   ) {
     return Trails.Result.err(
@@ -73,9 +73,9 @@ export const deliverAntigravityMessage = async (input: DeliveryInput) => {
   const attempt = reserved.value;
   const enrollment = claimAntigravityDelivery(identity, {
     actorId: attempt.targetActorId,
+    hostId: message.hostId,
     nativeSessionId: attempt.targetNativeConversationId,
     profile: attempt.profileKey,
-    stationId: message.stationId,
   });
   if (enrollment === null) {
     return Trails.Result.err(

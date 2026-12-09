@@ -166,7 +166,7 @@ export type ToggleFloatingDashboardInput = Readonly<{
   label?: string;
   server: string;
   sessionId: string;
-  stationId?: string;
+  hostId?: string;
   view?: DashboardViewMode;
   windowId?: string;
 }>;
@@ -188,15 +188,15 @@ export const resolveDefaultDashboardCommand = (input: {
   dbPath?: string;
   server: string;
   sessionId?: string;
-  stationId?: string;
+  hostId?: string;
   view?: DashboardViewMode;
 }): readonly string[] => {
   const tuiBinPath = fileURLToPath(
     new URL('../../bin/tui.ts', import.meta.url)
   );
   const command = [process.execPath, tuiBinPath, '--server', input.server];
-  if (input.stationId !== undefined) {
-    command.push('--station-id', input.stationId);
+  if (input.hostId !== undefined) {
+    command.push('--host-id', input.hostId);
   }
   if (input.sessionId !== undefined) {
     command.push('--session-id', input.sessionId);
@@ -273,9 +273,9 @@ export const toggleFloatingDashboard = (
     input.command ??
     resolveDefaultDashboardCommand({
       dbPath: input.dbPath,
+      hostId: input.hostId,
       server: input.server,
       sessionId: input.sessionId,
-      stationId: input.stationId,
       view: input.view,
     });
   if (

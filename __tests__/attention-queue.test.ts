@@ -326,18 +326,18 @@ describe('Attention Queue SQLite store, digest pinning, and delivery guarantees'
   test('fails closed on worker binding generation change and prevents double delivery via InboxStore', () => {
     const identity = openIdentityStore(':memory:').unwrap();
     try {
-      const station = identity.ensureStation({ name: 'local' }).unwrap();
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
       const operator = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad900',
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       }).unwrap();
       const worker = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad901',
         profileKey: 'default',
         provider: 'claude',
-        stationId: station.id,
       }).unwrap();
 
       identity
@@ -345,12 +345,12 @@ describe('Attention Queue SQLite store, digest pinning, and delivery guarantees'
           authority: 'manage',
           conversationId: worker.canonicalConversationId,
           expectedGeneration: 0,
+          hostId: host.id,
           nativeConversationId: worker.nativeSessionId,
           profileKey: 'default',
           provider: 'claude',
           rexBlockId: 'block:worker-gen',
           rexSessionId: 'session:radio-test',
-          stationId: station.id,
         })
         .unwrap();
 
@@ -365,10 +365,10 @@ describe('Attention Queue SQLite store, digest pinning, and delivery guarantees'
         agentLabel: 'claude-gen',
         choices: ['Use Bun', 'Use Node'],
         context: 'Choose runtime for benchmark script',
+        hostId: host.id,
         id: 'att-gen-1',
         kind: 'question',
         provider: 'claude',
-        stationId: station.id,
         summary: 'Which runtime?',
       });
       // Automatically captured binding generation 1 from IdentityStore.
@@ -380,13 +380,13 @@ describe('Attention Queue SQLite store, digest pinning, and delivery guarantees'
           authority: 'manage',
           conversationId: worker.canonicalConversationId,
           expectedGeneration: 1,
+          hostId: host.id,
           nativeConversationId: worker.nativeSessionId,
           profileKey: 'default',
           provider: 'claude',
           renewGeneration: true,
           rexBlockId: 'block:worker-gen-2',
           rexSessionId: 'session:radio-test',
-          stationId: station.id,
         })
         .unwrap();
 
@@ -412,10 +412,10 @@ describe('Attention Queue SQLite store, digest pinning, and delivery guarantees'
         agentLabel: 'claude-gen',
         choices: ['Use Bun', 'Use Node'],
         context: 'Choose runtime for benchmark script (gen 2)',
+        hostId: host.id,
         id: 'att-gen-2',
         kind: 'question',
         provider: 'claude',
-        stationId: station.id,
         summary: 'Which runtime?',
       });
       expect(gen2Item.targetGeneration).toBe(2);
@@ -465,18 +465,18 @@ describe('Attention Queue SQLite store, digest pinning, and delivery guarantees'
   test('keeps agent-proposed completions distinct from delivery ACK facts until human one-key confirmation', () => {
     const identity = openIdentityStore(':memory:').unwrap();
     try {
-      const station = identity.ensureStation({ name: 'local' }).unwrap();
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
       const operator = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad910',
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       }).unwrap();
       const worker = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad911',
         profileKey: 'default',
         provider: 'claude',
-        stationId: station.id,
       }).unwrap();
 
       identity
@@ -484,12 +484,12 @@ describe('Attention Queue SQLite store, digest pinning, and delivery guarantees'
           authority: 'manage',
           conversationId: worker.canonicalConversationId,
           expectedGeneration: 0,
+          hostId: host.id,
           nativeConversationId: worker.nativeSessionId,
           profileKey: 'default',
           provider: 'claude',
           rexBlockId: 'block:comp-1',
           rexSessionId: 'session:radio-test',
-          stationId: station.id,
         })
         .unwrap();
 
@@ -497,10 +497,10 @@ describe('Attention Queue SQLite store, digest pinning, and delivery guarantees'
       const taskMsg = inbox
         .send({
           body: 'Implement DIS-150',
+          hostId: host.id,
           idempotencyKey: 'task-msg-1',
           recipientReference: worker.canonicalConversationId,
           senderActorId: operator.canonicalConversationId,
-          stationId: station.id,
         })
         .unwrap();
 
@@ -523,11 +523,11 @@ describe('Attention Queue SQLite store, digest pinning, and delivery guarantees'
         agentId: worker.canonicalConversationId,
         agentLabel: 'claude-comp',
         context: 'All tests green; ready for operator completion sign-off.',
+        hostId: host.id,
         id: 'att-comp-1',
         kind: 'completion',
         provider: 'claude',
         sourceMessageId: taskMsg.id,
-        stationId: station.id,
         summary: 'Proposed completion: DIS-150 implemented',
       });
 
@@ -969,22 +969,22 @@ describe('Isolated radio-test Rex Attention Queue integration', () => {
 
         // Register operator + both waiting agents in IdentityStore and bind their live Rex blocks at generation 1.
         const operator = registerAgent(identity, {
+          hostId: workspace.hostId,
           nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad950',
           profileKey: 'default',
           provider: 'codex',
-          stationId: workspace.stationId,
         }).unwrap();
         const worker1 = registerAgent(identity, {
+          hostId: workspace.hostId,
           nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad951',
           profileKey: 'default',
           provider: 'claude',
-          stationId: workspace.stationId,
         }).unwrap();
         const worker2 = registerAgent(identity, {
+          hostId: workspace.hostId,
           nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad952',
           profileKey: 'default',
           provider: 'codex',
-          stationId: workspace.stationId,
         }).unwrap();
 
         identity
@@ -992,6 +992,7 @@ describe('Isolated radio-test Rex Attention Queue integration', () => {
             authority: 'manage',
             conversationId: worker1.canonicalConversationId,
             expectedGeneration: 0,
+            hostId: workspace.hostId,
             nativeConversationId: worker1.nativeSessionId,
             profileKey: 'default',
             provider: 'claude',
@@ -999,7 +1000,6 @@ describe('Isolated radio-test Rex Attention Queue integration', () => {
             rexInstanceId: workspace.instanceId,
             rexServer: endpoint,
             rexSessionId: workspace.sessionId,
-            stationId: workspace.stationId,
           })
           .unwrap();
         identity
@@ -1007,6 +1007,7 @@ describe('Isolated radio-test Rex Attention Queue integration', () => {
             authority: 'manage',
             conversationId: worker2.canonicalConversationId,
             expectedGeneration: 0,
+            hostId: workspace.hostId,
             nativeConversationId: worker2.nativeSessionId,
             profileKey: 'default',
             provider: 'codex',
@@ -1014,7 +1015,6 @@ describe('Isolated radio-test Rex Attention Queue integration', () => {
             rexInstanceId: workspace.instanceId,
             rexServer: endpoint,
             rexSessionId: workspace.sessionId,
-            stationId: workspace.stationId,
           })
           .unwrap();
 
@@ -1029,11 +1029,11 @@ describe('Isolated radio-test Rex Attention Queue integration', () => {
           agentLabel: 'claude-worker-1',
           blockId: worker1BlockId,
           context: 'Command: bun test __tests__/attention-queue.test.ts',
+          hostId: workspace.hostId,
           id: 'att-rex-1',
           impact: 80,
           kind: 'approval',
           provider: 'claude',
-          stationId: workspace.stationId,
           summary: 'Approve test execution in radio-test',
         });
         const questionItem = queue.enqueue({
@@ -1042,19 +1042,19 @@ describe('Isolated radio-test Rex Attention Queue integration', () => {
           blockId: worker2BlockId,
           choices: ['Proceed with patch', 'Abort'],
           context: 'Worker 2 asks whether to apply the patch.',
+          hostId: workspace.hostId,
           id: 'att-rex-2',
           impact: 40,
           kind: 'question',
           provider: 'codex',
-          stationId: workspace.stationId,
           summary: 'Apply patch in radio-test?',
         });
 
         dataSource = createDashboardDataSource({
           dbPath,
+          hostId: workspace.hostId,
           operatorActorId: operator.canonicalConversationId,
           server: endpoint,
-          stationId: workspace.stationId,
         });
 
         const oscChunks: string[] = [];
@@ -1202,19 +1202,20 @@ describe('Attention Queue review regressions (DIS-150)', () => {
     const identity = openIdentityStore(dbPath).unwrap();
     let dataSource: ReturnType<typeof createDashboardDataSource> | null = null;
     try {
-      const station = identity.ensureStation({ name: 'intake-st' }).unwrap();
+      const host = identity.ensureHost({ name: 'intake-st' }).unwrap();
       const cliWorkerSession = '018f1f04-95d1-7b31-b90f-fdfb913ad101';
       const cliWorker = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: cliWorkerSession,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       }).unwrap();
       identity
         .bindRuntime({
           authority: 'manage',
           conversationId: cliWorker.canonicalConversationId,
           expectedGeneration: 0,
+          hostId: host.id,
           nativeConversationId: cliWorkerSession,
           profileKey: 'default',
           provider: 'codex',
@@ -1222,23 +1223,22 @@ describe('Attention Queue review regressions (DIS-150)', () => {
           rexInstanceId: 'inst:1',
           rexServer: 'unix:///tmp/rex.sock',
           rexSessionId: 'session:dispatch',
-          stationId: station.id,
         })
         .unwrap();
 
       const hookWorkerSession = '018f1f04-95d1-7b31-b90f-fdfb913ad102';
       const hookWorker = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: hookWorkerSession,
         profileKey: 'default',
         provider: 'claude',
-        stationId: station.id,
       }).unwrap();
       const bareWorkerSession = '018f1f04-95d1-7b31-b90f-fdfb913ad103';
       const bareWorker = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: bareWorkerSession,
         profileKey: 'default',
         provider: 'claude',
-        stationId: station.id,
       }).unwrap();
 
       const observations = new ObservationStore(identity);
@@ -1248,10 +1248,10 @@ describe('Attention Queue review regressions (DIS-150)', () => {
       // via InboxStore (exact scope + choices preserved).
       const operatorConv = identity
         .registerConversation({
+          hostId: host.id,
           nativeConversationId: '018f1f04-95d1-7b31-b90f-fdfb913ad199',
           profileKey: 'dispatch-operator',
           provider: 'codex',
-          stationId: station.id,
         })
         .unwrap().conversation;
       inbox
@@ -1262,10 +1262,10 @@ describe('Attention Queue review regressions (DIS-150)', () => {
             kind: 'approval',
             summary: 'Run bun test __tests__/attention-queue.test.ts',
           })}`,
+          hostId: host.id,
           idempotencyKey: 'structured-intake-msg-1',
           recipientReference: operatorConv.id,
           senderActorId: hookWorker.canonicalConversationId,
-          stationId: station.id,
         })
         .unwrap();
       // Bare permission_prompt hook (sanitized, no structured scope) -> must NOT fabricate approval.
@@ -1280,10 +1280,10 @@ describe('Attention Queue review regressions (DIS-150)', () => {
             source: 'claude',
           },
           nativeKey: {
+            hostId: host.id,
             nativeConversationId: bareWorkerSession,
             profileKey: 'default',
             provider: 'claude',
-            stationId: station.id,
           },
         })
         .unwrap();
@@ -1317,7 +1317,7 @@ describe('Attention Queue review regressions (DIS-150)', () => {
 
       dataSource = createDashboardDataSource({
         dbPath,
-        stationId: station.id,
+        hostId: host.id,
       });
       const pending = dataSource.listAttentionItems();
       expect(pending.some((item) => item.id === cliEnqueued.id)).toBe(true);
@@ -1359,6 +1359,7 @@ describe('Attention Queue review regressions (DIS-150)', () => {
       }),
       context: fullContext,
       createdAt: '2026-12-09T02:00:00.000Z',
+      hostId: 'ho_01',
       id: 'att-long-1',
       impact: 50,
       kind: 'approval' as const,
@@ -1366,7 +1367,6 @@ describe('Attention Queue review regressions (DIS-150)', () => {
       requiresDigestPin: true,
       resolvedAt: null,
       sourceMessageId: null,
-      stationId: 'st_01',
       status: 'pending' as const,
       summary: `Execute ${fullCommand}`,
       targetGeneration: 1,
@@ -1403,25 +1403,26 @@ describe('Attention Queue review regressions (DIS-150)', () => {
     expect(app.screen().join('\n')).toContain('FINAL-MARKER-TOKEN');
   });
 
-  test('atomic generation guard prevents replacement-binding admission, recovers interrupted resolving rows, and attributes human decisions to station operator', () => {
+  test('atomic generation guard prevents replacement-binding admission, recovers interrupted resolving rows, and attributes human decisions to host operator', () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'dispatch-att-atomic-'));
     const dbPath = join(tempDir, 'dispatch.db');
     const identity = openIdentityStore(dbPath).unwrap();
     let dataSource: ReturnType<typeof createDashboardDataSource> | null = null;
     try {
-      const station = identity.ensureStation({ name: 'atomic-st' }).unwrap();
+      const host = identity.ensureHost({ name: 'atomic-st' }).unwrap();
       const workerSession = '018f1f04-95d1-7b31-b90f-fdfb913ad201';
       const worker = registerAgent(identity, {
+        hostId: host.id,
         nativeSessionId: workerSession,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       }).unwrap();
       identity
         .bindRuntime({
           authority: 'manage',
           conversationId: worker.canonicalConversationId,
           expectedGeneration: 0,
+          hostId: host.id,
           nativeConversationId: workerSession,
           profileKey: 'default',
           provider: 'codex',
@@ -1429,7 +1430,6 @@ describe('Attention Queue review regressions (DIS-150)', () => {
           rexInstanceId: 'inst:1',
           rexServer: 'unix:///tmp/rex.sock',
           rexSessionId: 'session:dispatch',
-          stationId: station.id,
         })
         .unwrap();
 
@@ -1441,10 +1441,10 @@ describe('Attention Queue review regressions (DIS-150)', () => {
         agentId: worker.canonicalConversationId,
         agentLabel: 'codex-atomic',
         context: 'Run check',
+        hostId: host.id,
         id: 'att-no-actor',
         kind: 'approval',
         provider: 'codex',
-        stationId: station.id,
         summary: 'Approve check',
       });
       const deniedNoActor = queueNoActor.resolve({
@@ -1462,7 +1462,7 @@ describe('Attention Queue review regressions (DIS-150)', () => {
 
       dataSource = createDashboardDataSource({
         dbPath,
-        stationId: station.id,
+        hostId: host.id,
       });
       const resolvedViaDataSource = dataSource.resolveAttention({
         action: { type: 'approve' },
@@ -1489,10 +1489,10 @@ describe('Attention Queue review regressions (DIS-150)', () => {
         agentId: worker.canonicalConversationId,
         agentLabel: 'codex-atomic',
         context: 'Gen 1 command',
+        hostId: host.id,
         id: 'att-gen1-rebind',
         kind: 'approval',
         provider: 'codex',
-        stationId: station.id,
         summary: 'Approve gen 1 command',
         targetGeneration: 1,
       });
@@ -1501,6 +1501,7 @@ describe('Attention Queue review regressions (DIS-150)', () => {
           authority: 'manage',
           conversationId: worker.canonicalConversationId,
           expectedGeneration: 1,
+          hostId: host.id,
           nativeConversationId: workerSession,
           profileKey: 'default',
           provider: 'codex',
@@ -1508,7 +1509,6 @@ describe('Attention Queue review regressions (DIS-150)', () => {
           rexInstanceId: 'inst:1',
           rexServer: 'unix:///tmp/rex.sock',
           rexSessionId: 'session:dispatch',
-          stationId: station.id,
         })
         .unwrap();
       const operatorId =
@@ -1517,10 +1517,10 @@ describe('Attention Queue review regressions (DIS-150)', () => {
         activation: 'request_delivery',
         body: 'Should never admit to gen 2',
         expectedRecipientBindingGeneration: 1,
+        hostId: host.id,
         idempotencyKey: 'direct-gen-mismatch-1',
         recipientReference: worker.canonicalConversationId,
         senderActorId: operatorId,
-        stationId: station.id,
       });
       expect(directMismatch.isErr()).toBe(true);
       const rebindOutcome = dataSource.resolveAttention({
@@ -1540,20 +1540,20 @@ describe('Attention Queue review regressions (DIS-150)', () => {
         agentId: worker.canonicalConversationId,
         agentLabel: 'codex-atomic',
         context: 'Interrupted before inbox write',
+        hostId: host.id,
         id: 'att-crash-undelivered',
         kind: 'approval',
         provider: 'codex',
-        stationId: station.id,
         summary: 'Approve interrupted undelivered',
       });
       const itemDelivered = queueNoActor.enqueue({
         agentId: worker.canonicalConversationId,
         agentLabel: 'codex-atomic',
         context: 'Interrupted after inbox write',
+        hostId: host.id,
         id: 'att-crash-delivered',
         kind: 'approval',
         provider: 'codex',
-        stationId: station.id,
         summary: 'Approve interrupted delivered',
       });
       const db = identity.databaseConnection();
@@ -1563,10 +1563,10 @@ describe('Attention Queue review regressions (DIS-150)', () => {
           activation: 'request_delivery',
           body: 'Already admitted before crash',
           expectedRecipientBindingGeneration: 2,
+          hostId: host.id,
           idempotencyKey: deliveredKey,
           recipientReference: worker.canonicalConversationId,
           senderActorId: operatorId,
-          stationId: station.id,
         })
         .unwrap();
       db.query(

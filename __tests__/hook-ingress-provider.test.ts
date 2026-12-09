@@ -24,14 +24,14 @@ describe('hook file provider classification', () => {
     const identity = openIdentityStore(
       join(directory, 'dispatch.sqlite')
     ).unwrap();
-    const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
     const observations = new ObservationStore(identity);
     const codexInput: HookFileInput = {
+      hostId: host.id,
       key: 'codex-oversized-test',
       path,
       profileKey: 'default',
       provider: 'codex',
-      stationId: station.id,
     };
     const claudeInput: HookFileInput = {
       ...codexInput,
@@ -87,14 +87,14 @@ describe('hook file provider classification', () => {
       const path = join(directory, 'capture.jsonl');
       const databasePath = join(directory, 'dispatch.sqlite');
       const identity = openIdentityStore(databasePath).unwrap();
-      const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+      const host = identity.ensureHost({ name: 'Studio' }).unwrap();
       const observations = new ObservationStore(identity);
       const input: HookFileInput = {
+        hostId: host.id,
         key: 'codex-time-test',
         path,
         profileKey: 'default',
         provider: 'codex',
-        stationId: station.id,
       };
       const invalid = JSON.stringify({
         captured_at: invalidTimestamp,

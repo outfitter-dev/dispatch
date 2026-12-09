@@ -31,11 +31,11 @@ interface AuthorityAuditRow {
   operator_reference: string;
   profile_key: string;
   provider: Provider;
-  station_id: string;
+  host_id: string;
 }
 
 const auditSelect = `SELECT
-  conversation_id, generation, station_id, provider, profile_key,
+  conversation_id, generation, host_id, provider, profile_key,
   native_session_id, operator_reference, authorized_at
   FROM agent_authority_audit`;
 
@@ -63,7 +63,7 @@ const auditMatches = (
   operatorReference: string
 ): boolean =>
   row.conversation_id === input.canonicalConversationId &&
-  row.station_id === input.stationId &&
+  row.host_id === input.hostId &&
   row.provider === input.provider &&
   row.profile_key === input.profileKey.trim() &&
   row.native_session_id === input.nativeSessionId &&
@@ -89,6 +89,7 @@ const bindingInput = (
   authority: 'manage',
   conversationId: input.canonicalConversationId,
   expectedGeneration: input.expectedGeneration,
+  hostId: input.hostId,
   nativeConversationId: input.nativeSessionId,
   processPid: input.processPid ?? current?.processPid ?? undefined,
   profileKey: input.profileKey,
@@ -104,7 +105,6 @@ const bindingInput = (
     input.rexSessionId,
     current?.rexSessionId
   ),
-  stationId: input.stationId,
 });
 
 const validateAuthorization = (
@@ -248,11 +248,11 @@ export class AuthorizationRepository {
       authorized_at: managed.value.boundAt,
       conversation_id: input.canonicalConversationId,
       generation: managed.value.generation,
+      host_id: input.hostId,
       native_session_id: input.nativeSessionId,
       operator_reference: operatorReference,
       profile_key: input.profileKey.trim(),
       provider: input.provider,
-      station_id: input.stationId,
     };
     this.insertAudit(row);
     return Trails.Result.ok(evidenceFrom(row, managed.value));
@@ -300,13 +300,13 @@ export class AuthorizationRepository {
   private insertAudit(row: AuthorityAuditRow): void {
     this.database.run(
       `INSERT INTO agent_authority_audit(
-        conversation_id, generation, station_id, provider, profile_key,
+        conversation_id, generation, host_id, provider, profile_key,
         native_session_id, operator_reference, authorized_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         row.conversation_id,
         row.generation,
-        row.station_id,
+        row.host_id,
         row.provider,
         row.profile_key,
         row.native_session_id,

@@ -48,16 +48,16 @@ const setup = (provider: 'claude' | 'codex' = 'codex') => {
   const identity = openIdentityStore(
     join(directory, 'dispatch.sqlite')
   ).unwrap();
-  const station = identity.ensureStation({ name: 'Studio' }).unwrap();
+  const host = identity.ensureHost({ name: 'Studio' }).unwrap();
   const observations = new ObservationStore(identity, {
     clock: () => '2026-10-26T22:00:00.000Z',
   });
   const input = {
+    hostId: host.id,
     key: `${provider}-hook-test`,
     path,
     profileKey: 'default',
     provider,
-    stationId: station.id,
   } as const;
   return { directory, identity, input, observations, path };
 };
