@@ -6,20 +6,35 @@ requirement that collector failures never block the native process.
 
 ## Scope
 
-The collector retains allowlisted metadata: provider, native session ID, event,
-cwd, transcript path, prompt/turn/tool IDs, tool name, agent IDs/type, lifecycle
-source, reason, permission mode, notification type, and the boolean
-stop_hook_active flag. It adds a schema version and
-local capture timestamp. It does not read transcripts or retain prompt text,
-tool arguments/results, assistant text, notification messages, or credentials.
+Provider hook facts, payload field mappings, and session/host environment
+readers are sourced from the pinned `@skillset/legend@0.1.0` package
+(`src/hooks/legend.ts` and `src/hooks/environment.ts`).
+
+The collector reads raw hook payloads through `@skillset/legend/hooks`
+`readHookPayload(source, payload, { content: false })` and retains allowlisted,
+event-scoped metadata: provider, native session ID, event, cwd, transcript
+path, prompt/turn/tool IDs, tool name, agent IDs/type, model, lifecycle source,
+reason, permission mode, notification type, and the boolean `stop_hook_active`
+flag. It adds a schema version and local capture timestamp. It does not read
+transcripts or retain prompt text (`prompt`), assistant text
+(`last_assistant_message`), tool arguments/results, notification messages, or
+credentials; legend `text` fields stay withheld by default and out-of-scope
+fields are ignored.
+
+Provider session environment and runtime host/multiplexer detection use
+`@skillset/legend/sessions` (`readSessionEnv` with default `{ personal: false }`
+so personal variables such as signed-in emails stay withheld) and
+`@skillset/legend/hosts` (`readHostEnv`). Environment readings are treated as
+inherited hints, not proof of active runtime ownership or liveness.
 
 Identifiers and tool names are bounded tokens (256 bytes); paths are bounded
 to 4096 bytes and reject control characters. Known lifecycle, permission, and
-notification values are preserved. Unrecognized enum strings become `unknown`,
-which is collector normalization rather than a value reported by the provider.
-Native hooks and local filesystem paths remain trusted metadata sources; these
-checks reduce accidental body capture and do not classify arbitrary strings as
-non-sensitive.
+notification values are seeded from `@skillset/legend/payloads` (supplemented
+with locally observed Claude modes and notification types). Unrecognized enum
+or event strings become `unknown`, which is collector normalization rather than
+a value reported by the provider. Native hooks and local filesystem paths remain
+trusted metadata sources; these checks reduce accidental body capture and do not
+classify arbitrary strings as non-sensitive.
 
 These are provisional observations for DIS-100. A native session ID is not a
 logical Dispatch identity, a Stop event is not task completion, and a callback
@@ -27,12 +42,19 @@ is not a message acknowledgment. This feed does not establish Rex ownership.
 Capture is best effort: malformed/oversized inputs, timeouts, storage failures,
 and abrupt shutdown can leave gaps. Missing events never prove inactivity.
 
-Registered events:
+Registered events are derived by intersecting Dispatch Next's observational
+event subset with each provider's native inventory in `@skillset/legend/hooks`
+(`0.1.0`):
 
-- Both providers: SessionStart, SessionEnd, UserPromptSubmit, PreToolUse,
-  PostToolUse, Stop.
-- Claude additionally: PostToolUseFailure, StopFailure, Notification.
-- Codex additionally: Interrupt.
+- Both providers: `SessionStart`, `UserPromptSubmit`, `PreToolUse`,
+  `PostToolUse`, `Stop`.
+- Claude additionally: `SessionEnd`, `PostToolUseFailure`, `StopFailure`,
+  `Notification` (9 events total).
+- Codex: 5 registered events under `@skillset/legend@0.1.0` (the pinned
+  `hooks.json` Codex inventory lists 10 native events and does not yet include
+  `SessionEnd` or `Interrupt`; `@skillset/legend/payloads` models both from
+  Codex's generated hook schemas, so ingress and observation validation continue
+  accepting Codex `SessionEnd` and `Interrupt` records).
 
 ## Failure behavior
 

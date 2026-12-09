@@ -296,7 +296,7 @@ describe('public inspection reads', () => {
       observations
         .recordNativeObservation({
           envelope: envelope(
-            'Notification',
+            'PostToolUse',
             '2026-10-26T22:00:04.000Z',
             firstKey.nativeConversationId
           ),

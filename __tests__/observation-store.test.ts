@@ -414,55 +414,83 @@ describe('observation journal and projection', () => {
 
   test('keeps activity, presence, attention, and task as separate dimensions', () => {
     const { identity, observations, station } = setup();
+    const claudeKey: NativeKey = {
+      ...nativeKey(station.id),
+      nativeConversationId: 'claude-session',
+      provider: 'claude',
+    };
     const notification = observations
       .recordNativeObservation({
         envelope: envelope('Notification', '2026-10-26T22:00:01.000Z', {
           notification_type: 'permission_prompt',
+          session_id: 'claude-session',
+          source: 'claude',
         }),
-        nativeKey: nativeKey(station.id),
-      })
-      .unwrap();
-    observations
-      .recordNativeObservation({
-        envelope: envelope('Interrupt', '2026-10-26T22:00:02.000Z'),
-        nativeKey: nativeKey(station.id),
+        nativeKey: claudeKey,
       })
       .unwrap();
     expect(notification.conversationId).not.toBeNull();
     if (notification.conversationId === null) {
       return;
     }
-    const projection = observations
+    const claudeProjection = observations
       .getProjection(notification.conversationId)
       .unwrap();
-    expect(projection.activity.state).toBe('interrupted');
-    expect(projection.attention).toMatchObject({
+    expect(claudeProjection.activity.state).toBe('unknown');
+    expect(claudeProjection.attention).toMatchObject({
       notificationType: 'permission_prompt',
       state: 'observed',
     });
-    expect(projection.presence.state).toBe('unknown');
-    expect(projection.task.state).toBe('unknown');
+    expect(claudeProjection.presence.state).toBe('unknown');
+    expect(claudeProjection.task.state).toBe('unknown');
+
+    const interrupted = observations
+      .recordNativeObservation({
+        envelope: envelope('Interrupt', '2026-10-26T22:00:02.000Z'),
+        nativeKey: nativeKey(station.id),
+      })
+      .unwrap();
+    expect(interrupted.conversationId).not.toBeNull();
+    if (interrupted.conversationId === null) {
+      return;
+    }
+    const codexProjection = observations
+      .getProjection(interrupted.conversationId)
+      .unwrap();
+    expect(codexProjection.activity.state).toBe('interrupted');
+    expect(codexProjection.attention.state).toBe('unknown');
+    expect(codexProjection.presence.state).toBe('unknown');
+    expect(codexProjection.task.state).toBe('unknown');
     identity.close();
   });
 
   test('does not refresh stale native dimensions from an unrelated notification', () => {
     const { identity, observations, station } = setup();
-    const key = nativeKey(station.id);
+    const key: NativeKey = {
+      ...nativeKey(station.id),
+      provider: 'claude',
+    };
+    const claudeEnvelope = (
+      eventName: string,
+      capturedAt: string,
+      extra: Readonly<Record<string, unknown>> = {}
+    ): NativeObservationEnvelope =>
+      envelope(eventName, capturedAt, { source: 'claude', ...extra });
     observations
       .recordNativeObservation({
-        envelope: envelope('SessionStart', '2026-10-26T21:50:00.000Z'),
+        envelope: claudeEnvelope('SessionStart', '2026-10-26T21:50:00.000Z'),
         nativeKey: key,
       })
       .unwrap();
     observations
       .recordNativeObservation({
-        envelope: envelope('PreToolUse', '2026-10-26T21:50:01.000Z'),
+        envelope: claudeEnvelope('PreToolUse', '2026-10-26T21:50:01.000Z'),
         nativeKey: key,
       })
       .unwrap();
     const notification = observations
       .recordNativeObservation({
-        envelope: envelope('Notification', '2026-10-26T21:59:50.000Z', {
+        envelope: claudeEnvelope('Notification', '2026-10-26T21:59:50.000Z', {
           notification_type: 'permission_prompt',
         }),
         nativeKey: key,
@@ -495,22 +523,31 @@ describe('observation journal and projection', () => {
 
   test('invalidates older activity and attention at newer native lifecycle transitions', () => {
     const { identity, observations, station } = setup();
-    const key = nativeKey(station.id);
+    const key: NativeKey = {
+      ...nativeKey(station.id),
+      provider: 'claude',
+    };
+    const claudeEnvelope = (
+      eventName: string,
+      capturedAt: string,
+      extra: Readonly<Record<string, unknown>> = {}
+    ): NativeObservationEnvelope =>
+      envelope(eventName, capturedAt, { source: 'claude', ...extra });
     observations
       .recordNativeObservation({
-        envelope: envelope('SessionStart', '2026-10-26T22:00:00.000Z'),
+        envelope: claudeEnvelope('SessionStart', '2026-10-26T22:00:00.000Z'),
         nativeKey: key,
       })
       .unwrap();
     const activity = observations
       .recordNativeObservation({
-        envelope: envelope('PreToolUse', '2026-10-26T22:00:01.000Z'),
+        envelope: claudeEnvelope('PreToolUse', '2026-10-26T22:00:01.000Z'),
         nativeKey: key,
       })
       .unwrap();
     const attention = observations
       .recordNativeObservation({
-        envelope: envelope('Notification', '2026-10-26T22:00:01.500Z', {
+        envelope: claudeEnvelope('Notification', '2026-10-26T22:00:01.500Z', {
           notification_type: 'permission_prompt',
         }),
         nativeKey: key,
@@ -518,7 +555,7 @@ describe('observation journal and projection', () => {
       .unwrap();
     const ended = observations
       .recordNativeObservation({
-        envelope: envelope('SessionEnd', '2026-10-26T22:00:02.000Z'),
+        envelope: claudeEnvelope('SessionEnd', '2026-10-26T22:00:02.000Z'),
         nativeKey: key,
       })
       .unwrap();
@@ -551,7 +588,7 @@ describe('observation journal and projection', () => {
 
     observations
       .recordNativeObservation({
-        envelope: envelope('SessionStart', '2026-10-26T22:00:03.000Z'),
+        envelope: claudeEnvelope('SessionStart', '2026-10-26T22:00:03.000Z'),
         nativeKey: key,
       })
       .unwrap();

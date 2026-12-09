@@ -73,7 +73,7 @@ const readOnlyLog = (stateDirectory: string): Record<string, unknown>[] => {
 };
 
 describe('hook payload sanitization', () => {
-  test('keeps only approved metadata and injects the source', () => {
+  test('keeps only approved event-scoped metadata and injects the source', () => {
     expect(
       sanitizeHookPayload(
         {
@@ -84,6 +84,7 @@ describe('hook payload sanitization', () => {
           notification_type: 'permission_prompt',
           permission_mode: 'default',
           prompt: 'secret prompt',
+          prompt_id: 'prompt-1',
           session_id: 'session-1',
           source: 'startup',
           stop_hook_active: true,
@@ -97,13 +98,54 @@ describe('hook payload sanitization', () => {
       agent_id: 'agent-1',
       cwd: '/worktree',
       hook_event_name: 'Notification',
-      native_source: 'startup',
       notification_type: 'permission_prompt',
       permission_mode: 'default',
+      prompt_id: 'prompt-1',
       session_id: 'session-1',
       source: 'claude',
-      stop_hook_active: true,
+    });
+
+    expect(
+      sanitizeHookPayload(
+        {
+          cwd: '/worktree',
+          hook_event_name: 'PreToolUse',
+          session_id: 'session-1',
+          tool_input: { command: 'secret command' },
+          tool_name: 'Bash',
+          tool_use_id: 'tool-1',
+          turn_id: 'turn-1',
+        },
+        'codex'
+      )
+    ).toEqual({
+      cwd: '/worktree',
+      hook_event_name: 'PreToolUse',
+      session_id: 'session-1',
+      source: 'codex',
       tool_name: 'Bash',
+      tool_use_id: 'tool-1',
+      turn_id: 'turn-1',
+    });
+
+    expect(
+      sanitizeHookPayload(
+        {
+          cwd: '/worktree',
+          hook_event_name: 'Stop',
+          last_assistant_message: 'secret assistant text',
+          session_id: 'session-1',
+          stop_hook_active: true,
+          turn_id: 'turn-1',
+        },
+        'codex'
+      )
+    ).toEqual({
+      cwd: '/worktree',
+      hook_event_name: 'Stop',
+      session_id: 'session-1',
+      source: 'codex',
+      stop_hook_active: true,
       turn_id: 'turn-1',
     });
   });
@@ -125,7 +167,6 @@ describe('hook payload sanitization', () => {
         {
           cwd: `/private/${'x'.repeat(4096)}`,
           hook_event_name: 'Stop\nsecret prompt',
-          reason: 'the user asked me to keep this private',
           session_id: `session-${'x'.repeat(256)}`,
           tool_name: 'Bash\nsecret command',
         },
@@ -133,7 +174,22 @@ describe('hook payload sanitization', () => {
       )
     ).toEqual({
       hook_event_name: 'unknown',
+      source: 'claude',
+    });
+
+    expect(
+      sanitizeHookPayload(
+        {
+          hook_event_name: 'SessionEnd',
+          reason: 'the user asked me to keep this private',
+          session_id: 'session-1',
+        },
+        'claude'
+      )
+    ).toEqual({
+      hook_event_name: 'SessionEnd',
       reason: 'unknown',
+      session_id: 'session-1',
       source: 'claude',
     });
   });
@@ -142,15 +198,29 @@ describe('hook payload sanitization', () => {
     expect(
       sanitizeHookPayload(
         {
+          hook_event_name: 'Notification',
           notification_type: 'agent_needs_input',
           permission_mode: 'manual',
+        },
+        'claude'
+      )
+    ).toEqual({
+      hook_event_name: 'Notification',
+      notification_type: 'agent_needs_input',
+      permission_mode: 'manual',
+      source: 'claude',
+    });
+
+    expect(
+      sanitizeHookPayload(
+        {
+          hook_event_name: 'SessionEnd',
           reason: 'resume',
         },
         'claude'
       )
     ).toEqual({
-      notification_type: 'agent_needs_input',
-      permission_mode: 'manual',
+      hook_event_name: 'SessionEnd',
       reason: 'resume',
       source: 'claude',
     });
@@ -166,10 +236,26 @@ describe('hook payload sanitization', () => {
       'quota_auto_resume_stale',
     ]) {
       expect(
-        sanitizeHookPayload({ notification_type: notificationType }, 'claude')
-      ).toEqual({ notification_type: notificationType, source: 'claude' });
+        sanitizeHookPayload(
+          {
+            hook_event_name: 'Notification',
+            notification_type: notificationType,
+          },
+          'claude'
+        )
+      ).toEqual({
+        hook_event_name: 'Notification',
+        notification_type: notificationType,
+        source: 'claude',
+      });
     }
-    expect(sanitizeHookPayload({ permission_mode: 'auto' }, 'claude')).toEqual({
+    expect(
+      sanitizeHookPayload(
+        { hook_event_name: 'SessionStart', permission_mode: 'auto' },
+        'claude'
+      )
+    ).toEqual({
+      hook_event_name: 'SessionStart',
       permission_mode: 'auto',
       source: 'claude',
     });
@@ -319,9 +405,10 @@ describe('collector process', () => {
     const result = runCollector(
       JSON.stringify({
         hook_event_name: 'Stop',
-        prompt: 'do not record this',
-        reason: 'completed',
+        last_assistant_message: 'do not record this',
+        prompt: 'do not record this either',
         session_id: 'session-1',
+        stop_hook_active: false,
       }),
       stateDirectory
     );
@@ -333,10 +420,10 @@ describe('collector process', () => {
       expect.objectContaining({
         captured_at: expect.any(String),
         hook_event_name: 'Stop',
-        reason: 'completed',
         schema_version: 1,
         session_id: 'session-1',
         source: 'claude',
+        stop_hook_active: false,
       }),
     ]);
   });

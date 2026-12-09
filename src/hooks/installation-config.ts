@@ -1,23 +1,8 @@
-export type HookProvider = 'claude' | 'codex';
+import { registeredHookEvents } from './legend.js';
+import type { HookProvider } from './legend.js';
 
-const commonEvents = [
-  'SessionStart',
-  'SessionEnd',
-  'UserPromptSubmit',
-  'PreToolUse',
-  'PostToolUse',
-  'Stop',
-] as const;
-
-const providerEvents: Readonly<Record<HookProvider, readonly string[]>> = {
-  claude: [
-    ...commonEvents,
-    'PostToolUseFailure',
-    'StopFailure',
-    'Notification',
-  ],
-  codex: [...commonEvents, 'Interrupt'],
-};
+export type { HookProvider };
+export { registeredHookEvents };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -135,7 +120,7 @@ export const mergeHookSettings = (input: {
   const prefix = hookCommandPrefix(input.wrapperPath);
   const addedEvents: string[] = [];
 
-  for (const event of providerEvents[input.provider]) {
+  for (const event of registeredHookEvents(input.provider)) {
     let groups = hooks[event];
     if (groups === undefined) {
       groups = [];
