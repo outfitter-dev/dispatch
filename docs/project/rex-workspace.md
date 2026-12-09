@@ -85,3 +85,7 @@ bun bin/cli.ts runtime workspace jump --station-id "$station_id" \
 Use the pane and process identifiers returned by activity. A jump rechecks the exact server, owned session, pane, and process generation across Codex, Claude, and Antigravity panes. It follows a window move within that session and focuses the current pane when invoked. The operation changes focus only within the scoped Rex session. A partial roster flags that it could not inspect every eligible pane in the bounded snapshot.
 
 The [operator fixture](../../fixtures/rex-activity/README.md) and [live proof](proofs/2026-12-04-rex-antigravity-activity.md) cover a native permission dialog, window move, explicit jump, and process exit.
+
+## Live overview TUI and floating Dashboard
+
+[DIS-149](https://linear.app/outfitter/issue/DIS-149) adds an optional `starterCommand` to `createRexWorkspaceClient` so the starter pane can run the live Dispatch overview TUI (`bin/tui.ts`, built with Vercel Labs' `tui` SDK), alongside a one-action floating Dashboard layer toggle (`bin/tui.ts toggle-dashboard`) and hierarchical OSC 7501 / OSC 7577 integration. See [Live Dispatch overview TUI](rex-tui.md) for layout, keybindings, artifact extraction, and the opt-in Rex `init.lua` trust rule.
