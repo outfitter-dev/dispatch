@@ -12,7 +12,10 @@ import { setTimeout } from 'node:timers/promises';
 
 import { registerAgent } from '../src/admin/store.js';
 import { launchManagedAgent } from '../src/runtime/managed-launch.js';
-import type { ManagedLaunchTarget } from '../src/runtime/managed-launch.js';
+import type {
+  ManagedLaunchTarget,
+  RexLaunchWindow,
+} from '../src/runtime/managed-launch.js';
 import { reconcileManagedLaunches } from '../src/runtime/managed-reconcile.js';
 import { discoverRexCapabilities } from '../src/runtime/rex-capabilities.js';
 import {
@@ -225,10 +228,7 @@ test.skipIf(rexExecutable === null)(
       // reports its real lstart generation (without needing a real Codex TUI).
       const realReconcileClient = createRexManagedReconcileClient(endpoint);
       const reconcileClient = {
-        inspect: (
-          target: ManagedLaunchTarget,
-          runtime: { blockId: string; windowId: string }
-        ) => {
+        inspect: (target: ManagedLaunchTarget, runtime: RexLaunchWindow) => {
           const snapshot = realReconcileClient.inspect(target, runtime);
           return {
             ...snapshot,

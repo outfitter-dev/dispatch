@@ -47,6 +47,12 @@ const input = z.object({
     .min(1)
     .max(256)
     .describe('Reference to the operator approval for this launch'),
+  placement: z
+    .enum(['window', 'detached', 'float'])
+    .default('window')
+    .describe(
+      'Initial Rex placement: window (new tab), detached (headless block), or float (minimized floating layer)'
+    ),
   profileKey: z
     .literal('default')
     .default('default')
@@ -100,9 +106,11 @@ export const runtimeAgentLaunch = Trails.trail('runtime.agent.launch', {
     provider: z.enum(['claude', 'codex']),
     runtime: z.object({
       blockId: z.string(),
+      layerId: z.string().nullable().optional(),
+      placement: z.enum(['window', 'detached', 'float']).optional(),
       processGeneration: z.string(),
       processPid: z.number().int().positive(),
-      windowId: z.string(),
+      windowId: z.string().nullable(),
     }),
     stationId: z.string(),
     workspace: z.object({

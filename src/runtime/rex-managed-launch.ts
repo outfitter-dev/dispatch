@@ -39,10 +39,64 @@ const launchScript = `${verifyWorkspace}
   })
 `;
 
+const launchDetachedScript = `${verifyWorkspace}
+  local created, err = rex.call("session.new_block", {
+    session_id = expected.session_id,
+    flavor = "com.superlogical.terminal.shell",
+    label = expected.window_label,
+    idempotency_key = expected.idempotency_key,
+    options = {
+      command = expected.command,
+      cwd = expected.cwd,
+      login = false,
+      shell = "none",
+      exit = { on_completion = true, quick_exit_threshold_ms = 0 },
+    },
+  })
+  if err then error(tostring(err)) end
+  return { block_id = created.block_id }
+`;
+
+const launchFloatScript = `${verifyWorkspace}
+  local created, err = rex.call("session.new_layer", {
+    session_id = expected.session_id,
+    window_id = expected.window_id,
+    bounds = { x = 0.08, y = 0.08, w = 0.84, h = 0.84 },
+    focus = false,
+    idempotency_key = expected.idempotency_key,
+    layout = { block = {
+      flavor = "com.superlogical.terminal.shell",
+      label = expected.window_label,
+      options = {
+        command = expected.command,
+        cwd = expected.cwd,
+        login = false,
+        shell = "none",
+        exit = { on_completion = true, quick_exit_threshold_ms = 0 },
+      },
+    }},
+  })
+  if err then error(tostring(err)) end
+  local _, min_err = rex.call("session.set_layer_state", {
+    session_id = expected.session_id,
+    layer_id = created.layer_id,
+    state = "minimized",
+    focus = false,
+  })
+  if min_err then error(tostring(min_err)) end
+  return {
+    block_ids = created.block_ids,
+    layer_id = created.layer_id,
+    window_id = expected.window_id,
+  }
+`;
+
 const processScript = `${verifyWorkspace}
   local inventory = rex.call("session.list_blocks", { session_id = expected.session_id })
   for _, block in ipairs(inventory.blocks or {}) do
-    if block.block_id == expected.block_id and block.window_id == expected.window_id then
+    local window_matches = (expected.window_id == nil and block.window_id == nil)
+      or (expected.window_id ~= nil and block.window_id == expected.window_id)
+    if block.block_id == expected.block_id and window_matches then
       return rex.call("com.superlogical.terminal.process", {
         session_id = expected.session_id,
         block_id = expected.block_id,
@@ -56,6 +110,14 @@ const processScript = `${verifyWorkspace}
 const skippedSchema = z.object({ skipped: z.literal(true) });
 const windowSchema = z.object({
   block_ids: z.tuple([z.string().startsWith('block:')]),
+  window_id: z.string().startsWith('window:'),
+});
+const detachedSchema = z.object({
+  block_id: z.string().startsWith('block:'),
+});
+const floatSchema = z.object({
+  block_ids: z.tuple([z.string().startsWith('block:')]),
+  layer_id: z.string().startsWith('layer:'),
   window_id: z.string().startsWith('window:'),
 });
 const processSchema = z.object({
@@ -146,19 +208,62 @@ export const createRexManagedLaunchClient = (
       if (executable === null) {
         return null;
       }
-      const window = run(target, launchScript, {
-        command: [executable, ...resumeArguments(target)],
-        cwd: target.cwd,
-        window_label: `dispatch-${target.provider}`,
-      });
-      if (skippedSchema.safeParse(window).success) {
-        return null;
+      const placement = target.placement ?? 'window';
+      const command = [executable, ...resumeArguments(target)];
+      const windowLabel = `dispatch-${target.provider}`;
+      const idempotencyKey = `launch-${target.canonicalConversationId}-g${target.generation}`;
+
+      let ids: RexLaunchWindow;
+      if (placement === 'detached') {
+        const detached = run(target, launchDetachedScript, {
+          command,
+          cwd: target.cwd,
+          idempotency_key: idempotencyKey,
+          window_label: windowLabel,
+        });
+        if (skippedSchema.safeParse(detached).success) {
+          return null;
+        }
+        const created = detachedSchema.parse(detached);
+        ids = {
+          blockId: created.block_id,
+          layerId: null,
+          placement: 'detached',
+          windowId: null,
+        };
+      } else if (placement === 'float') {
+        const floated = run(target, launchFloatScript, {
+          command,
+          cwd: target.cwd,
+          idempotency_key: idempotencyKey,
+          window_id: target.workspace.starterWindowId,
+          window_label: windowLabel,
+        });
+        if (skippedSchema.safeParse(floated).success) {
+          return null;
+        }
+        const created = floatSchema.parse(floated);
+        ids = {
+          blockId: created.block_ids[0],
+          layerId: created.layer_id,
+          placement: 'float',
+          windowId: created.window_id,
+        };
+      } else {
+        const window = run(target, launchScript, {
+          command,
+          cwd: target.cwd,
+          window_label: windowLabel,
+        });
+        if (skippedSchema.safeParse(window).success) {
+          return null;
+        }
+        const created = windowSchema.parse(window);
+        ids = {
+          blockId: created.block_ids[0],
+          windowId: created.window_id,
+        };
       }
-      const created = windowSchema.parse(window);
-      const ids = {
-        blockId: created.block_ids[0],
-        windowId: created.window_id,
-      };
       recordWindow(ids);
       const process = inspect(target, ids);
       if (process === null) {

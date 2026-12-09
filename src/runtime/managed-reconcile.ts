@@ -58,7 +58,15 @@ interface LaunchRow {
 
 const windowSchema = z.strictObject({
   blockId: z.string().regex(/^block:.+/),
-  windowId: z.string().regex(/^window:.+/),
+  layerId: z
+    .string()
+    .regex(/^layer:.+/)
+    .nullish(),
+  placement: z.enum(['detached', 'float', 'window']).optional(),
+  windowId: z
+    .string()
+    .regex(/^window:.+/)
+    .nullable(),
 });
 const runtimeSchema = windowSchema.extend({
   processGeneration: z.string().min(1),
