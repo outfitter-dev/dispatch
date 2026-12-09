@@ -55,6 +55,7 @@ export type DashboardAgentInput = Readonly<{
   logs: readonly DashboardLogEntry[];
   messageTexts: readonly string[];
   origin: DashboardAgentOrigin;
+  persistedSeenCompletionSeq?: number;
   progress: number | null;
   provider: DashboardAgentProvider;
   sessionId: string | null;
@@ -191,7 +192,10 @@ const buildGroupedViews = (
   };
 
   for (const input of inputs) {
-    const seenSeq = lastSeenCompletionSeq[input.id] ?? 0;
+    const seenSeq = Math.max(
+      lastSeenCompletionSeq[input.id] ?? 0,
+      input.persistedSeenCompletionSeq ?? 0
+    );
     const group = classifyAgentGroup(input, seenSeq);
     const boundedLogs =
       input.logs.length > MAX_LOGS_PER_AGENT
@@ -307,7 +311,10 @@ export const markAgentSeen = (
   if (target === undefined) {
     return state;
   }
-  const previousSeen = state.lastSeenCompletionSeq[agentId] ?? 0;
+  const previousSeen = Math.max(
+    state.lastSeenCompletionSeq[agentId] ?? 0,
+    target.persistedSeenCompletionSeq ?? 0
+  );
   if (target.completionSeq <= previousSeen) {
     return state;
   }

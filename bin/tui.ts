@@ -2,8 +2,6 @@
 
 import { resolve } from 'node:path';
 
-import { agentServer } from 'tui/agent';
-
 import { createDashboardDataSource } from '../src/tui/data-source.js';
 import { toggleFloatingDashboard } from '../src/tui/floating-dashboard.js';
 import { runDashboardTui } from '../src/tui/runner.js';
@@ -76,7 +74,6 @@ const printUsage = (): void => {
       'Usage:',
       '  bun bin/tui.ts [--server <unix://...>] [--station-id <id>] [--db <path>] [--poll-ms <ms>]',
       '  bun bin/tui.ts toggle-dashboard --server <unix://...> --session-id <session:...> [--window-id <window:...>] [--station-id <id>] [--db <path>] [--label <label>] [--json]',
-      '  bun bin/tui.ts mcp',
       '',
     ].join('\n')
   );
@@ -117,38 +114,34 @@ if (subcommand === 'toggle-dashboard') {
   process.exit(0);
 }
 
-const agent = agentServer({
-  allow: (step) => step.component !== 'dialog',
-  name: 'dispatch-tui',
-});
-if (!agent.serve()) {
-  const flags = parseFlags(rawArgs);
-  if (flags.help) {
-    printUsage();
-    process.exit(0);
-  }
-
-  const dataSource = createDashboardDataSource({
-    dbPath: flags.dbPath,
-    server: flags.server,
-    stationId: flags.stationId,
-  });
-
-  const tuiScriptPath = import.meta.filename;
-  const resumeArgv = [process.execPath, tuiScriptPath, ...rawArgs];
-
-  const runtime = runDashboardTui({
-    agent,
-    cwd: process.cwd(),
-    loadSnapshot: () => dataSource.loadSnapshot(),
-    onClose: () => {
-      dataSource.close();
-    },
-    pollIntervalMs: flags.pollMs,
-    resumeArgv,
-    server: flags.server,
-  });
-
-  const code = await runtime.done();
-  process.exit(code);
+const flags = parseFlags(rawArgs);
+if (flags.help) {
+  printUsage();
+  process.exit(0);
 }
+
+const dataSource = createDashboardDataSource({
+  dbPath: flags.dbPath,
+  server: flags.server,
+  stationId: flags.stationId,
+});
+
+const tuiScriptPath = import.meta.filename;
+const resumeArgv = [process.execPath, tuiScriptPath, ...rawArgs];
+
+const runtime = runDashboardTui({
+  cwd: process.cwd(),
+  loadSnapshot: () => dataSource.loadSnapshot(),
+  onAgentFocused: (agentId) => {
+    dataSource.markConversationSeen(agentId);
+  },
+  onClose: () => {
+    dataSource.close();
+  },
+  pollIntervalMs: flags.pollMs,
+  resumeArgv,
+  server: flags.server,
+});
+
+const code = await runtime.done();
+process.exit(code);

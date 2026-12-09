@@ -157,6 +157,74 @@ export class InspectionReader {
     }
   }
 
+  /**
+   * Dashboard-specific inventory query that filters by station BEFORE applying
+   * the limit and prioritizes actionable, working, unseen-done, active-binding,
+   * and recent conversations over older idle history.
+   */
+  listDashboardAgents(input: {
+    limit: number;
+    stationId?: string;
+  }): Trails.Result<AgentReadModel[], Error> {
+    try {
+      const limit = Math.max(1, Math.min(200, Math.trunc(input.limit)));
+      const whereClause =
+        input.stationId === undefined ? '' : 'WHERE c.station_id = ?';
+      const sql = `
+        SELECT c.id, c.station_id, c.provider, c.parent_id, c.created_at
+        FROM conversations AS c
+        LEFT JOIN runtime_bindings AS rb
+          ON rb.conversation_id = c.id AND rb.is_current = 1
+        LEFT JOIN observation_projections AS op
+          ON op.conversation_id = c.id
+        ${whereClause}
+        ORDER BY
+          CASE
+            WHEN op.health = 'degraded' THEN 0
+            WHEN op.attention = 'observed'
+              AND op.attention_notification_type IN (
+                'auth_prompt',
+                'elicitation_dialog',
+                'permission_prompt'
+              ) THEN 0
+            WHEN op.activity = 'working' THEN 1
+            WHEN op.completion_seq > op.last_seen_completion_seq THEN 2
+            WHEN rb.conversation_id IS NOT NULL AND rb.ended_at IS NULL THEN 3
+            ELSE 4
+          END ASC,
+          max(
+            COALESCE(op.last_observed_at, ''),
+            COALESCE(rb.bound_at, ''),
+            c.created_at
+          ) DESC,
+          c.created_at DESC,
+          c.id DESC
+        LIMIT ?
+      `;
+      const rows =
+        input.stationId === undefined
+          ? this.database.query<ConversationRow, [number]>(sql).all(limit)
+          : this.database
+              .query<ConversationRow, [string, number]>(sql)
+              .all(input.stationId, limit);
+      const agents: AgentReadModel[] = [];
+      for (const row of rows) {
+        const model = this.agentModel(conversationFromRow(row));
+        if (model.isErr()) {
+          return model;
+        }
+        agents.push(model.value);
+      }
+      return Trails.Result.ok(agents);
+    } catch (error) {
+      return Trails.Result.err(
+        new Trails.InternalError('Could not list dashboard agents', {
+          cause: error instanceof Error ? error : undefined,
+        })
+      );
+    }
+  }
+
   showAgent(id: string): Trails.Result<AgentReadModel, Error> {
     const conversation = this.identity.getConversation(id);
     return conversation.isErr()
@@ -206,6 +274,24 @@ export class InspectionReader {
               throughSequence: page.value.throughSequence,
               version: 1,
             }),
+      throughSequence: page.value.throughSequence,
+    });
+  }
+
+  listLatestEvents(input: {
+    conversationId: string;
+    limit: number;
+  }): Trails.Result<EventListOutput, Error> {
+    const page = this.observations.listLatestTimeline({
+      conversationId: input.conversationId,
+      limit: input.limit,
+    });
+    if (page.isErr()) {
+      return page;
+    }
+    return Trails.Result.ok({
+      events: page.value.events,
+      nextCursor: null,
       throughSequence: page.value.throughSequence,
     });
   }

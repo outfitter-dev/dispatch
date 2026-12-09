@@ -36,6 +36,7 @@ export type RunDashboardTuiOptions = Readonly<{
   input?: TerminalInput;
   lifecycleClient?: RexBlockLifecycleClient;
   loadSnapshot: () => DashboardSnapshotResult;
+  onAgentFocused?: (agentId: string) => void;
   onClose?: () => void;
   oscOutput?: OscWriter;
   output?: TerminalOutput;
@@ -55,6 +56,52 @@ export interface DashboardRuntime {
 
 const buildRootSummary = (state: DashboardState): string =>
   `needs=${String(state.groups.needs_you.length)} working=${String(state.groups.working.length)} done=${String(state.groups.done.length)} idle=${String(state.groups.idle.length)}`;
+
+const resolveSurfaceAnchors = (input: {
+  blockId: string;
+  env: Readonly<Record<string, string | undefined>>;
+  explicitAnchor: string | undefined;
+  targetSessionId: string | undefined;
+  workspace: OwnedWorkspace | null;
+}): Readonly<{
+  fallbackAnchor: string | undefined;
+  initialAnchor: string | undefined;
+  usedEnvAnchor: boolean;
+}> => {
+  const { blockId, env, explicitAnchor, targetSessionId, workspace } = input;
+  const envBlock = env.REX_BLOCK;
+  const envMatchesSession =
+    envBlock !== undefined &&
+    envBlock.length > 0 &&
+    envBlock !== blockId &&
+    targetSessionId !== undefined &&
+    env.REX_SESSION === targetSessionId;
+  const workspaceStarter =
+    workspace !== null &&
+    workspace.starterBlockId !== blockId &&
+    (targetSessionId === undefined || workspace.sessionId === targetSessionId)
+      ? workspace.starterBlockId
+      : undefined;
+  if (explicitAnchor !== undefined) {
+    return {
+      fallbackAnchor: undefined,
+      initialAnchor: explicitAnchor,
+      usedEnvAnchor: false,
+    };
+  }
+  if (envMatchesSession) {
+    return {
+      fallbackAnchor: workspaceStarter,
+      initialAnchor: envBlock,
+      usedEnvAnchor: true,
+    };
+  }
+  return {
+    fallbackAnchor: undefined,
+    initialAnchor: workspaceStarter,
+    usedEnvAnchor: false,
+  };
+};
 
 /**
  * Coordinates Dispatch state, hierarchical OSC 7501 / signed OSC 7577 emission,
@@ -128,8 +175,6 @@ export const createDashboardSession = (
       onStateChange?.();
       return;
     }
-    // Explicit focus marks the selected agent's completionSeq as seen.
-    currentState = markAgentSeen(currentState, selected.id);
     if (selected.blockId === null) {
       currentState = setDashboardStatusMessage(
         currentState,
@@ -149,19 +194,39 @@ export const createDashboardSession = (
       onStateChange?.();
       return;
     }
-    const anchorBlockId =
-      options.anchorBlockId ??
-      env.REX_BLOCK ??
-      currentWorkspace?.starterBlockId;
-    const result = client.attach({
-      anchorBlockId,
-      authorizedSessionId: currentWorkspace?.sessionId,
+    const targetSessionId =
+      selected.sessionId ?? currentWorkspace?.sessionId ?? undefined;
+    const anchors = resolveSurfaceAnchors({
+      blockId: selected.blockId,
+      env,
+      explicitAnchor: options.anchorBlockId,
+      targetSessionId,
+      workspace: currentWorkspace,
+    });
+    const attachInput = {
+      anchorBlockId: anchors.initialAnchor,
+      authorizedSessionId: targetSessionId,
       blockId: selected.blockId,
       expectedInstanceId: currentWorkspace?.instanceId,
       focus: true,
-      layerState: 'toggle',
+      layerState: 'toggle' as const,
       mode,
-    });
+    };
+    let result = client.attach(attachInput);
+    if (
+      result.isErr() &&
+      anchors.usedEnvAnchor &&
+      result.error.message.includes('anchor_not_placed')
+    ) {
+      result = client.attach({
+        ...attachInput,
+        anchorBlockId: anchors.fallbackAnchor,
+      });
+    }
+    if (result.isOk() && result.value.action !== 'minimized') {
+      currentState = markAgentSeen(currentState, selected.id);
+      options.onAgentFocused?.(selected.id);
+    }
     const statusMessage = result.isErr()
       ? `Surface failed: ${result.error.message}`
       : `${result.value.action} ${selected.label} (${result.value.blockId})`;

@@ -12,8 +12,6 @@ bun bin/tui.ts --server unix:///absolute/path/to/rex.sock --station-id "$station
 
 `createRexWorkspaceClient(server, { starterCommand })` in `src/runtime/rex-client.ts` retains `/usr/bin/true` as the default starter command for non-interactive workspaces and tests, while allowing callers to launch `bin/tui.ts` directly inside the `dispatch` session starter pane.
 
-Because the TUI is built on `tui` + `tui/agent`, `bun bin/tui.ts mcp` also exposes the live TUI over MCP via `agentServer({ name: 'dispatch-tui' })`.
-
 ### Priority groups and seen/unseen completion semantics
 
 Managed and observed agents are grouped in strict priority order:

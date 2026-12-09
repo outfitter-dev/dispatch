@@ -35,6 +35,7 @@ import {
   reduceDashboardAction,
 } from '../src/tui/dashboard-state.js';
 import type { DashboardAgentInput } from '../src/tui/dashboard-state.js';
+import { createDashboardDataSource } from '../src/tui/data-source.js';
 import {
   DEFAULT_DASHBOARD_LAYER_LABEL,
   toggleFloatingDashboard,
@@ -958,4 +959,374 @@ describe('Floating Dashboard helper', () => {
     },
     25_000
   );
+});
+
+describe('Dashboard review regressions (DIS-149)', () => {
+  test('reads latest events beyond page 1, respects station scoping & recency beyond 64 agents, ignores informational/superseded notices, and uses canonical completionSeq', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'dispatch-tui-reg-'));
+    const dbPath = join(tempDir, 'dispatch.db');
+    const identity = openIdentityStore(dbPath).unwrap();
+    try {
+      const observations = new ObservationStore(identity);
+      const stationA = identity.ensureStation({ name: 'station-a' }).unwrap();
+      const stationB = identity.ensureStation({ name: 'station-b' }).unwrap();
+
+      // Create 66 older idle agents in station A and 1 agent in station B.
+      for (let index = 0; index < 66; index += 1) {
+        registerAgent(identity, {
+          nativeSessionId: `018f1f04-95d1-7b31-b90f-${String(index).padStart(12, '0')}`,
+          profileKey: 'default',
+          provider: 'claude',
+          stationId: stationA.id,
+        }).unwrap();
+      }
+      const foreignSessionId = '018f1f04-95d1-7b31-b90f-000000009001';
+      const foreignAgent = registerAgent(identity, {
+        nativeSessionId: foreignSessionId,
+        profileKey: 'default',
+        provider: 'claude',
+        stationId: stationB.id,
+      }).unwrap();
+      observations
+        .recordNativeObservation({
+          envelope: {
+            captured_at: new Date().toISOString(),
+            hook_event_name: 'PreToolUse',
+            schema_version: 1,
+            session_id: foreignSessionId,
+            source: 'claude',
+            tool_name: 'Bash',
+          },
+          nativeKey: {
+            nativeConversationId: foreignSessionId,
+            profileKey: 'default',
+            provider: 'claude',
+            stationId: stationB.id,
+          },
+        })
+        .unwrap();
+
+      // Register agent #67 in station A with >30 events, an informational notice,
+      // a superseded permission notice, and a seen completion followed by duplicate Stop.
+      const latestSessionId = '018f1f04-95d1-7b31-b90f-000000000067';
+      const latestAgent = registerAgent(identity, {
+        nativeSessionId: latestSessionId,
+        profileKey: 'default',
+        provider: 'claude',
+        stationId: stationA.id,
+      }).unwrap();
+      const latestNativeKey = {
+        nativeConversationId: latestSessionId,
+        profileKey: 'default',
+        provider: 'claude' as const,
+        stationId: stationA.id,
+      };
+
+      const nowMs = Date.now();
+      for (let i = 0; i < 35; i += 1) {
+        observations
+          .recordNativeObservation({
+            envelope: {
+              captured_at: new Date(nowMs - (40 - i) * 1000).toISOString(),
+              hook_event_name: 'PreToolUse',
+              schema_version: 1,
+              session_id: latestSessionId,
+              source: 'claude',
+              tool_name: `Tool${String(i)}`,
+            },
+            nativeKey: latestNativeKey,
+          })
+          .unwrap();
+      }
+      // Superseded permission notice followed by newer PreToolUse + informational notice.
+      observations
+        .recordNativeObservation({
+          envelope: {
+            captured_at: new Date(nowMs - 4000).toISOString(),
+            hook_event_name: 'Notification',
+            message: 'Old permission prompt',
+            notification_type: 'permission_prompt',
+            schema_version: 1,
+            session_id: latestSessionId,
+            source: 'claude',
+          },
+          nativeKey: latestNativeKey,
+        })
+        .unwrap();
+      observations
+        .recordNativeObservation({
+          envelope: {
+            captured_at: new Date(nowMs - 3000).toISOString(),
+            hook_event_name: 'PreToolUse',
+            schema_version: 1,
+            session_id: latestSessionId,
+            source: 'claude',
+            tool_name: 'LatestTool35',
+          },
+          nativeKey: latestNativeKey,
+        })
+        .unwrap();
+      observations
+        .recordNativeObservation({
+          envelope: {
+            captured_at: new Date(nowMs - 2000).toISOString(),
+            hook_event_name: 'Notification',
+            message: 'Informational notice',
+            notification_type: 'agent_completed',
+            schema_version: 1,
+            session_id: latestSessionId,
+            source: 'claude',
+          },
+          nativeKey: latestNativeKey,
+        })
+        .unwrap();
+
+      const dataSource = createDashboardDataSource({
+        dbPath,
+        maxAgents: 64,
+        maxLogsPerAgent: 10,
+        stationId: stationA.id,
+      });
+      try {
+        const snap1 = dataSource.loadSnapshot();
+        // Station B agent is excluded when stationId=stationA.
+        expect(
+          snap1.agents.some(
+            (agent) => agent.id === foreignAgent.canonicalConversationId
+          )
+        ).toBe(false);
+        // Active agent #67 appears despite >64 older agents.
+        const found = snap1.agents.find(
+          (agent) => agent.id === latestAgent.canonicalConversationId
+        );
+        expect(found).toBeDefined();
+        // Informational notice & superseded permission prompt do NOT show blocked.
+        expect(found?.state).toBe('working');
+        expect(found?.attention).toBeNull();
+        // Latest events (Tool35 / LatestTool35) appear in logs, not stuck on Tool0..Tool9.
+        expect(
+          found?.logs.some((entry) => entry.summary.includes('LatestTool35'))
+        ).toBe(true);
+        expect(
+          found?.logs.some((entry) => entry.summary.includes('Tool0)'))
+        ).toBe(false);
+
+        // Now complete turn, mark seen via ObservationStore, and fire duplicate Stop.
+        observations
+          .recordNativeObservation({
+            envelope: {
+              captured_at: new Date(nowMs - 1000).toISOString(),
+              hook_event_name: 'Stop',
+              schema_version: 1,
+              session_id: latestSessionId,
+              source: 'claude',
+            },
+            nativeKey: latestNativeKey,
+          })
+          .unwrap();
+        observations
+          .markConversationSeen(latestAgent.canonicalConversationId)
+          .unwrap();
+        observations
+          .recordNativeObservation({
+            envelope: {
+              captured_at: new Date(nowMs - 500).toISOString(),
+              hook_event_name: 'Stop',
+              schema_version: 1,
+              session_id: latestSessionId,
+              source: 'claude',
+            },
+            nativeKey: latestNativeKey,
+          })
+          .unwrap();
+
+        const snap2 = dataSource.loadSnapshot();
+        const afterDupStop = snap2.agents.find(
+          (agent) => agent.id === latestAgent.canonicalConversationId
+        );
+        expect(afterDupStop?.completionSeq).toBe(1);
+        expect(afterDupStop?.persistedSeenCompletionSeq).toBe(1);
+        const state = createInitialDashboardState({
+          initialAgents: snap2.agents,
+        });
+        expect(state.groups.done.map((agent) => agent.id)).not.toContain(
+          latestAgent.canonicalConversationId
+        );
+      } finally {
+        dataSource.close();
+      }
+    } finally {
+      identity.close();
+      rmSync(tempDir, { force: true, recursive: true });
+    }
+  });
+
+  test('surfaceAgent preserves Done on missing block, error, or minimize and uses workspace starter for cross-session split', () => {
+    const attachCalls: unknown[] = [];
+    let attachOutcome: 'error' | 'floated' | 'minimized' | 'split' = 'error';
+    const focusedIds: string[] = [];
+
+    const mockLifecycle: RexBlockLifecycleClient = {
+      attach: (input) => {
+        attachCalls.push(input);
+        if (attachOutcome === 'error') {
+          return Trails.Result.err(new Trails.InternalError('attach boom'));
+        }
+        let layerState: 'minimized' | 'normal' | null = null;
+        if (attachOutcome === 'minimized') {
+          layerState = 'minimized';
+        } else if (attachOutcome === 'floated') {
+          layerState = 'normal';
+        }
+        return Trails.Result.ok({
+          action: attachOutcome,
+          blockId: input.blockId,
+          layerId: attachOutcome === 'split' ? null : 'layer:1',
+          layerState,
+          sessionId: input.authorizedSessionId ?? 'session:dispatch',
+          windowId: 'window:1',
+        });
+      },
+      detach: () => Trails.Result.err(new Trails.InternalError('unused')),
+      focus: () => Trails.Result.err(new Trails.InternalError('unused')),
+      surfaceClient: () => ({
+        action: null,
+        attempted: false,
+        clientId: null,
+        performedBy: null,
+        retried: false,
+        status: 'skipped',
+      }),
+    };
+
+    const doneNoBlock = sampleAgent({
+      blockId: null,
+      completionSeq: 2,
+      id: 'ag-noblock',
+      label: 'no-block',
+      state: 'done',
+    });
+    const doneWithBlock = sampleAgent({
+      blockId: 'block:worker-2',
+      completionSeq: 3,
+      id: 'ag-block',
+      label: 'with-block',
+      sessionId: 'session:dispatch',
+      state: 'done',
+    });
+
+    const session = createDashboardSession({
+      env: {
+        REX_BLOCK: 'block:other-dashboard',
+        REX_SESSION: 'session:personal-other',
+      },
+      lifecycleClient: mockLifecycle,
+      loadSnapshot: () => ({
+        agents: [doneNoBlock, doneWithBlock],
+        refreshedAt: '2026-12-09T02:00:00.000Z',
+        warning: null,
+        workspace: {
+          created: false,
+          instanceId: 'inst:1',
+          server: 'unix:///tmp/rex.sock',
+          sessionId: 'session:dispatch',
+          sessionLabel: 'dispatch',
+          starterBlockId: 'block:starter',
+          starterWindowId: 'window:starter',
+          stationId: 'st_01',
+        },
+      }),
+      onAgentFocused: (id) => {
+        focusedIds.push(id);
+      },
+      oscOutput: { write: () => true },
+    });
+
+    session.refresh();
+
+    // 1. Missing block does NOT clear Done.
+    session.surfaceAgent('float', 'ag-noblock');
+    expect(session.state().lastSeenCompletionSeq['ag-noblock']).toBeUndefined();
+    expect(session.state().groups.done.map((a) => a.id)).toContain(
+      'ag-noblock'
+    );
+
+    // 2. Attach failure does NOT clear Done.
+    attachOutcome = 'error';
+    session.surfaceAgent('float', 'ag-block');
+    expect(session.state().lastSeenCompletionSeq['ag-block']).toBeUndefined();
+    expect(focusedIds).toEqual([]);
+
+    // 3. Minimize does NOT clear Done.
+    attachOutcome = 'minimized';
+    session.surfaceAgent('float', 'ag-block');
+    expect(session.state().lastSeenCompletionSeq['ag-block']).toBeUndefined();
+    expect(focusedIds).toEqual([]);
+
+    // 4. Cross-session split ignores REX_BLOCK from personal session and uses starterBlockId,
+    //    and clears Done on success.
+    attachOutcome = 'split';
+    session.surfaceAgent('split', 'ag-block');
+    expect(attachCalls.at(-1)).toMatchObject({
+      anchorBlockId: 'block:starter',
+      authorizedSessionId: 'session:dispatch',
+      blockId: 'block:worker-2',
+      mode: 'split',
+    });
+    expect(session.state().lastSeenCompletionSeq['ag-block']).toBe(3);
+    expect(focusedIds).toEqual(['ag-block']);
+  });
+
+  test('compact details focus detail-scroll so k/Up scroll older entries and Esc returns to roster', () => {
+    const manyLogs = Array.from({ length: 40 }, (_, index) => ({
+      kind: 'event' as const,
+      summary: `log-entry-${String(index).padStart(2, '0')}`,
+      timestamp: `2026-12-09T01:${String(index).padStart(2, '0')}:00.000Z`,
+    }));
+    const agent = sampleAgent({
+      id: 'ag-scroll',
+      label: 'scroller',
+      logs: manyLogs,
+      state: 'working',
+    });
+    const session = createDashboardSession({
+      loadSnapshot: () => ({
+        agents: [agent],
+        refreshedAt: '2026-12-09T02:00:00.000Z',
+        warning: null,
+        workspace: null,
+      }),
+      oscOutput: { write: () => true },
+    });
+    session.refresh();
+
+    const app = createTestApp({
+      ...createDashboardViewOptions(session.callbacks),
+      columns: 60,
+      rows: 16,
+    });
+    app.settle();
+    // Drill into compact details with 'd'.
+    app.press('d');
+    app.settle();
+    const initialScreen = app.screen().join('\n');
+    expect(initialScreen).toContain('log-entry-39');
+    expect(initialScreen).not.toContain('log-entry-00');
+
+    // Press Up arrow and 'k' to scroll up and 'g' to jump to the top entry.
+    app.press('up');
+    for (let step = 0; step < 4; step += 1) {
+      app.press('k');
+    }
+    app.settle();
+    expect(app.screen().join('\n')).not.toContain('log-entry-39');
+    app.press('g');
+    app.settle();
+    expect(app.screen().join('\n')).toContain('log-entry-00');
+
+    // Press Esc to return to roster.
+    app.press('escape');
+    app.settle();
+    expect(app.screen().join('\n')).toContain('scroller');
+  });
 });

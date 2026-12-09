@@ -77,12 +77,15 @@ class FocusNavRegistry {
     this.handlers.set(id, handler);
   }
 
-  dispatch(frame: Frame, name: 'down' | 'end' | 'home' | 'up'): boolean {
+  dispatch(
+    frame: Frame,
+    name: 'down' | 'end' | 'home' | 'up',
+    fallbackRoot?: string
+  ): boolean {
     const root = focusedRootOf(frame);
-    if (!root) {
-      return false;
-    }
-    const handler = this.handlers.get(root);
+    const handler =
+      (root ? this.handlers.get(root) : undefined) ??
+      (fallbackRoot ? this.handlers.get(fallbackRoot) : undefined);
     if (handler === undefined) {
       return false;
     }
@@ -469,6 +472,13 @@ const buildDetailLines = (
   });
 };
 
+const detailScrollId = (state: DashboardState): string => {
+  const selected = getSelectedAgent(state);
+  return selected === null
+    ? 'agent-detail-empty'
+    : `agent-detail-${selected.id}`;
+};
+
 const drawDetailPane = (
   frame: Frame,
   rect: Rect,
@@ -477,8 +487,7 @@ const drawDetailPane = (
   callbacks: DashboardViewCallbacks
 ): void => {
   const selected = getSelectedAgent(state);
-  const scrollId =
-    selected === null ? 'agent-detail-empty' : `agent-detail-${selected.id}`;
+  const scrollId = detailScrollId(state);
   const focused =
     isRootFocused(frame, scrollId) || isRootFocused(frame, 'detail-tabs');
 
@@ -591,6 +600,7 @@ const handleCharKey = (
   frame: Frame,
   nav: FocusNavRegistry,
   callbacks: DashboardViewCallbacks,
+  defaultNavFocus: string,
   toggleCompactPane: () => boolean
 ): boolean => {
   switch (char) {
@@ -600,22 +610,28 @@ const handleCharKey = (
       return true;
     }
     case 'j': {
-      if (!focusedRootOf(frame)) {
-        frame.focus('agents-roster');
+      if (focusedRootOf(frame) !== defaultNavFocus) {
+        frame.focus(defaultNavFocus);
       }
-      return nav.dispatch(frame, 'down');
+      return nav.dispatch(frame, 'down', defaultNavFocus);
     }
     case 'k': {
-      if (!focusedRootOf(frame)) {
-        frame.focus('agents-roster');
+      if (focusedRootOf(frame) !== defaultNavFocus) {
+        frame.focus(defaultNavFocus);
       }
-      return nav.dispatch(frame, 'up');
+      return nav.dispatch(frame, 'up', defaultNavFocus);
     }
     case 'g': {
-      return nav.dispatch(frame, 'home');
+      if (focusedRootOf(frame) !== defaultNavFocus) {
+        frame.focus(defaultNavFocus);
+      }
+      return nav.dispatch(frame, 'home', defaultNavFocus);
     }
     case 'G': {
-      return nav.dispatch(frame, 'end');
+      if (focusedRootOf(frame) !== defaultNavFocus) {
+        frame.focus(defaultNavFocus);
+      }
+      return nav.dispatch(frame, 'end', defaultNavFocus);
     }
     case 'f':
     case 'F': {
@@ -676,14 +692,30 @@ export const createDashboardViewOptions = (
         return true;
       }
       if (key.name === 'char' && !key.ctrl && !key.alt && key.alone) {
-        return handleCharKey(key.text, frame, nav, callbacks, () => {
-          const layout = computeDashboardLayout(frame.rect.columns);
-          if (!layout.singlePane) {
-            return false;
+        const layout = computeDashboardLayout(frame.rect.columns);
+        const state = callbacks.getState();
+        const detailFocusId = detailScrollId(state);
+        const defaultNavFocus =
+          layout.singlePane && compactPane === 'detail'
+            ? detailFocusId
+            : 'agents-roster';
+        return handleCharKey(
+          key.text,
+          frame,
+          nav,
+          callbacks,
+          defaultNavFocus,
+          () => {
+            if (!layout.singlePane) {
+              return false;
+            }
+            compactPane = compactPane === 'list' ? 'detail' : 'list';
+            frame.focus(
+              compactPane === 'detail' ? detailFocusId : 'agents-roster'
+            );
+            return true;
           }
-          compactPane = compactPane === 'list' ? 'detail' : 'list';
-          return true;
-        });
+        );
       }
       return false;
     },
@@ -711,6 +743,13 @@ export const createDashboardViewOptions = (
       if (layout.singlePane) {
         if (compactPane === 'detail') {
           drawDetailPane(frame, bodyRect, state, nav, callbacks);
+          const scrollId = detailScrollId(state);
+          if (
+            state.orderedAgents.length > 0 &&
+            focusedRootOf(frame) !== scrollId
+          ) {
+            frame.focus(scrollId);
+          }
         } else {
           drawRosterPane(frame, bodyRect, state, nav, callbacks, true);
         }

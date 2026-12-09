@@ -76,6 +76,26 @@ export const resolveDispatchDbPath = (
   return join(home, '.local', 'state', 'dispatch-next', 'dispatch.db');
 };
 
+const deriveAttentionKind = (
+  notificationType: string | null
+): Osc7501AttentionKind | null => {
+  const rawKind = notificationType?.toLowerCase() ?? '';
+  if (rawKind.includes('perm')) {
+    return 'permission';
+  }
+  if (rawKind.includes('auth')) {
+    return 'auth';
+  }
+  if (
+    rawKind.includes('quest') ||
+    rawKind.includes('input') ||
+    rawKind.includes('elicit')
+  ) {
+    return 'question';
+  }
+  return null;
+};
+
 const projectionToStatus = (
   projection: ObservationProjection | null
 ): Readonly<{
@@ -85,30 +105,30 @@ const projectionToStatus = (
   if (projection === null) {
     return { attention: null, state: 'idle' };
   }
-  if (projection.attention.state === 'observed') {
-    const rawKind = projection.attention.notificationType?.toLowerCase() ?? '';
-    let attention: Osc7501AttentionKind | null = null;
-    if (rawKind.includes('perm')) {
-      attention = 'permission';
-    } else if (rawKind.includes('auth')) {
-      attention = 'auth';
-    } else if (rawKind.includes('quest') || rawKind.includes('input')) {
-      attention = 'question';
-    }
-    return { attention, state: 'blocked' };
-  }
   if (projection.health === 'degraded') {
     return { attention: null, state: 'error' };
   }
-  switch (projection.activity.state) {
+  switch (projection.completion.state) {
+    case 'blocked': {
+      return {
+        attention: deriveAttentionKind(projection.attention.notificationType),
+        state: 'blocked',
+      };
+    }
     case 'working': {
       return { attention: null, state: 'working' };
     }
-    case 'boundary': {
+    case 'done': {
       return { attention: null, state: 'done' };
     }
     case 'interrupted': {
       return { attention: null, state: 'error' };
+    }
+    case 'exited': {
+      return { attention: null, state: 'exited' };
+    }
+    case 'idle': {
+      return { attention: null, state: 'idle' };
     }
     case 'unknown': {
       return {
@@ -213,7 +233,7 @@ const collectLogsForAgent = (
   const logs: DashboardLogEntry[] = [];
   const messageTexts: string[] = [];
 
-  const events = reader.listEvents({ conversationId, limit: maxLogs });
+  const events = reader.listLatestEvents({ conversationId, limit: maxLogs });
   if (events.isOk()) {
     for (const event of events.value.events) {
       logs.push({
@@ -254,7 +274,10 @@ const resolveAgentBindingFields = (
       ? ('managed' as const)
       : ('observed' as const);
   const sessionId =
-    workspace === null ? (binding?.rexSessionId ?? null) : workspace.sessionId;
+    binding?.rexSessionId ??
+    (workspace !== null && model.stationId === workspace.stationId
+      ? workspace.sessionId
+      : null);
   const fallbackUpdated =
     model.observation?.freshness.capturedAt ?? model.createdAt;
   if (liveRow === null) {
@@ -284,6 +307,7 @@ const resolveAgentBindingFields = (
 export interface DashboardDataSource {
   close: () => void;
   loadSnapshot: () => DashboardSnapshotResult;
+  markConversationSeen: (conversationId: string) => void;
 }
 
 /**
@@ -382,12 +406,21 @@ export const createDashboardDataSource = (
       liveRow === null ? derivedStatus.state : liveRow.state;
     const attention: Osc7501AttentionKind | null =
       liveRow === null ? derivedStatus.attention : liveRow.attention;
-    const boundarySeq =
-      model.observation?.activity.state === 'boundary'
-        ? (model.observation.activity.sequence ??
-          model.observation.lastSequence)
-        : null;
-    const completionSeq = trackCompletionSeq(model.id, state, boundarySeq);
+    let completionSeq: number;
+    let persistedSeenCompletionSeq = 0;
+    if (model.observation === null) {
+      completionSeq = trackCompletionSeq(model.id, state, null);
+    } else {
+      const canonicalSeq = model.observation.completion.completionSeq;
+      persistedSeenCompletionSeq =
+        model.observation.completion.lastSeenCompletionSeq;
+      if (state === 'done' && liveRow !== null && canonicalSeq === 0) {
+        completionSeq = trackCompletionSeq(model.id, state, null);
+      } else {
+        completionSeq = canonicalSeq;
+        lastLiveState.set(model.id, state);
+      }
+    }
     const { logs, messageTexts } = collectLogsForAgent(
       activeReader,
       database,
@@ -404,6 +437,7 @@ export const createDashboardDataSource = (
       label: shortLabel(model),
       logs,
       messageTexts,
+      persistedSeenCompletionSeq,
       state,
     };
   };
@@ -462,13 +496,20 @@ export const createDashboardDataSource = (
       const matchedBlockIds = new Set<string>();
 
       if (identity !== null && reader !== null) {
-        const listed = reader.listAgents({ limit: maxAgents });
+        const listed = reader.listDashboardAgents({
+          limit: maxAgents,
+          stationId: options.stationId,
+        });
         if (listed.isOk()) {
           const database = identity.databaseConnection();
-          for (const model of listed.value.agents) {
+          for (const model of listed.value) {
             const boundBlockId = model.runtimeBinding?.rexBlockId ?? null;
+            const matchesWorkspace =
+              workspace !== null &&
+              (model.stationId === workspace.stationId ||
+                model.runtimeBinding?.rexSessionId === workspace.sessionId);
             const liveRow =
-              boundBlockId === null
+              boundBlockId === null || !matchesWorkspace
                 ? null
                 : (liveByBlockId.get(boundBlockId) ?? null);
             if (liveRow !== null) {
@@ -495,6 +536,12 @@ export const createDashboardDataSource = (
         warning: warnings.length > 0 ? warnings.join(' · ') : null,
         workspace,
       };
+    },
+    markConversationSeen: (conversationId: string) => {
+      if (observations === null) {
+        return;
+      }
+      observations.markConversationSeen(conversationId);
     },
   };
 };
