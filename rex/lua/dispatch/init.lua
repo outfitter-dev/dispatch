@@ -1010,9 +1010,9 @@ function M.setup(opts, ctx)
         dashboard_args[#dashboard_args + 1] = "--host-id"
         dashboard_args[#dashboard_args + 1] = trim(cfg.host_id)
       end
-      if cfg.db_path and #trim(cfg.db_path) > 0 then
+      if cfg.db_path and #cfg.db_path > 0 then
         dashboard_args[#dashboard_args + 1] = "--db"
-        dashboard_args[#dashboard_args + 1] = trim(cfg.db_path)
+        dashboard_args[#dashboard_args + 1] = cfg.db_path
       end
       local argv = build_dashboard_argv(cfg, dashboard_args)
       local res, err = run_command(ctx, argv, cfg.timeout_seconds)
