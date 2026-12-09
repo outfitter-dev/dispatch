@@ -135,20 +135,20 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          if gh release view "$TAG" --json assets >/tmp/existing-release.json 2>/dev/null; then
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets >/tmp/existing-release.json 2>/dev/null; then
             existing_count="$(jq '.assets | length' /tmp/existing-release.json)"
             if [[ "$existing_count" -gt 0 ]]; then
               echo "Release $TAG already has $existing_count published asset(s). Published release archives are immutable for Homebrew checksum pinning; cut a new version tag instead." >&2
               exit 1
             fi
-            gh release upload "$TAG" \
+            gh release upload "$TAG" -R "$GITHUB_REPOSITORY" \
               "dist/release/dispatch-v${VERSION}-darwin-arm64.tar.gz" \
               "dist/release/dispatch-v${VERSION}-darwin-x64.tar.gz" \
               "dist/release/dispatch-v${VERSION}-linux-arm64.tar.gz" \
               "dist/release/dispatch-v${VERSION}-linux-x64.tar.gz" \
               "dist/release/dispatch-${TAG}-SHA256SUMS"
           else
-            gh release create "$TAG" --verify-tag \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag \
               "dist/release/dispatch-v${VERSION}-darwin-arm64.tar.gz" \
               "dist/release/dispatch-v${VERSION}-darwin-x64.tar.gz" \
               "dist/release/dispatch-v${VERSION}-linux-arm64.tar.gz" \
