@@ -62,7 +62,7 @@ const activeManagedBlockIds = (
 
 const hostIdSchema = z
   .string()
-  .regex(/^ho_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+  .regex(/^(ho|st)_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
   .describe('Exact host with an existing Dispatch-owned Rex workspace');
 
 const attachInput = z.object({

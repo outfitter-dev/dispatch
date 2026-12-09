@@ -19,7 +19,7 @@ import type { DeliveryAttempt } from '../store/inbox/index.js';
 
 const hostIdInput = z
   .string()
-  .regex(/^ho_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+  .regex(/^(ho|st)_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
   .describe('Exact canonical ID of the local host performing delivery');
 
 const deliver = async (

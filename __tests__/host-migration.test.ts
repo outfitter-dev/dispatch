@@ -4,12 +4,21 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { executeTrail } from '@ontrails/core';
+
+import { createOutpostWakeBridgeHandler } from '../src/events/outpost-bridge.js';
+import type { OutpostWakeDeliverable } from '../src/events/outpost-bridge.js';
+import { signStandardWebhook } from '../src/events/webhooks.js';
+import { openInvocationLedger } from '../src/hosted/ledger.js';
+import { identityStoreResource } from '../src/services/identity.js';
 import {
   defaultIdentityStoreDependencies,
   openIdentityDatabase,
 } from '../src/store/identity/database.js';
+import { normalizeLegacyStationIntentJson } from '../src/store/identity/host-migration.js';
 import { validateIdentityId } from '../src/store/identity/ids.js';
 import { IdentityStore } from '../src/store/identity/store.js';
+import { agentRegister } from '../src/trails/agent-admin.js';
 
 const tempDirs: string[] = [];
 
@@ -62,6 +71,54 @@ const createLegacyStationDatabase = (dbPath: string): void => {
         FOREIGN KEY(station_id) REFERENCES stations(id),
         FOREIGN KEY(station_id, provider, parent_id)
           REFERENCES conversations(station_id, provider, id)
+      ) STRICT;
+
+      CREATE TABLE native_keys (
+        station_id TEXT NOT NULL,
+        provider TEXT NOT NULL CHECK(provider IN ('claude', 'codex', 'antigravity')),
+        profile_key TEXT NOT NULL,
+        native_conversation_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        first_seen_at TEXT NOT NULL,
+        PRIMARY KEY(station_id, provider, profile_key, native_conversation_id),
+        UNIQUE(station_id, provider, profile_key, native_conversation_id, conversation_id),
+        FOREIGN KEY(station_id) REFERENCES stations(id),
+        FOREIGN KEY(station_id, provider, conversation_id)
+          REFERENCES conversations(station_id, provider, id)
+      ) STRICT;
+
+      CREATE TABLE aliases (
+        station_id TEXT NOT NULL,
+        provider TEXT NOT NULL CHECK(provider IN ('claude', 'codex', 'antigravity')),
+        alias_norm TEXT NOT NULL,
+        alias_display TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY(station_id, provider, alias_norm),
+        FOREIGN KEY(station_id) REFERENCES stations(id),
+        FOREIGN KEY(station_id, provider, conversation_id)
+          REFERENCES conversations(station_id, provider, id)
+      ) STRICT;
+
+      CREATE TABLE runtime_bindings (
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        generation INTEGER NOT NULL CHECK(generation > 0),
+        station_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        profile_key TEXT NOT NULL,
+        native_conversation_id TEXT NOT NULL,
+        rex_server TEXT,
+        rex_instance_id TEXT,
+        rex_session_id TEXT,
+        rex_block_id TEXT,
+        process_pid INTEGER,
+        authority TEXT NOT NULL CHECK(authority IN ('observe', 'manage')),
+        bound_at TEXT NOT NULL,
+        ended_at TEXT,
+        is_current INTEGER NOT NULL CHECK(is_current IN (0, 1)),
+        PRIMARY KEY(conversation_id, generation),
+        FOREIGN KEY(station_id, provider, profile_key, native_conversation_id, conversation_id)
+          REFERENCES native_keys(station_id, provider, profile_key, native_conversation_id, conversation_id)
       ) STRICT;
 
       CREATE TABLE worker_event_cursors (
@@ -145,6 +202,119 @@ describe('Migration 9: station-to-host schema migration (DIS-160)', () => {
       ).not.toBeNull();
     } finally {
       db.close();
+    }
+  });
+
+  test('Trails inputs accept migrated st_ host IDs, intents normalize stationId, Outpost bridge accepts legacy webhooks, and hosted ledger migrates /stations/ scope', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dispatch-host-compat-'));
+    tempDirs.push(dir);
+    const dbPath = join(dir, 'legacy.sqlite');
+    createLegacyStationDatabase(dbPath);
+
+    const opened = openIdentityDatabase(dbPath);
+    const db = opened.unwrap();
+    try {
+      const store = new IdentityStore(db, defaultIdentityStoreDependencies);
+      const registered = await executeTrail(
+        agentRegister,
+        {
+          hostId: 'st_0123456789abcdefghjkmnpqrs',
+          nativeSessionId: '11111111-1111-4111-8111-111111111111',
+          operatorReference: 'migration-test',
+          profileKey: 'default',
+          provider: 'codex',
+        },
+        { resources: { [identityStoreResource.id]: store } }
+      );
+      expect(registered.isOk()).toBe(true);
+    } finally {
+      db.close();
+    }
+
+    // Legacy launch intent JSON normalizes top-level and nested workspace stationId -> hostId
+    const legacyIntent = JSON.stringify({
+      target: {
+        stationId: 'st_0123456789abcdefghjkmnpqrs',
+        workspace: {
+          server: 'local',
+          stationId: 'st_0123456789abcdefghjkmnpqrs',
+        },
+      },
+    });
+    const newIntent = JSON.stringify({
+      target: {
+        hostId: 'st_0123456789abcdefghjkmnpqrs',
+        workspace: { hostId: 'st_0123456789abcdefghjkmnpqrs', server: 'local' },
+      },
+    });
+    expect(normalizeLegacyStationIntentJson(legacyIntent)).toBe(
+      normalizeLegacyStationIntentJson(newIntent)
+    );
+
+    // Outpost wake bridge accepts signed pre-upgrade webhook envelope carrying stationId
+    const secret = `whsec_${Buffer.from('0123456789abcdef0123456789abcdef').toString('base64')}`;
+    const rawBody = JSON.stringify({
+      blockId: 'blk-1',
+      completionSeq: 2,
+      conversationId: 'rs_0123456789abcdefghjkmnpqrs',
+      correlationId: 'corr-1',
+      detail: {},
+      eventId: 'evt-legacy-1',
+      kind: 'session.turn_stopped',
+      occurredAt: '2026-12-09T00:00:00.000Z',
+      provider: 'codex',
+      schemaVersion: 1,
+      stationId: 'st_0123456789abcdefghjkmnpqrs',
+    });
+    const timestampSec = Math.floor(Date.now() / 1000);
+    const sig = signStandardWebhook({
+      payload: rawBody,
+      secret,
+      timestampSec,
+      webhookId: 'msg_legacy_1',
+    });
+    const delivered: OutpostWakeDeliverable[] = [];
+    const bridge = createOutpostWakeBridgeHandler({
+      onWake: (wake) => {
+        delivered.push(wake);
+      },
+      secret,
+    });
+    const res = await bridge(
+      new Request('http://127.0.0.1/wake', {
+        body: rawBody,
+        headers: {
+          'content-type': 'application/json',
+          'webhook-id': 'msg_legacy_1',
+          'webhook-signature': sig,
+          'webhook-timestamp': String(timestampSec),
+        },
+        method: 'POST',
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]?.hostId).toBe('st_0123456789abcdefghjkmnpqrs');
+
+    // Hosted invocation ledger migrates /stations/<id> scope rows to /hosts/<id>
+    const ledgerPath = join(dir, 'ledger.sqlite');
+    const oldLedger = openInvocationLedger(
+      ledgerPath,
+      'https://gw.example.com/stations/st_0123456789abcdefghjkmnpqrs'
+    );
+    oldLedger.admit('inv-1');
+    oldLedger.approve('inv-1', () => '{"ok":true}');
+    oldLedger.close();
+
+    const newLedger = openInvocationLedger(
+      ledgerPath,
+      'https://gw.example.com/hosts/st_0123456789abcdefghjkmnpqrs'
+    );
+    try {
+      expect(newLedger.wasExecuted('inv-1')).toBe(true);
+      expect(newLedger.pendingAck()).toBe('inv-1');
+    } finally {
+      newLedger.close();
     }
   });
 });

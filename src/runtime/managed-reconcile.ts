@@ -2,6 +2,7 @@ import * as Trails from '@ontrails/core';
 import { z } from 'zod';
 
 import { internalError } from '../store/identity/errors.js';
+import { normalizeLegacyStationIntentJson } from '../store/identity/host-migration.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import type {
   ManagedLaunchTarget,
@@ -234,7 +235,7 @@ export const reconcileManagedLaunches = (
       if (launch.receipt !== null) {
         try {
           const { target }: { target: ManagedLaunchTarget } = JSON.parse(
-            launch.intent
+            normalizeLegacyStationIntentJson(launch.intent)
           );
           const receipt: unknown = JSON.parse(launch.receipt);
           const runtime = runtimeSchema.safeParse(receipt);

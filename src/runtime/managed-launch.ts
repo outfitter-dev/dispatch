@@ -8,6 +8,7 @@ import {
 } from '../admin/validation.js';
 import { internalError } from '../store/identity/errors.js';
 import { managedLaunchReservation } from '../store/identity/launch-reservation.js';
+import { normalizeLegacyStationIntentJson } from '../store/identity/host-migration.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import type { RuntimeBinding } from '../store/identity/types.js';
 import { transactionResult } from '../store/identity/transaction.js';
@@ -144,7 +145,8 @@ const replayLaunch = (
   client: ManagedLaunchClient
 ): Trails.Result<ManagedLaunchReceipt, Trails.TrailsError> => {
   if (
-    existing.intent !== intent ||
+    normalizeLegacyStationIntentJson(existing.intent) !==
+      normalizeLegacyStationIntentJson(intent) ||
     existing.state !== 'ready' ||
     existing.receipt === null ||
     binding?.generation !== target.generation ||

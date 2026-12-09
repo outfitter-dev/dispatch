@@ -38,6 +38,22 @@ export const openInvocationLedger = (path: string, gateway: string) => {
         CHECK (acknowledged = 0 OR result IS NOT NULL)
       ) STRICT
     `);
+    const legacyGateway = gateway.includes('/hosts/')
+      ? gateway.replace('/hosts/', '/stations/')
+      : null;
+    if (legacyGateway !== null && legacyGateway !== gateway) {
+      database
+        .transaction(() => {
+          database.run(
+            'INSERT OR IGNORE INTO hosted_probes (gateway, id, result, acknowledged) SELECT ?, id, result, acknowledged FROM hosted_probes WHERE gateway = ?',
+            [gateway, legacyGateway]
+          );
+          database.run('DELETE FROM hosted_probes WHERE gateway = ?', [
+            legacyGateway,
+          ]);
+        })
+        .immediate();
+    }
   } catch (error) {
     database.close();
     throw error;

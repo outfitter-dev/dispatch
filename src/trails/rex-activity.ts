@@ -17,7 +17,7 @@ import { internalError } from '../store/identity/errors.js';
 const host = z.object({
   hostId: z
     .string()
-    .regex(/^ho_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+    .regex(/^(ho|st)_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
     .describe('Host with a Dispatch-owned Rex workspace'),
 });
 const activityOutput = z.object({

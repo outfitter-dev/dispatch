@@ -17,7 +17,7 @@ import { normalizeAlias } from '../store/identity/ids.js';
 const namedActor = z.object({
   hostId: z
     .string()
-    .regex(/^ho_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+    .regex(/^(ho|st)_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
     .describe('Exact Dispatch host ID'),
   name: z
     .string()

@@ -75,6 +75,60 @@ const renameStationIdColumns = (database: Database): void => {
   }
 };
 
+const normalizeLegacyStationJsonValue = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map(normalizeLegacyStationJsonValue);
+  }
+  if (value !== null && typeof value === 'object') {
+    const normalized: Record<string, unknown> = {};
+    for (const [key, entryValue] of Object.entries(
+      value as Record<string, unknown>
+    )) {
+      const targetKey = key === 'stationId' ? 'hostId' : key;
+      if (key === 'stationId' && 'hostId' in normalized) {
+        continue;
+      }
+      normalized[targetKey] = normalizeLegacyStationJsonValue(entryValue);
+    }
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(normalized).toSorted()) {
+      sorted[key] = normalized[key];
+    }
+    return sorted;
+  }
+  return value;
+};
+
+export const normalizeLegacyStationIntentJson = (raw: string): string => {
+  try {
+    return JSON.stringify(normalizeLegacyStationJsonValue(JSON.parse(raw)));
+  } catch {
+    return raw;
+  }
+};
+
+const normalizeLaunchIntentColumns = (database: Database): void => {
+  for (const table of ['managed_rex_launches', 'managed_codex_starts']) {
+    if (!tableExists(database, table)) {
+      continue;
+    }
+    const rows = database
+      .query<{ intent: string; rowid: number }, []>(
+        `SELECT rowid, intent FROM ${table} WHERE intent LIKE '%"stationId"%'`
+      )
+      .all();
+    for (const row of rows) {
+      const normalized = normalizeLegacyStationIntentJson(row.intent);
+      if (normalized !== row.intent) {
+        database.run(`UPDATE ${table} SET intent = ? WHERE rowid = ?`, [
+          normalized,
+          row.rowid,
+        ]);
+      }
+    }
+  }
+};
+
 /**
  * Migration 9 (DIS-160): losslessly migrates legacy `stations` tables and
  * `station_id` columns to `hosts` and `host_id`, keeping legacy `st_` host
@@ -99,6 +153,7 @@ export const migrateStationToHost = (database: Database): void => {
           database.run('ALTER TABLE stations RENAME TO hosts');
         }
         renameStationIdColumns(database);
+        normalizeLaunchIntentColumns(database);
         if (tableExists(database, 'hosts')) {
           database.run('PRAGMA legacy_alter_table = ON');
           try {

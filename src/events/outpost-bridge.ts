@@ -9,26 +9,36 @@ import type { WebhookEnvelope } from './webhooks.js';
 
 export const DEFAULT_MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 
-const webhookEnvelopeSchema = z.object({
-  blockId: z.string().nullable(),
-  completionSeq: z.number().int().nonnegative().nullable(),
-  conversationId: z.string().nullable(),
-  correlationId: z.string().nullable(),
-  detail: z.record(z.string(), z.unknown()),
-  eventId: z.string().min(1),
-  hostId: z.string().min(1),
-  kind: z.enum([
-    'session.started',
-    'session.working',
-    'session.turn_stopped',
-    'session.blocked',
-    'session.replied',
-    'session.exited',
-  ]),
-  occurredAt: z.string().min(1),
-  provider: z.string().nullable(),
-  schemaVersion: z.literal(1),
-});
+const webhookEnvelopeSchema = z
+  .object({
+    blockId: z.string().nullable(),
+    completionSeq: z.number().int().nonnegative().nullable(),
+    conversationId: z.string().nullable(),
+    correlationId: z.string().nullable(),
+    detail: z.record(z.string(), z.unknown()),
+    eventId: z.string().min(1),
+    hostId: z.string().min(1).optional(),
+    kind: z.enum([
+      'session.started',
+      'session.working',
+      'session.turn_stopped',
+      'session.blocked',
+      'session.replied',
+      'session.exited',
+    ]),
+    occurredAt: z.string().min(1),
+    provider: z.string().nullable(),
+    schemaVersion: z.literal(1),
+    stationId: z.string().min(1).optional(),
+  })
+  .refine(
+    (value) => value.hostId !== undefined || value.stationId !== undefined,
+    { message: 'Expected hostId (or legacy stationId) in webhook envelope' }
+  )
+  .transform(({ stationId, hostId, ...rest }) => ({
+    ...rest,
+    hostId: hostId ?? (stationId as string),
+  }));
 
 export type OutpostWakeDeliverable = Readonly<{
   correlationId: string | null;

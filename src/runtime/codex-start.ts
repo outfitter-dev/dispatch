@@ -11,6 +11,7 @@ import { authorizeAgent, registerAgent } from '../admin/store.js';
 import { normalizeOperatorReference } from '../admin/validation.js';
 import { readProviderSessionEnv } from '../hooks/environment.js';
 import { internalError } from '../store/identity/errors.js';
+import { normalizeLegacyStationIntentJson } from '../store/identity/host-migration.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import type { RexLaunchPlacement, RexLaunchReceipt } from './managed-launch.js';
 import { migrateManagedLaunches } from './managed-launch-schema.js';
@@ -525,7 +526,11 @@ const reserveOrReplayColdStart = (
     .get(request.hostId, request.idempotencyKey);
 
   if (existing !== null) {
-    if (existing.intent !== intent || existing.block_id === null) {
+    if (
+      normalizeLegacyStationIntentJson(existing.intent) !==
+        normalizeLegacyStationIntentJson(intent) ||
+      existing.block_id === null
+    ) {
       return Trails.Result.err(
         new Trails.ConflictError(
           'Cold-start idempotency key already exists with different or unresolved parameters'
