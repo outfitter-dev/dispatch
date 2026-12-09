@@ -32,6 +32,14 @@ A second isolated trial upgraded a pre-policy database, held its retained exited
 
 [DIS-127](https://linear.app/outfitter/issue/DIS-127) covers opt-in stopping of live idle agents.
 
+## Capability discovery, event streaming, and transfer-safe reconciliation
+
+[DIS-141](https://linear.app/outfitter/issue/DIS-141) adds runtime Rex capability discovery (`help.all` + `server.status`), a persistent `rex events --all --json` NDJSON consumer with automatic reconnect on server restart, and cross-session transfer-safe reconciliation.
+
+- **Capability discovery (`src/runtime/rex-capabilities.ts`)**: Reads the connected Rex server's `help.all` contract at runtime alongside `server.status` and CLI/Lua probes so `1.0.2-preview` capabilities (`rex send --submit`, `rex.exec.session`, live-screen `com.superlogical.terminal.format` region arguments) are gated cleanly while preserving full compatibility with `rex 1.0.1` (API revision 31).
+- **Persistent event stream (`src/runtime/rex-events.ts`)**: Streams `rex events --all --json` (`block_closed`, `block_created`, `window_closed`, `window_created`, `program_status_changed`, `program_resume_changed`, `child_exited`, `process_changed`, and session/client lifecycle events) with chunk-safe NDJSON framing and bounded exponential-backoff reconnect when the Rex server restarts.
+- **Transfer-safe exit corroboration (`src/runtime/rex-event-reconciler.ts`, `src/runtime/managed-reconcile.ts`)**: Because `session.transfer_window` emits `block_closed` on the source session and `block_created` on the destination while keeping the same `block_id`, `window_id`, and live process running, Dispatch never marks a launch closed from a single-session `block_closed` event alone. It corroborates cross-session `session.list_blocks` and process identity across all sessions on the server instance, preserves the active binding when the window moved sessions, and resolves live follow-up routing via `target.resolve` (with cross-session `session.list_blocks` fallback).
+
 ## Interactive Antigravity activity
 
 [DIS-134](https://linear.app/outfitter/issue/DIS-134) adds a CLI roster for interactive `agy` panes in a station's recorded Dispatch-owned Rex session. Each invocation reads a fresh snapshot. It reports the active process and its native terminal status, including when it is working, waiting for input, ready, or exited. A live `agy` process without a matching report shows `unknown`. Dispatch checks the process named by a retained status report before showing an exit. An interactive shell can remain running after its foreground agent exits. The roster includes timestamps and the kind of attention requested, and omits the terminal text and prompt contents.
