@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 
 import * as Trails from '@ontrails/core';
@@ -246,15 +247,64 @@ export const validateWebhookTargetUrl = (
   return Trails.Result.ok(parsed);
 };
 
-const decodeWebhookSecret = (secret: string): Buffer => {
-  if (secret.startsWith('whsec_')) {
-    return Buffer.from(secret.slice('whsec_'.length), 'base64');
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
+export const MIN_WEBHOOK_SECRET_BYTES = 16;
+
+/**
+ * Validates and decodes a Standard Webhooks signing secret (`whsec_<base64>`
+ * or raw UTF-8 secret), requiring at least 16 decoded bytes (128 bits) so
+ * malformed `whsec_` values can never silently yield an empty HMAC key.
+ */
+export const validateWebhookSecret = (
+  secret: string
+): Trails.Result<Buffer, Trails.ValidationError> => {
+  const trimmed = secret.trim();
+  if (trimmed.length === 0) {
+    return Trails.Result.err(
+      new Trails.ValidationError('Webhook signing secret must not be empty')
+    );
   }
-  return Buffer.from(secret, 'utf-8');
+  if (trimmed.startsWith('whsec_')) {
+    const rawB64 = trimmed.slice('whsec_'.length);
+    if (
+      rawB64.length === 0 ||
+      rawB64.length % 4 !== 0 ||
+      !BASE64_PATTERN.test(rawB64)
+    ) {
+      return Trails.Result.err(
+        new Trails.ValidationError(
+          'Malformed whsec_ webhook signing secret: expected valid base64'
+        )
+      );
+    }
+    const decoded = Buffer.from(rawB64, 'base64');
+    if (decoded.byteLength < MIN_WEBHOOK_SECRET_BYTES) {
+      return Trails.Result.err(
+        new Trails.ValidationError(
+          `Decoded whsec_ webhook secret must be at least ${MIN_WEBHOOK_SECRET_BYTES} bytes`
+        )
+      );
+    }
+    return Trails.Result.ok(decoded);
+  }
+  const rawBytes = Buffer.from(trimmed, 'utf-8');
+  if (rawBytes.byteLength < MIN_WEBHOOK_SECRET_BYTES) {
+    return Trails.Result.err(
+      new Trails.ValidationError(
+        `Webhook signing secret must be at least ${MIN_WEBHOOK_SECRET_BYTES} bytes`
+      )
+    );
+  }
+  return Trails.Result.ok(rawBytes);
 };
 
-export const stableWebhookId = (eventId: string): string => {
-  const hash = createHash('sha256').update(eventId, 'utf-8').digest('hex');
+export const stableWebhookId = (
+  eventId: string,
+  stationId?: string
+): string => {
+  const canonical =
+    stationId === undefined ? eventId : JSON.stringify([stationId, eventId]);
+  const hash = createHash('sha256').update(canonical, 'utf-8').digest('hex');
   return `msg_${hash.slice(0, 24)}`;
 };
 
@@ -264,9 +314,12 @@ export const signStandardWebhook = (input: {
   timestampSec: number;
   webhookId: string;
 }): string => {
-  const key = decodeWebhookSecret(input.secret);
+  const key = validateWebhookSecret(input.secret);
+  if (key.isErr()) {
+    throw key.error;
+  }
   const signedContent = `${input.webhookId}.${input.timestampSec}.${input.payload}`;
-  const digest = createHmac('sha256', key)
+  const digest = createHmac('sha256', key.value)
     .update(signedContent, 'utf-8')
     .digest('base64');
   return `v1,${digest}`;
@@ -288,6 +341,10 @@ export const verifyStandardWebhookSignature = (input: {
   ) {
     return false;
   }
+  const keyResult = validateWebhookSecret(input.secret);
+  if (keyResult.isErr()) {
+    return false;
+  }
   const timestampSec = Number.parseInt(input.timestampHeader, 10);
   if (!Number.isSafeInteger(timestampSec) || timestampSec <= 0) {
     return false;
@@ -297,12 +354,10 @@ export const verifyStandardWebhookSignature = (input: {
   if (Math.abs(nowSec - timestampSec) > tolerance) {
     return false;
   }
-  const expected = signStandardWebhook({
-    payload: input.payload,
-    secret: input.secret,
-    timestampSec,
-    webhookId: input.webhookIdHeader,
-  });
+  const signedContent = `${input.webhookIdHeader}.${timestampSec}.${input.payload}`;
+  const expected = `v1,${createHmac('sha256', keyResult.value)
+    .update(signedContent, 'utf-8')
+    .digest('base64')}`;
   const expectedBuf = Buffer.from(expected, 'utf-8');
   // Standard Webhooks allows space-separated signatures for key rotation.
   const candidates = input.signatureHeader.trim().split(/\s+/);
@@ -355,11 +410,16 @@ export type WebhookFetchFn = (
   init: RequestInit
 ) => Promise<Response>;
 
+export type WebhookDnsLookupFn = (
+  hostname: string
+) => Promise<readonly Readonly<{ address: string; family: number }>[]>;
+
 export type LifecycleWebhookEmitterOptions = Readonly<{
   baseBackoffMs?: number;
   clock?: () => Date;
   database: Database;
   fetchFn?: WebhookFetchFn;
+  lookupFn?: WebhookDnsLookupFn;
   maxAttempts?: number;
   maxBackoffMs?: number;
   targets: readonly WebhookTargetConfig[];
@@ -376,6 +436,77 @@ export interface LifecycleWebhookEmitter {
   listDeliveries(limit?: number): readonly WebhookDeliveryRecord[];
 }
 
+const isBlockedResolvedAddress = (
+  address: string,
+  family: number,
+  allowPrivateNetwork: boolean
+): boolean => {
+  const bare = address.replaceAll(/^\[|\]$/g, '').toLowerCase();
+  if (family === 4 || isIP(bare) === 4) {
+    // A public DNS name must never resolve to loopback (127.0.0.0/8) or blocked ranges.
+    const firstOctet = Number.parseInt(bare.split('.')[0] ?? '', 10);
+    if (firstOctet === 127) {
+      return true;
+    }
+    return isBlockedIpv4(bare, allowPrivateNetwork);
+  }
+  if (bare === '::1' || bare.startsWith('::ffff:127.')) {
+    return true;
+  }
+  if (bare.startsWith('::ffff:')) {
+    const mappedV4 = bare.slice('::ffff:'.length);
+    if (isIP(mappedV4) === 4) {
+      return isBlockedIpv4(mappedV4, allowPrivateNetwork);
+    }
+  }
+  return isBlockedIpv6(bare, allowPrivateNetwork);
+};
+
+const verifyResolvedTargetDns = async (
+  targetUrl: string,
+  allowPrivateNetwork: boolean,
+  lookupFn: WebhookDnsLookupFn
+): Promise<Trails.Result<void, Trails.ValidationError>> => {
+  const parsed = new URL(targetUrl);
+  const bareHost = parsed.hostname.replaceAll(/^\[|\]$/g, '');
+  if (isLoopbackHostname(parsed.hostname) || isIP(bareHost) !== 0) {
+    return Trails.Result.ok();
+  }
+  let records: readonly Readonly<{ address: string; family: number }>[];
+  try {
+    records = await lookupFn(bareHost);
+  } catch (error) {
+    return Trails.Result.err(
+      new Trails.ValidationError(
+        `DNS resolution failed for webhook host "${bareHost}": ${error instanceof Error ? error.message : String(error)}`
+      )
+    );
+  }
+  if (records.length === 0) {
+    return Trails.Result.err(
+      new Trails.ValidationError(
+        `Webhook host "${bareHost}" resolved to no IP addresses`
+      )
+    );
+  }
+  for (const record of records) {
+    if (
+      isBlockedResolvedAddress(
+        record.address,
+        record.family,
+        allowPrivateNetwork
+      )
+    ) {
+      return Trails.Result.err(
+        new Trails.ValidationError(
+          `Webhook host "${bareHost}" resolved to disallowed address "${record.address}"`
+        )
+      );
+    }
+  }
+  return Trails.Result.ok();
+};
+
 /**
  * Durable Standard Webhooks emitter with stable `webhook-id` deduplication,
  * bounded exponential backoff on 5xx/network errors, immediate terminal stop on
@@ -386,12 +517,9 @@ export const createLifecycleWebhookEmitter = (
 ): Trails.Result<LifecycleWebhookEmitter, Trails.ValidationError> => {
   const validatedTargets = new Map<string, WebhookTargetConfig>();
   for (const target of options.targets) {
-    if (target.secret.trim().length < 16) {
-      return Trails.Result.err(
-        new Trails.ValidationError(
-          'Webhook signing secret must be at least 16 characters'
-        )
-      );
+    const validSecret = validateWebhookSecret(target.secret);
+    if (validSecret.isErr()) {
+      return validSecret;
     }
     const valid = validateWebhookTargetUrl(target.url, {
       allowPrivateNetwork: target.allowPrivateNetwork,
@@ -409,6 +537,9 @@ export const createLifecycleWebhookEmitter = (
   const clock = options.clock ?? (() => new Date());
   const fetchFn: WebhookFetchFn =
     options.fetchFn ?? ((url, init) => fetch(url, init));
+  const lookupFn: WebhookDnsLookupFn =
+    options.lookupFn ??
+    (async (hostname) => await dnsLookup(hostname, { all: true }));
   const maxAttempts = Math.max(
     1,
     options.maxAttempts ?? DEFAULT_WEBHOOK_MAX_ATTEMPTS
@@ -430,7 +561,7 @@ export const createLifecycleWebhookEmitter = (
     if (!NORMALIZED_WEBHOOK_EVENT_KINDS.has(event.kind)) {
       return 0;
     }
-    const webhookId = stableWebhookId(event.eventId);
+    const webhookId = stableWebhookId(event.eventId, event.stationId);
     const payloadJson = JSON.stringify(buildWebhookEnvelope(event));
     const nowIso = clock().toISOString();
     let inserted = 0;
@@ -473,6 +604,22 @@ export const createLifecycleWebhookEmitter = (
       timestampSec,
       webhookId: row.webhook_id,
     });
+
+    const dnsCheck = await verifyResolvedTargetDns(
+      target.url,
+      target.allowPrivateNetwork === true,
+      lookupFn
+    );
+    if (dnsCheck.isErr()) {
+      options.database.run(
+        `UPDATE webhook_deliveries
+         SET status = 'failed_terminal', attempts = ?, last_http_status = NULL,
+             last_error = ?
+         WHERE webhook_id = ? AND target_url = ?`,
+        [nextAttempts, dnsCheck.error.message, row.webhook_id, row.target_url]
+      );
+      return 'failed_terminal';
+    }
 
     let httpStatus: number | null = null;
     let errorMessage: string | null = null;
@@ -560,15 +707,22 @@ export const createLifecycleWebhookEmitter = (
     failedTerminal: number;
     retried: number;
   }> => {
+    const activeUrls = [...validatedTargets.keys()];
+    if (activeUrls.length === 0) {
+      return { delivered: 0, failedTerminal: 0, retried: 0 };
+    }
     const nowIso = clock().toISOString();
+    const placeholders = activeUrls.map(() => '?').join(', ');
     const due = options.database
-      .query<DeliveryDbRow, [string]>(
+      .query<DeliveryDbRow, (number | string)[]>(
         `SELECT * FROM webhook_deliveries
-         WHERE status = 'pending' AND next_attempt_at <= ?
+         WHERE status = 'pending'
+           AND next_attempt_at <= ?
+           AND target_url IN (${placeholders})
          ORDER BY next_attempt_at ASC, created_at ASC
          LIMIT 50`
       )
-      .all(nowIso);
+      .all(nowIso, ...activeUrls);
 
     let delivered = 0;
     let failedTerminal = 0;

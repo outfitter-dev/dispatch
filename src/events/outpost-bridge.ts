@@ -1,7 +1,13 @@
 import { z } from 'zod';
 
-import { verifyStandardWebhookSignature } from './webhooks.js';
+import {
+  DEFAULT_SIGNATURE_TOLERANCE_SEC,
+  validateWebhookSecret,
+  verifyStandardWebhookSignature,
+} from './webhooks.js';
 import type { WebhookEnvelope } from './webhooks.js';
+
+export const DEFAULT_MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 
 const webhookEnvelopeSchema = z.object({
   blockId: z.string().nullable(),
@@ -88,14 +94,51 @@ export const formatOutpostWakeDeliverable = (
 });
 
 export type OutpostWakeBridgeOptions = Readonly<{
+  maxBodyBytes?: number;
   nowSec?: () => number;
   onWake: (wake: OutpostWakeDeliverable) => void | Promise<void>;
   secret: string;
   toleranceSec?: number;
 }>;
 
+const readBoundedBody = async (
+  request: Request,
+  maxBodyBytes: number
+): Promise<Readonly<{ ok: true; text: string }> | Readonly<{ ok: false }>> => {
+  if (request.body === null) {
+    return { ok: true, text: '' };
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBodyBytes) {
+        await reader.cancel();
+        return { ok: false };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder('utf-8').decode(merged) };
+};
+
 /**
  * HTTP request handler implementing the Outpost wake bridge receiver:
+ * validates Standard Webhooks headers and body size BEFORE buffering,
  * verifies Standard Webhooks signatures (`webhook-id`, `webhook-timestamp`,
  * `webhook-signature`), parses the normalized Dispatch lifecycle envelope,
  * deduplicates by `webhook-id`, and dispatches an Outpost SEP-3415 wake.
@@ -104,23 +147,58 @@ export const createOutpostWakeBridgeHandler = (
   options: OutpostWakeBridgeOptions
 ): ((request: Request) => Promise<Response>) => {
   const seenWebhookIds = new Set<string>();
+  const maxBodyBytes = Math.max(
+    1024,
+    options.maxBodyBytes ?? DEFAULT_MAX_WEBHOOK_BODY_BYTES
+  );
+  const toleranceSec = options.toleranceSec ?? DEFAULT_SIGNATURE_TOLERANCE_SEC;
+  const secretValid = validateWebhookSecret(options.secret).isOk();
 
   return async (request: Request): Promise<Response> => {
     if (request.method !== 'POST') {
       return Response.json({ error: 'method_not_allowed' }, { status: 405 });
     }
-    const rawBody = await request.text();
+    // Fail fast on missing/stale signature headers or invalid secret BEFORE buffering the body.
     const webhookId = request.headers.get('webhook-id');
+    const timestampHeader = request.headers.get('webhook-timestamp');
+    const signatureHeader = request.headers.get('webhook-signature');
+    if (!secretValid || !webhookId || !timestampHeader || !signatureHeader) {
+      return Response.json({ error: 'invalid_signature' }, { status: 401 });
+    }
+    const timestampSec = Number.parseInt(timestampHeader, 10);
+    const nowSec = options.nowSec?.() ?? Math.floor(Date.now() / 1000);
+    if (
+      !Number.isSafeInteger(timestampSec) ||
+      timestampSec <= 0 ||
+      Math.abs(nowSec - timestampSec) > toleranceSec
+    ) {
+      return Response.json({ error: 'invalid_signature' }, { status: 401 });
+    }
+
+    const contentLengthRaw = request.headers.get('content-length');
+    if (contentLengthRaw !== null) {
+      const declaredBytes = Number.parseInt(contentLengthRaw, 10);
+      if (Number.isFinite(declaredBytes) && declaredBytes > maxBodyBytes) {
+        return Response.json({ error: 'payload_too_large' }, { status: 413 });
+      }
+    }
+
+    const bodyResult = await readBoundedBody(request, maxBodyBytes);
+    if (!bodyResult.ok) {
+      return Response.json({ error: 'payload_too_large' }, { status: 413 });
+    }
+    const rawBody = bodyResult.text;
+
     const verified = verifyStandardWebhookSignature({
-      nowSec: options.nowSec?.(),
+      nowSec,
       payload: rawBody,
       secret: options.secret,
-      signatureHeader: request.headers.get('webhook-signature'),
-      timestampHeader: request.headers.get('webhook-timestamp'),
-      toleranceSec: options.toleranceSec,
+      signatureHeader,
+      timestampHeader,
+      toleranceSec,
       webhookIdHeader: webhookId,
     });
-    if (!verified || webhookId === null) {
+    if (!verified) {
       return Response.json({ error: 'invalid_signature' }, { status: 401 });
     }
     let parsedJson: unknown;

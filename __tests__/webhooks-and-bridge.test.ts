@@ -3,6 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import * as Trails from '@ontrails/core';
+
+import { registerAgent } from '../src/admin/store.js';
 import { createClaudeLifecycleChannelShim } from '../src/channel/lifecycle-channel.js';
 import type { ClaudeLifecycleChannelNotification } from '../src/channel/lifecycle-channel.js';
 import { startWorkerDaemon } from '../src/daemon/worker-daemon.js';
@@ -13,11 +16,14 @@ import {
   createLifecycleWebhookEmitter,
   signStandardWebhook,
   stableWebhookId,
+  validateWebhookSecret,
   validateWebhookTargetUrl,
   verifyStandardWebhookSignature,
 } from '../src/events/webhooks.js';
 import { appendHookRecord } from '../src/hooks/capture.js';
+import { recordWorkerOwnership } from '../src/runtime/worker-ownership.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
+import { createInboxStore } from '../src/store/inbox/store.js';
 
 const WHSEC_SECRET = `whsec_${Buffer.from('dispatch-webhook-signing-secret-32b').toString('base64')}`;
 const CODEX_UUID = '018f1f04-95d1-7b31-b90f-fdfb913ad961';
@@ -355,6 +361,329 @@ describe('Signed Standard Webhooks, Outpost wake bridge, and Claude lifecycle ch
           },
         },
       });
+    } finally {
+      identity.close();
+      rmSync(hookDir, { force: true, recursive: true });
+    }
+  });
+
+  test('review regressions (DIS-148): active-target filtering, station-scoped webhook IDs, malformed secrets, DNS SSRF guard, and bridge header/body bounds', async () => {
+    // 1. Malformed / short whsec_ secrets fail closed everywhere.
+    expect(validateWebhookSecret('whsec_').isErr()).toBe(true);
+    expect(validateWebhookSecret('whsec_!!!not-base64!!!').isErr()).toBe(true);
+    expect(
+      validateWebhookSecret(
+        `whsec_${Buffer.from('short').toString('base64')}`
+      ).isErr()
+    ).toBe(true);
+    expect(
+      verifyStandardWebhookSignature({
+        nowSec: 1_765_000_000,
+        payload: '{}',
+        secret: 'whsec_!!!',
+        signatureHeader: 'v1,abc',
+        timestampHeader: '1765000000',
+        webhookIdHeader: 'msg_1',
+      })
+    ).toBe(false);
+
+    // 2. Two stations with the same local eventId produce distinct webhook IDs and both wake a shared bridge.
+    expect(stableWebhookId('obs:42', 'st_station_a')).not.toBe(
+      stableWebhookId('obs:42', 'st_station_b')
+    );
+
+    const wakes: OutpostWakeDeliverable[] = [];
+    const bridge = createOutpostWakeBridgeHandler({
+      maxBodyBytes: 2048,
+      nowSec: () => 1_765_000_000,
+      onWake: (wake) => {
+        wakes.push(wake);
+      },
+      secret: WHSEC_SECRET,
+    });
+
+    // 3. Bridge rejects missing headers BEFORE reading body stream and returns 413 on oversized bodies.
+    let bodyReadAttempted = false;
+    const unreadStream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          bodyReadAttempted = true;
+          controller.enqueue(new TextEncoder().encode('should never be read'));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 }
+    );
+    const noHeaderReq = new Request('http://127.0.0.1/webhooks/dispatch', {
+      body: unreadStream,
+      method: 'POST',
+    });
+    const noHeaderRes = await bridge(noHeaderReq);
+    expect(noHeaderRes.status).toBe(401);
+    expect(noHeaderReq.bodyUsed).toBe(false);
+    expect(bodyReadAttempted).toBe(false);
+
+    const oversizePayload = 'x'.repeat(4096);
+    const oversizeSig = signStandardWebhook({
+      payload: oversizePayload,
+      secret: WHSEC_SECRET,
+      timestampSec: 1_765_000_000,
+      webhookId: 'msg_oversize',
+    });
+    const oversizeRes = await bridge(
+      new Request('http://127.0.0.1/webhooks/dispatch', {
+        body: oversizePayload,
+        headers: {
+          'webhook-id': 'msg_oversize',
+          'webhook-signature': oversizeSig,
+          'webhook-timestamp': '1765000000',
+        },
+        method: 'POST',
+      })
+    );
+    expect(oversizeRes.status).toBe(413);
+
+    // 4. Shared bridge receives obs:42 from both station A and station B without collision.
+    const identity = openIdentityStore(':memory:').unwrap();
+    try {
+      const db = identity.databaseConnection();
+      const stationEmitter = createLifecycleWebhookEmitter({
+        clock: () => new Date(1_765_000_000 * 1000),
+        database: db,
+        fetchFn: (url, init) => bridge(new Request(url, init)),
+        targets: [{ secret: WHSEC_SECRET, url: 'http://127.0.0.1:9999/wake' }],
+      }).unwrap();
+      for (const stationId of ['st_alpha', 'st_beta']) {
+        stationEmitter.enqueue({
+          blockId: null,
+          completionSeq: 1,
+          conversationId: 'rs_worker',
+          correlationId: null,
+          detail: {},
+          eventId: 'obs:42',
+          kind: 'session.turn_stopped',
+          occurredAt: '2026-12-09T00:00:00.000Z',
+          provider: 'codex',
+          stationId,
+        });
+      }
+      const flushed = await stationEmitter.flushDue();
+      expect(flushed.delivered).toBe(2);
+      expect(wakes.map((w) => w.stationId)).toEqual(['st_alpha', 'st_beta']);
+
+      // 5. 55 retired pending rows for an old URL never starve the active replacement target.
+      const retiredEmitter = createLifecycleWebhookEmitter({
+        database: db,
+        targets: [
+          { secret: WHSEC_SECRET, url: 'http://127.0.0.1:9998/retired' },
+        ],
+      }).unwrap();
+      for (let i = 0; i < 55; i += 1) {
+        retiredEmitter.enqueue({
+          blockId: null,
+          completionSeq: null,
+          conversationId: null,
+          correlationId: null,
+          detail: {},
+          eventId: `retired:${String(i)}`,
+          kind: 'session.working',
+          occurredAt: '2026-12-09T00:00:00.000Z',
+          provider: 'codex',
+          stationId: 'st_alpha',
+        });
+      }
+      let activeHitCount = 0;
+      const replacementEmitter = createLifecycleWebhookEmitter({
+        database: db,
+        fetchFn: () => {
+          activeHitCount += 1;
+          return Promise.resolve(new Response('ok', { status: 200 }));
+        },
+        targets: [
+          { secret: WHSEC_SECRET, url: 'http://127.0.0.1:9997/active' },
+        ],
+      }).unwrap();
+      replacementEmitter.enqueue({
+        blockId: null,
+        completionSeq: 2,
+        conversationId: null,
+        correlationId: null,
+        detail: {},
+        eventId: 'fresh:1',
+        kind: 'session.turn_stopped',
+        occurredAt: '2026-12-09T00:01:00.000Z',
+        provider: 'codex',
+        stationId: 'st_alpha',
+      });
+      const replacementFlush = await replacementEmitter.flushDue();
+      expect(replacementFlush.delivered).toBe(1);
+      expect(activeHitCount).toBe(1);
+
+      // 6. DNS SSRF guard blocks DNS hostname resolving to private/metadata IP before calling fetchFn.
+      let ssrfFetchCalled = false;
+      const dnsEmitter = createLifecycleWebhookEmitter({
+        database: db,
+        fetchFn: () => {
+          ssrfFetchCalled = true;
+          return Promise.resolve(new Response('ok', { status: 200 }));
+        },
+        lookupFn: () => Promise.resolve([{ address: '10.0.0.42', family: 4 }]),
+        targets: [
+          { secret: WHSEC_SECRET, url: 'https://rebind.example.com/hook' },
+        ],
+      }).unwrap();
+      dnsEmitter.enqueue({
+        blockId: null,
+        completionSeq: 3,
+        conversationId: null,
+        correlationId: null,
+        detail: {},
+        eventId: 'ssrf:1',
+        kind: 'session.turn_stopped',
+        occurredAt: '2026-12-09T00:02:00.000Z',
+        provider: 'codex',
+        stationId: 'st_alpha',
+      });
+      const ssrfFlush = await dnsEmitter.flushDue();
+      expect(ssrfFlush.failedTerminal).toBe(1);
+      expect(ssrfFetchCalled).toBe(false);
+    } finally {
+      identity.close();
+    }
+  });
+
+  test('review regressions (DIS-148): restart resumes durable reply cursor, slow webhooks do not stall ticks, and Claude lifecycle shim is strictly observeOnly', async () => {
+    const hookDir = mkdtempSync(join(tmpdir(), 'dispatch-daemon-reg-'));
+    const dbPath = join(hookDir, 'dispatch.db');
+    const identity = openIdentityStore(dbPath).unwrap();
+    try {
+      const station = identity.ensureStation({ name: 'mini-reg' }).unwrap();
+      const operator = identity
+        .registerConversation({
+          nativeConversationId: '018f1f04-95d1-7b31-b90f-fdfb913ad980',
+          profileKey: 'dispatch-operator',
+          provider: 'codex',
+          stationId: station.id,
+        })
+        .unwrap().conversation;
+      const worker = registerAgent(identity, {
+        nativeSessionId: CODEX_UUID,
+        profileKey: 'default',
+        provider: 'codex',
+        stationId: station.id,
+      }).unwrap();
+      identity
+        .bindRuntime({
+          authority: 'manage',
+          conversationId: worker.canonicalConversationId,
+          expectedGeneration: 0,
+          nativeConversationId: CODEX_UUID,
+          profileKey: 'default',
+          provider: 'codex',
+          rexBlockId: 'block:codex-1',
+          rexInstanceId: 'inst:1',
+          rexServer: 'unix:///tmp/rex.sock',
+          rexSessionId: 'session:1',
+          stationId: station.id,
+        })
+        .unwrap();
+      recordWorkerOwnership(identity, {
+        childConversationId: worker.canonicalConversationId,
+        outliveParent: false,
+        parentConversationId: operator.id,
+        stationId: station.id,
+      }).unwrap();
+      const inbox = createInboxStore(identity).unwrap();
+
+      // 1. Start worker daemon #1 (initializes durable cursors) then stop it.
+      const slowDeliveries: string[] = [];
+      const emitter1 = createLifecycleWebhookEmitter({
+        database: identity.databaseConnection(),
+        fetchFn: async (_url, init) => {
+          await Bun.sleep(250);
+          slowDeliveries.push(String(init.body));
+          return new Response('ok', { status: 200 });
+        },
+        targets: [{ secret: WHSEC_SECRET, url: 'http://127.0.0.1:9996/slow' }],
+      }).unwrap();
+      const daemon1 = startWorkerDaemon({
+        hookStateDir: hookDir,
+        identity,
+        pollIntervalMs: 0,
+        startRexEventStream: false,
+        stationId: station.id,
+        webhookEmitter: emitter1,
+      });
+      await daemon1.runTick();
+      await daemon1.stop();
+
+      // 2. While worker is stopped, admit a message and commit a reply fact!
+      const msg = inbox
+        .send({
+          activation: 'request_delivery',
+          body: 'Please run check',
+          idempotencyKey: 'restart-msg-1',
+          recipientReference: worker.canonicalConversationId,
+          senderActorId: operator.id,
+          stationId: station.id,
+        })
+        .unwrap();
+      inbox
+        .reply({
+          body: 'Check passed!',
+          idempotencyKey: 'restart-reply-1',
+          messageId: msg.id,
+          provenance: { kind: 'native_tool', reference: 'codex:reply-1' },
+          recipientActorId: worker.canonicalConversationId,
+        })
+        .unwrap();
+
+      // 3. Launching Claude lifecycle channel shim (observeOnly) must NOT auto-deliver the pending message!
+      const shim = createClaudeLifecycleChannelShim({
+        hookStateDir: hookDir,
+        identity,
+        pollIntervalMs: 0,
+        startRexEventStream: false,
+        stationId: station.id,
+      });
+      const shimSummary = await shim.daemon.runTick();
+      await shim.stop();
+      expect(shimSummary.autoDelivered).toBe(0);
+      const attemptCountAfterShim = identity
+        .databaseConnection()
+        .query<{ count: number }, []>(
+          'SELECT count(*) AS count FROM inbox_delivery_attempts'
+        )
+        .get()?.count;
+      expect(attemptCountAfterShim).toBe(0);
+
+      // 4. Restart worker daemon #2 -> resumes durable reply cursor, queues session.replied,
+      //    AND runTick() returns immediately without waiting for the 250ms slow webhook!
+      const daemon2 = startWorkerDaemon({
+        hookStateDir: hookDir,
+        identity,
+        pollIntervalMs: 0,
+        startRexEventStream: false,
+        stationId: station.id,
+        submitCodexQueue: () =>
+          Promise.resolve(
+            Trails.Result.ok({
+              queueId: 'q-1',
+              status: 'accepted_pending' as const,
+              threadId: CODEX_UUID,
+            })
+          ),
+        webhookEmitter: emitter1,
+      });
+      const tickStart = Date.now();
+      const summary2 = await daemon2.runTick();
+      const tickDurationMs = Date.now() - tickStart;
+      expect(summary2.repliesObserved).toBe(1);
+      expect(tickDurationMs).toBeLessThan(180);
+      await daemon2.stop();
+      expect(slowDeliveries.some((b) => b.includes('session.replied'))).toBe(
+        true
+      );
     } finally {
       identity.close();
       rmSync(hookDir, { force: true, recursive: true });

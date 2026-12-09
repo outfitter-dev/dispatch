@@ -118,6 +118,7 @@ export const createClaudeLifecycleChannelShim = (
   const daemon = startWorkerDaemon({
     hookStateDir: options.hookStateDir,
     identity: options.identity,
+    observeOnly: true,
     onLifecycleEvent: emitEvent,
     pollIntervalMs: options.pollIntervalMs ?? 500,
     startRexEventStream: options.startRexEventStream ?? false,
