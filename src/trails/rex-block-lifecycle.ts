@@ -19,6 +19,7 @@ import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
 import { identityStoreResource } from '../services/identity.js';
 import { internalError } from '../store/identity/errors.js';
 import type { IdentityStore } from '../store/identity/store.js';
+import { ObservationStore } from '../store/observations/store.js';
 
 const activeManagedBlockIds = (
   identity: IdentityStore,
@@ -241,6 +242,26 @@ const detach = (
   }
 };
 
+const markBoundBlockConversationsSeen = (
+  identity: IdentityStore,
+  blockId: string
+): void => {
+  const rows = identity
+    .databaseConnection()
+    .query<{ conversation_id: string }, [string]>(
+      `SELECT DISTINCT conversation_id FROM runtime_bindings
+       WHERE rex_block_id = ? AND ended_at IS NULL`
+    )
+    .all(blockId);
+  if (rows.length === 0) {
+    return;
+  }
+  const observations = new ObservationStore(identity);
+  for (const row of rows) {
+    observations.markConversationSeen(row.conversation_id);
+  }
+};
+
 const focus = (
   request: z.infer<typeof focusInput>,
   context: Trails.TrailContext
@@ -252,7 +273,7 @@ const focus = (
       return workspace;
     }
     const client = createRexBlockLifecycleClient(workspace.value.server);
-    return client.focus({
+    const focused = client.focus({
       authorizedBlockIds: activeManagedBlockIds(identity, request.stationId),
       authorizedSessionId: workspace.value.sessionId,
       blockId: request.blockId,
@@ -266,6 +287,10 @@ const focus = (
               timeoutMs: request.clientTimeoutMs,
             },
     });
+    if (focused.isOk()) {
+      markBoundBlockConversationsSeen(identity, request.blockId);
+    }
+    return focused;
   } catch (error) {
     return Trails.Result.err(
       internalError('Could not focus the requested Rex block', error)

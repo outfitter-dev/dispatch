@@ -187,6 +187,14 @@ SET health = CASE
     );
 `;
 
+const migrationEight = `
+ALTER TABLE observation_projections
+  ADD COLUMN completion_seq INTEGER NOT NULL DEFAULT 0 CHECK(completion_seq >= 0);
+
+ALTER TABLE observation_projections
+  ADD COLUMN last_seen_completion_seq INTEGER NOT NULL DEFAULT 0 CHECK(last_seen_completion_seq >= 0);
+`;
+
 export const migrateObservationDatabase = (database: Database): void => {
   database.run(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -216,6 +224,17 @@ export const migrateObservationDatabase = (database: Database): void => {
         database.run(migrationFive);
         database.run(
           "INSERT INTO schema_migrations(version, applied_at) VALUES (5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+        );
+      }
+      const completionTracking = database
+        .query<{ present: number }, []>(
+          'SELECT 1 AS present FROM schema_migrations WHERE version = 8'
+        )
+        .get();
+      if (completionTracking === null) {
+        database.run(migrationEight);
+        database.run(
+          "INSERT INTO schema_migrations(version, applied_at) VALUES (8, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
         );
       }
     })

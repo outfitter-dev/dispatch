@@ -2,6 +2,10 @@
 
 import { lstatSync } from 'node:fs';
 
+import {
+  defaultHookStateDir,
+  startWorkerDaemon,
+} from '../src/daemon/worker-daemon.js';
 import { invocationId } from '../src/hosted/gateway.js';
 import { hostedSocketPath, startDispatchServer } from '../src/hosted/server.js';
 import { identityStoreResource } from '../src/services/identity.js';
@@ -9,19 +13,65 @@ import { validateIdentityId } from '../src/store/identity/ids.js';
 
 const [command, id, ...rest] = process.argv.slice(2);
 const {
+  DISPATCH_DRAFT_WAIT_MS: draftWaitRaw,
   DISPATCH_HOSTED_GATEWAY: gateway,
   DISPATCH_HOSTED_STATE_DIR: directory,
   DISPATCH_HOSTED_STATION_ID: station,
   DISPATCH_HOSTED_STATION_TOKEN: token,
+  DISPATCH_POLL_MS: pollMsRaw,
+  DISPATCH_REX_SERVER: rexServer,
+  DISPATCH_STATION_NAME: stationName,
 } = process.env;
 
-try {
-  if (!directory || rest.length > 0) {
-    throw new Error(
-      'Set DISPATCH_HOSTED_STATE_DIR and use serve, status, or approve <invocation-id>'
-    );
+const parseOptionalNonNegativeInt = (
+  raw: string | undefined
+): number | undefined => {
+  if (raw === undefined || raw.trim().length === 0) {
+    return undefined;
   }
-  if (command === 'serve' && id === undefined) {
+  const value = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`Expected non-negative integer, got "${raw}"`);
+  }
+  return value;
+};
+
+try {
+  if (command === 'worker' && id === undefined && rest.length === 0) {
+    const cwd = process.cwd();
+    const opened = await identityStoreResource.create({
+      config: undefined,
+      cwd,
+      env: process.env,
+      workspaceRoot: cwd,
+    });
+    const identity = opened.unwrap();
+    try {
+      const ensuredStation = identity
+        .ensureStation({ name: stationName ?? 'local' })
+        .unwrap();
+      const daemon = startWorkerDaemon({
+        draftQuietWindowMs: parseOptionalNonNegativeInt(draftWaitRaw),
+        hookStateDir: defaultHookStateDir(process.env),
+        identity,
+        pollIntervalMs: parseOptionalNonNegativeInt(pollMsRaw),
+        rexServer,
+        stationId: ensuredStation.id,
+      });
+      await daemon.runTick();
+      const shutdown = Promise.withResolvers<null>();
+      process.once('SIGINT', () => shutdown.resolve(null));
+      process.once('SIGTERM', () => shutdown.resolve(null));
+      await shutdown.promise;
+      await daemon.stop();
+    } finally {
+      identity.close();
+    }
+  } else if (!directory || rest.length > 0) {
+    throw new Error(
+      'Set DISPATCH_HOSTED_STATE_DIR and use serve, status, approve <invocation-id>, or run worker'
+    );
+  } else if (command === 'serve' && id === undefined) {
     if (!gateway || !token) {
       throw new Error(
         'Set DISPATCH_HOSTED_GATEWAY and DISPATCH_HOSTED_STATION_TOKEN'
@@ -84,7 +134,7 @@ try {
     process.stdout.write(`${await response.text()}\n`);
     process.exitCode = response.ok ? 0 : 1;
   } else {
-    throw new Error('Use serve, status, or approve <invocation-id>');
+    throw new Error('Use worker, serve, status, or approve <invocation-id>');
   }
 } catch (error) {
   process.stderr.write(

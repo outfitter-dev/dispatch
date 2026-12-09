@@ -34,6 +34,19 @@ export const observationProjectionSchema = z.object({
   attention: observationDimension(z.enum(['observed', 'unknown'])).extend({
     notificationType: z.string().nullable(),
   }),
+  completion: z.object({
+    completionSeq: z.number().int().nonnegative(),
+    lastSeenCompletionSeq: z.number().int().nonnegative(),
+    state: z.enum([
+      'blocked',
+      'done',
+      'exited',
+      'idle',
+      'interrupted',
+      'unknown',
+      'working',
+    ]),
+  }),
   conversationId: z.string(),
   freshness: z.object({
     ageMs: z.number().nonnegative().nullable(),
