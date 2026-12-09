@@ -89,7 +89,14 @@ export class HumanDraftWaitGuard {
       lastScreenTail: null,
     };
     const nextTail = normalizeTail(input.screenTail);
-    if (
+    const isInitialSample =
+      state.lastScreenTail === null && state.lastActivityAt === null;
+    if (isInitialSample) {
+      // Conservatively establish one quiet window on the first observation of
+      // an attached pane so typing already in progress is never interrupted.
+      state.lastActivityAt = nowMs;
+      state.firstDeferAt = nowMs;
+    } else if (
       nextTail !== null &&
       state.lastScreenTail !== null &&
       nextTail !== state.lastScreenTail

@@ -163,9 +163,27 @@ const evidenceIsStale = (
   capturedAt === null ||
   Math.max(0, nowMs - Date.parse(capturedAt)) > staleAfterMs;
 
+const BLOCKING_NOTIFICATION_TYPES = new Set([
+  'auth_prompt',
+  'elicitation_dialog',
+  'permission_prompt',
+]);
+
+/**
+ * Distinguishes actionable blocking notifications (permission/elicitation/auth)
+ * from informational notices (such as `agent_completed`) so informational
+ * events remain observed attention without marking a session blocked.
+ */
+export const isBlockingNotificationType = (
+  notificationType: unknown
+): boolean =>
+  typeof notificationType === 'string' &&
+  BLOCKING_NOTIFICATION_TYPES.has(notificationType);
+
 const computeCompletionState = (input: {
   activityState: ObservationActivity;
   attentionNewerThanActivity: boolean;
+  attentionNotificationType: string | null;
   attentionState: ObservationAttention;
   completionSeq: number;
   degraded: boolean;
@@ -179,7 +197,11 @@ const computeCompletionState = (input: {
   if (input.presenceState === 'absent') {
     return 'exited';
   }
-  if (input.attentionState === 'observed' && input.attentionNewerThanActivity) {
+  if (
+    input.attentionState === 'observed' &&
+    input.attentionNewerThanActivity &&
+    isBlockingNotificationType(input.attentionNotificationType)
+  ) {
     return 'blocked';
   }
   if (input.activityState === 'working') {
@@ -264,6 +286,7 @@ export const projectionFromRow = (
       state: computeCompletionState({
         activityState,
         attentionNewerThanActivity,
+        attentionNotificationType: row.attention_notification_type,
         attentionState,
         completionSeq: row.completion_seq,
         degraded,

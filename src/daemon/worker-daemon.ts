@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { deliverCodexMessage } from '../delivery/codex.js';
 import type { CodexQueueSubmitter } from '../delivery/codex.js';
@@ -22,10 +23,14 @@ import type {
 } from '../runtime/rex-events.js';
 import { createRexManagedReconcileClient } from '../runtime/rex-managed-reconcile.js';
 import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
-import { notifyParentOfChildTransition } from '../runtime/worker-ownership.js';
+import {
+  migrateWorkerOwnership,
+  notifyParentOfChildTransition,
+} from '../runtime/worker-ownership.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import type { Provider } from '../store/identity/types.js';
 import { InboxStore } from '../store/inbox/store.js';
+import { isBlockingNotificationType } from '../store/observations/records.js';
 import { ObservationStore } from '../store/observations/store.js';
 import { HumanDraftWaitGuard } from './draft-wait.js';
 
@@ -59,8 +64,10 @@ export type WorkerDaemonTickSummary = Readonly<{
   autoDelivered: number;
   deferredByDraftWait: number;
   hookFilesScanned: number;
+  hookImportErrors: number;
   hookObservationsIngested: number;
   lifecycleEventsEmitted: number;
+  probeFailures: number;
   repliesObserved: number;
 }>;
 
@@ -71,6 +78,7 @@ export type ScreenTailProbe = (
 ) => { attached: boolean; screenTail: string | null };
 
 export type WorkerDaemonOptions = Readonly<{
+  approvedSenderActorIds?: ReadonlySet<string>;
   clock?: () => Date;
   codexPath?: string;
   draftQuietWindowMs?: number;
@@ -145,6 +153,7 @@ interface PendingDeliveryRow {
   id: string;
   recipient_actor_id: string;
   recipient_native_conversation_id: string;
+  sender_actor_id: string;
 }
 
 interface ReplyFactRow {
@@ -208,7 +217,11 @@ const currentManagedBlockForConversation = (
   conversationId: string
 ): { blockId: string; server: string; sessionId: string } | null => {
   const binding = identity.currentBinding(conversationId);
-  if (binding.isErr() || binding.value === null) {
+  if (
+    binding.isErr() ||
+    binding.value === null ||
+    binding.value.endedAt !== null
+  ) {
     return null;
   }
   const { rexBlockId, rexServer, rexSessionId } = binding.value;
@@ -279,6 +292,35 @@ export const startWorkerDaemon = (
   }
 
   const database = options.identity.databaseConnection();
+  migrateWorkerOwnership(database);
+  const approvedSenders = options.approvedSenderActorIds ?? new Set<string>();
+
+  const isApprovedAutoDeliverySender = (
+    senderActorId: string,
+    recipientActorId: string
+  ): boolean => {
+    if (approvedSenders.has(senderActorId)) {
+      return true;
+    }
+    const operatorKey = database
+      .query<{ present: number }, [string]>(
+        `SELECT 1 AS present FROM native_keys
+         WHERE conversation_id = ? AND profile_key = 'dispatch-operator'
+         LIMIT 1`
+      )
+      .get(senderActorId);
+    if (operatorKey !== null) {
+      return true;
+    }
+    const parentLink = database
+      .query<{ present: number }, [string, string]>(
+        `SELECT 1 AS present FROM managed_worker_ownership
+         WHERE parent_conversation_id = ? AND child_conversation_id = ?
+         LIMIT 1`
+      )
+      .get(senderActorId, recipientActorId);
+    return parentLink !== null;
+  };
   let lastObservedSequence =
     database
       .query<{ seq: number | null }, []>(
@@ -309,14 +351,19 @@ export const startWorkerDaemon = (
     }
   };
 
-  const tailHooks = (): { files: number; ingested: number } => {
+  const tailHooks = (): { errors: number; files: number; ingested: number } => {
     const files = dailyHookFiles(hookStateDir, clock());
     let ingested = 0;
+    let errors = 0;
     for (const filePath of files) {
       const day = dayFromPath(filePath);
+      const pathHash = createHash('sha256')
+        .update(resolve(filePath), 'utf-8')
+        .digest('hex')
+        .slice(0, 12);
       for (const provider of HOOK_PROVIDERS) {
         const result = importHookFile(observations, {
-          key: `daemon:${provider}:${day}`,
+          key: `daemon:${provider}:${day}:${pathHash}`,
           path: filePath,
           profileKey: 'default',
           provider,
@@ -324,10 +371,12 @@ export const startWorkerDaemon = (
         });
         if (result.isOk()) {
           ingested += result.value.observations;
+        } else {
+          errors += 1;
         }
       }
     }
-    return { files: files.length, ingested };
+    return { errors, files: files.length, ingested };
   };
 
   const emitNewObservationEvents = async (): Promise<number> => {
@@ -343,8 +392,15 @@ export const startWorkerDaemon = (
     let emitted = 0;
     for (const row of rows) {
       lastObservedSequence = row.sequence;
+      const detail = parseDetailJson(row.metadata_json);
       const kind = mapObservationToLifecycleKind(row.event_name);
       if (kind === null) {
+        continue;
+      }
+      if (
+        kind === 'session.blocked' &&
+        !isBlockingNotificationType(detail.notification_type)
+      ) {
         continue;
       }
       const block =
@@ -361,7 +417,6 @@ export const startWorkerDaemon = (
               const proj = observations.getProjection(row.conversation_id);
               return proj.isOk() ? proj.value.completion.completionSeq : null;
             })();
-      const detail = parseDetailJson(row.metadata_json);
       await emitLifecycle({
         blockId: block?.blockId ?? null,
         completionSeq,
@@ -438,11 +493,20 @@ export const startWorkerDaemon = (
     delivered: number;
     deferred: number;
     emitted: number;
+    probeFailures: number;
   }> => {
     const pending = database
       .query<PendingDeliveryRow, [string]>(
-        `SELECT m.id, m.recipient_actor_id, m.recipient_native_conversation_id
+        `SELECT m.id, m.sender_actor_id, m.recipient_actor_id, m.recipient_native_conversation_id
          FROM inbox_messages m
+         JOIN runtime_bindings rb
+           ON rb.conversation_id = m.recipient_actor_id
+          AND rb.ended_at IS NULL
+          AND rb.authority = 'manage'
+          AND (
+            m.recipient_binding_generation IS NULL
+            OR rb.generation = m.recipient_binding_generation
+          )
          WHERE m.station_id = ?
            AND m.activation = 'request_delivery'
            AND m.recipient_provider = 'codex'
@@ -450,25 +514,43 @@ export const startWorkerDaemon = (
            AND NOT EXISTS (
              SELECT 1 FROM inbox_delivery_attempts a
              WHERE a.message_id = m.id
-               AND a.status IN ('reserved', 'submitting', 'accepted_pending', 'unknown')
+               AND (
+                 a.status IN ('reserved', 'submitting', 'accepted_pending', 'unknown')
+                 OR (
+                   a.attempt_scope = 'codex-native-queue'
+                   AND a.idempotency_key = 'daemon-auto:' || m.id
+                 )
+               )
            )
            AND NOT EXISTS (
              SELECT 1 FROM inbox_message_facts f
              WHERE f.message_id = m.id
-               AND f.fact_type IN ('ack', 'reply')
+               AND f.fact_type IN ('read', 'ack', 'reply')
            )
          ORDER BY m.created_at ASC, m.id ASC
-         LIMIT 50`
+         LIMIT 200`
       )
       .all(options.stationId);
 
     let delivered = 0;
     let deferred = 0;
     let emitted = 0;
+    let probeFailures = 0;
     const nowMs = clock().getTime();
 
     for (const row of pending) {
+      if (delivered + deferred >= 50) {
+        break;
+      }
       if (!isCodexQueueThreadId(row.recipient_native_conversation_id)) {
+        continue;
+      }
+      if (
+        !isApprovedAutoDeliverySender(
+          row.sender_actor_id,
+          row.recipient_actor_id
+        )
+      ) {
         continue;
       }
       const block = currentManagedBlockForConversation(
@@ -476,7 +558,13 @@ export const startWorkerDaemon = (
         row.recipient_actor_id
       );
       if (block !== null) {
-        const probe = screenProbe(block.server, block.blockId, block.sessionId);
+        let probe: { attached: boolean; screenTail: string | null };
+        try {
+          probe = screenProbe(block.server, block.blockId, block.sessionId);
+        } catch {
+          probeFailures += 1;
+          continue;
+        }
         const decision = draftWaitGuard.evaluate({
           attached: probe.attached,
           blockId: block.blockId,
@@ -517,37 +605,15 @@ export const startWorkerDaemon = (
         emitted += 1;
       }
     }
-    return { deferred, delivered, emitted };
+    return { deferred, delivered, emitted, probeFailures };
   };
 
-  const executeTick = async (): Promise<WorkerDaemonTickSummary> => {
-    const hooks = tailHooks();
-    const obsEmitted = await emitNewObservationEvents();
-    const repliesObserved = await emitNewReplyEvents();
-    const delivery = await autoDeliverPending();
-    return {
-      autoDelivered: delivery.delivered,
-      deferredByDraftWait: delivery.deferred,
-      hookFilesScanned: hooks.files,
-      hookObservationsIngested: hooks.ingested,
-      lifecycleEventsEmitted: obsEmitted + repliesObserved + delivery.emitted,
-      repliesObserved,
-    };
-  };
-
-  const runTick = async (): Promise<WorkerDaemonTickSummary> => {
-    if (tickInFlight !== null) {
-      return await tickInFlight;
+  const resolveRexServer = (): string | null => {
+    if (options.rexServer !== undefined) {
+      return options.rexServer;
     }
-    const active = (async (): Promise<WorkerDaemonTickSummary> => {
-      try {
-        return await executeTick();
-      } finally {
-        tickInFlight = null;
-      }
-    })();
-    tickInFlight = active;
-    return await active;
+    const workspace = getOwnedRexWorkspace(options.identity, options.stationId);
+    return workspace.isOk() ? workspace.value.server : null;
   };
 
   const handleRexEvent = async (event: RexEvent): Promise<void> => {
@@ -588,65 +654,100 @@ export const startWorkerDaemon = (
     }
   };
 
-  const resolveRexServer = (): string | null => {
-    if (options.rexServer !== undefined) {
-      return options.rexServer;
+  const ensureRexEventStream = (): void => {
+    if (
+      stopped ||
+      options.startRexEventStream === false ||
+      rexStream !== null
+    ) {
+      return;
     }
-    const workspace = getOwnedRexWorkspace(options.identity, options.stationId);
-    return workspace.isOk() ? workspace.value.server : null;
+    const server = resolveRexServer();
+    if (server === null) {
+      return;
+    }
+    rexStream = createRexEventReconciler({
+      client:
+        options.reconcileClient ?? createRexManagedReconcileClient(server),
+      identity: options.identity,
+      onEvent: handleRexEvent,
+      onReconciled: async (trigger, results) => {
+        for (const item of results) {
+          if (item.lifecycleClosed) {
+            const block = currentManagedBlockForConversation(
+              options.identity,
+              item.conversationId
+            );
+            if (block !== null) {
+              draftWaitGuard.clearBlock(block.blockId);
+            }
+            await emitLifecycle({
+              blockId: block?.blockId ?? null,
+              completionSeq: null,
+              conversationId: item.conversationId,
+              correlationId: null,
+              detail: {
+                exitCode: item.exitCode,
+                idempotencyKey: item.idempotencyKey,
+                state: item.state,
+                trigger: trigger.kind,
+              },
+              eventId: `rex-exit:${item.idempotencyKey}:${item.generation}`,
+              kind: 'session.exited',
+              occurredAt: clock().toISOString(),
+              provider: null,
+              stationId: options.stationId,
+            });
+            notifyParentOfChildTransition(options.identity, inbox, {
+              childConversationId: item.conversationId,
+              detail: `Managed Rex worker closed (${item.state})`,
+              eventId: `rex-exit:${item.idempotencyKey}:${item.generation}`,
+              kind: 'exited',
+            });
+          }
+        }
+      },
+      onStateChange: options.onRexStreamState,
+      server,
+      spawn: options.spawnRexEvents,
+      stationId: options.stationId,
+    });
   };
 
-  if (options.startRexEventStream !== false) {
-    const server = resolveRexServer();
-    if (server !== null) {
-      rexStream = createRexEventReconciler({
-        client:
-          options.reconcileClient ?? createRexManagedReconcileClient(server),
-        identity: options.identity,
-        onEvent: handleRexEvent,
-        onReconciled: async (trigger, results) => {
-          for (const item of results) {
-            if (item.lifecycleClosed) {
-              const block = currentManagedBlockForConversation(
-                options.identity,
-                item.conversationId
-              );
-              if (block !== null) {
-                draftWaitGuard.clearBlock(block.blockId);
-              }
-              await emitLifecycle({
-                blockId: block?.blockId ?? null,
-                completionSeq: null,
-                conversationId: item.conversationId,
-                correlationId: null,
-                detail: {
-                  exitCode: item.exitCode,
-                  idempotencyKey: item.idempotencyKey,
-                  state: item.state,
-                  trigger: trigger.kind,
-                },
-                eventId: `rex-exit:${item.idempotencyKey}:${item.generation}`,
-                kind: 'session.exited',
-                occurredAt: clock().toISOString(),
-                provider: null,
-                stationId: options.stationId,
-              });
-              notifyParentOfChildTransition(options.identity, inbox, {
-                childConversationId: item.conversationId,
-                detail: `Managed Rex worker closed (${item.state})`,
-                eventId: `rex-exit:${item.idempotencyKey}:${item.generation}`,
-                kind: 'exited',
-              });
-            }
-          }
-        },
-        onStateChange: options.onRexStreamState,
-        server,
-        spawn: options.spawnRexEvents,
-        stationId: options.stationId,
-      });
+  const executeTick = async (): Promise<WorkerDaemonTickSummary> => {
+    ensureRexEventStream();
+    const hooks = tailHooks();
+    const obsEmitted = await emitNewObservationEvents();
+    const repliesObserved = await emitNewReplyEvents();
+    const delivery = await autoDeliverPending();
+    return {
+      autoDelivered: delivery.delivered,
+      deferredByDraftWait: delivery.deferred,
+      hookFilesScanned: hooks.files,
+      hookImportErrors: hooks.errors,
+      hookObservationsIngested: hooks.ingested,
+      lifecycleEventsEmitted: obsEmitted + repliesObserved + delivery.emitted,
+      probeFailures: delivery.probeFailures,
+      repliesObserved,
+    };
+  };
+
+  const runTick = async (): Promise<WorkerDaemonTickSummary> => {
+    if (tickInFlight !== null) {
+      return await tickInFlight;
     }
-  }
+    const active = (async (): Promise<WorkerDaemonTickSummary> => {
+      try {
+        return await executeTick();
+      } finally {
+        tickInFlight = null;
+      }
+    })();
+    tickInFlight = active;
+    return await active;
+  };
+
+  ensureRexEventStream();
 
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   if (pollIntervalMs > 0) {

@@ -204,6 +204,7 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
       const emittedEvents: DispatchLifecycleEvent[] = [];
 
       const daemon = startWorkerDaemon({
+        approvedSenderActorIds: new Set([coordinator.canonicalConversationId]),
         clock: () => new Date(nowMs),
         codexPath: process.execPath,
         draftQuietWindowMs: 1500,
@@ -283,8 +284,8 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
         })
         .unwrap();
 
-      // Establish baseline screen tail, then simulate operator typing.
-      daemon.draftWaitGuard.recordOperatorActivity('block:attached-1', nowMs);
+      // First sample of an attached pane conservatively starts one quiet window
+      // even without manually seeding operator activity.
       const tick1 = await daemon.runTick();
       expect(tick1.hookObservationsIngested).toBe(3);
       expect(tick1.deferredByDraftWait).toBe(1);
@@ -322,6 +323,69 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
       const tick4 = await daemon.runTick();
       expect(tick4.autoDelivered).toBe(0);
       expect(deliveredPrompts).toHaveLength(1);
+
+      // Unapproved actor message is held back from automatic delivery.
+      const unapprovedActor = registerAgent(identity, {
+        nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad999',
+        profileKey: 'default',
+        provider: 'codex',
+        stationId: station.id,
+      }).unwrap();
+      inbox
+        .send({
+          activation: 'request_delivery',
+          body: 'Unapproved peer request',
+          idempotencyKey: 'auto-deliver-unapproved',
+          recipientReference: worker.canonicalConversationId,
+          senderActorId: unapprovedActor.canonicalConversationId,
+          stationId: station.id,
+        })
+        .unwrap();
+      const tick5 = await daemon.runTick();
+      expect(tick5.autoDelivered).toBe(0);
+      expect(deliveredPrompts).toHaveLength(1);
+
+      // Informational Claude notification (agent_completed) does NOT mark blocked.
+      const claudeWorker = registerAgent(identity, {
+        nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad988',
+        profileKey: 'default',
+        provider: 'claude',
+        stationId: station.id,
+      }).unwrap();
+      nowMs += 1000;
+      appendHookRecord(
+        hookDir,
+        {
+          captured_at: new Date(nowMs).toISOString(),
+          hook_event_name: 'SessionStart',
+          schema_version: 1,
+          session_id: '018f1f04-95d1-7b31-b90f-fdfb913ad988',
+          source: 'claude',
+        },
+        new Date(nowMs)
+      );
+      appendHookRecord(
+        hookDir,
+        {
+          captured_at: new Date(nowMs + 100).toISOString(),
+          hook_event_name: 'Notification',
+          notification_type: 'agent_completed',
+          schema_version: 1,
+          session_id: '018f1f04-95d1-7b31-b90f-fdfb913ad988',
+          source: 'claude',
+        },
+        new Date(nowMs)
+      );
+      nowMs += 200;
+      await daemon.runTick();
+      expect(
+        observations
+          .getProjection(claudeWorker.canonicalConversationId)
+          .unwrap().completion.state
+      ).toBe('idle');
+      expect(emittedEvents.some((e) => e.kind === 'session.blocked')).toBe(
+        false
+      );
 
       await daemon.stop();
     } finally {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { closeSync, constants, openSync, writeSync } from 'node:fs';
 
+import { isBlockingNotificationType } from '../store/observations/records.js';
 import type { HookMetadata } from './legend.js';
 
 const OSC7577_TOKEN_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
@@ -26,6 +27,9 @@ const mapNotificationKind = (notificationType: unknown): string => {
   if (notificationType === 'elicitation_dialog') {
     return 'input';
   }
+  if (notificationType === 'auth_prompt') {
+    return 'auth';
+  }
   return 'attention';
 };
 
@@ -46,6 +50,9 @@ export const mapHookToOsc7501 = (
     return { app, state: 'working' };
   }
   if (event === 'Notification') {
+    if (!isBlockingNotificationType(metadata.notification_type)) {
+      return null;
+    }
     return {
       app,
       kind: mapNotificationKind(metadata.notification_type),
@@ -184,12 +191,37 @@ export type EmitHookOscOptions = Readonly<{
   writer?: OscWriter;
 }>;
 
+const resolveVerifiedProviderPid = (
+  options: EmitHookOscOptions,
+  env: Readonly<Record<string, string | undefined>>
+): number | null => {
+  if (
+    options.pid !== undefined &&
+    Number.isSafeInteger(options.pid) &&
+    options.pid > 0
+  ) {
+    return options.pid;
+  }
+  const rawEnvPid = env.DISPATCH_OSC7577_PID;
+  if (rawEnvPid !== undefined && /^\d+$/.test(rawEnvPid)) {
+    const parsed = Number.parseInt(rawEnvPid, 10);
+    if (Number.isSafeInteger(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return null;
+};
+
 const buildOptionalOsc7577 = (
   metadata: HookMetadata,
   token: string,
-  options: EmitHookOscOptions
+  options: EmitHookOscOptions,
+  env: Readonly<Record<string, string | undefined>>
 ): string | null => {
-  const pid = options.pid ?? process.ppid;
+  const pid = resolveVerifiedProviderPid(options, env);
+  if (pid === null) {
+    return null;
+  }
   if (metadata.hook_event_name === 'SessionEnd') {
     return formatOsc7577ClearSequence({
       pid,
@@ -237,7 +269,7 @@ export const emitHookOscForCapture = (
 
   const token = env.OSC7577_TOKEN;
   if (token !== undefined && env.DISPATCH_EMIT_OSC7577 === '1') {
-    const osc7577 = buildOptionalOsc7577(metadata, token, options);
+    const osc7577 = buildOptionalOsc7577(metadata, token, options, env);
     if (osc7577 !== null) {
       sequences.push(osc7577);
     }
