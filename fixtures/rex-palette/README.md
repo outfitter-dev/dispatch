@@ -12,12 +12,15 @@ Add the following snippet to `~/.config/rex/init.lua` (adjust paths to your loca
 DISPATCH_REX_PALETTE = {
   bun_bin = "/opt/homebrew/bin/bun",
   repo_dir = "/absolute/path/to/dispatch-next",
+  -- Required for `dispatch_spawn`:
+  station_id = "st_01...",
+  -- Required for `dispatch_message` (explicit local sender, never inferred from recipient):
+  actor_id = "rs_01...",
   -- Optional explicit overrides:
-  -- station_id = "st_01...",
   -- db_path = "/absolute/path/to/dispatch.sqlite",
   -- server = "unix:///absolute/path/to/rex.sock",
-  -- actor_id = "rs_01...",
   -- operator_reference = "rex-palette",
+  -- attention_label = "dispatch-attention-queue",
 }
 
 dofile("/absolute/path/to/dispatch-next/fixtures/rex-palette/init.lua")

@@ -44,9 +44,9 @@ local function palette_config()
   end
   return {
     actor_id = cfg.actor_id or os.getenv("DISPATCH_ACTOR_ID"),
-    attention_label = cfg.attention_label or "dispatch-dashboard",
+    attention_label = cfg.attention_label or "dispatch-attention-queue",
     bun_bin = bun_bin,
-    db_path = cfg.db_path or os.getenv("DISPATCH_DB_PATH"),
+    db_path = cfg.db_path or os.getenv("DISPATCH_DB_PATH") or os.getenv("DISPATCH_NEXT_DB"),
     dispatch_cmd = dispatch_cmd,
     float_bounds = cfg.float_bounds or { x = 0.08, y = 0.08, w = 0.84, h = 0.84 },
     operator_reference = cfg.operator_reference or "rex-palette",
@@ -72,6 +72,10 @@ end
 
 local function build_dispatch_argv(cfg, subargs)
   local argv = {}
+  if cfg.db_path and #cfg.db_path > 0 then
+    argv[#argv + 1] = "/usr/bin/env"
+    argv[#argv + 1] = "DISPATCH_NEXT_DB=" .. cfg.db_path
+  end
   append_all(argv, cfg.dispatch_cmd)
   append_all(argv, subargs)
   return argv
@@ -207,13 +211,17 @@ local function collect_workers(ctx, cfg)
   local seen_ids = {}
 
   -- 1. Try Dispatch CLI agent inventory first so canonical conversation IDs and labels lead.
-  local list_res = run_command(ctx, build_dispatch_argv(cfg, { "agent", "list", "--json" }), cfg.timeout_seconds)
+  local list_res = run_command(ctx, build_dispatch_argv(cfg, { "agent", "list" }), cfg.timeout_seconds)
   if list_res and list_res.ok then
     local decoded = parse_json_output(list_res.output)
     local agents = type(decoded) == "table" and decoded.agents or nil
     if type(agents) == "table" then
       for _, agent in ipairs(agents) do
-        local block_id = agent.binding and agent.binding.rexBlockId or agent.rexBlockId
+        local binding = agent.runtimeBinding or agent.binding
+        local block_id = (binding and binding.rexBlockId) or agent.rexBlockId
+        local session_id = (binding and binding.rexSessionId) or agent.rexSessionId
+        local instance_id = (binding and binding.rexInstanceId) or agent.rexInstanceId
+        local station_id = agent.stationId or cfg.station_id
         local agent_id = agent.id or agent.canonicalConversationId or block_id
         if agent_id and not seen_ids[agent_id] then
           seen_ids[agent_id] = true
@@ -235,7 +243,10 @@ local function collect_workers(ctx, cfg)
             detail = agent.status or (block_id and "live" or "registered"),
             icon = "terminal",
             id = block_id or agent_id,
+            instance_id = instance_id,
             placement = block_id and "live" or "registered",
+            session_id = session_id,
+            station_id = station_id,
             subtitle = table.concat(subtitle_parts, " · "),
             title = tostring(title),
           }
@@ -556,13 +567,17 @@ rex.action{
 
 -- 4. dispatch.spawn -> rex.action "dispatch_spawn"
 rex.action{
-  args = { cwd = "string?", placement = "string?", task = "string?" },
+  args = { cwd = "string?", placement = "string?", station_id = "string?", task = "string?" },
   category = "Dispatch",
   description = "Prompt for task and working directory and spawn a new Codex worker via Dispatch CLI (catalog: dispatch.spawn)",
   keywords = "dispatch spawn start codex worker agent new",
   name = "dispatch_spawn",
   run = function(ctx, args)
     local cfg = palette_config()
+    local station_id = args.station_id or cfg.station_id
+    if not station_id or #trim(station_id) == 0 then
+      error("dispatch.spawn requires station_id (configure DISPATCH_REX_PALETTE.station_id, DISPATCH_STATION_ID, or pass station_id=...)", 0)
+    end
     local task = args.task
     if not task or #trim(task) == 0 then
       local typed_task, why, detail = rex.ui.input{
@@ -601,20 +616,20 @@ rex.action{
       "runtime",
       "agent",
       "start",
-      "--provider",
-      "codex",
+      "--station-id",
+      trim(station_id),
       "--cwd",
       cwd,
-      "--task",
+      "--initial-prompt",
       task,
       "--placement",
       args.placement or "detached",
-      "--json",
+      "--confirm",
+      "--idempotency-key",
+      build_idempotency_key("rex-palette-spawn"),
+      "--operator-reference",
+      cfg.operator_reference,
     }
-    if cfg.station_id then
-      subargs[#subargs + 1] = "--station-id"
-      subargs[#subargs + 1] = cfg.station_id
-    end
     local res, err = run_command(ctx, build_dispatch_argv(cfg, subargs), cfg.timeout_seconds)
     if res == nil then
       error("dispatch.spawn failed: " .. tostring(err), 0)
@@ -626,6 +641,7 @@ rex.action{
       catalog_id = "dispatch.spawn",
       cwd = cwd,
       parsed = parse_json_output(res.output),
+      station_id = trim(station_id),
       task = task,
       transport = res.transport,
     }
@@ -635,25 +651,32 @@ rex.action{
 
 -- 5. dispatch.message -> rex.action "dispatch_message"
 rex.action{
-  args = { body = "string?", recipient = "string?" },
+  args = { actor_id = "string?", body = "string?", recipient = "string?" },
   category = "Dispatch",
   description = "Pick a Dispatch worker, prompt for a message body, and send a durable message (catalog: dispatch.message)",
   keywords = "dispatch message send inbox worker agent",
   name = "dispatch_message",
   run = function(ctx, args)
     local cfg = palette_config()
+    local actor_id = args.actor_id or cfg.actor_id
+    if not actor_id or #trim(actor_id) == 0 then
+      error("dispatch.message requires an explicit sender actor_id (configure DISPATCH_REX_PALETTE.actor_id, DISPATCH_ACTOR_ID, or pass actor_id=...)", 0)
+    end
+    actor_id = trim(actor_id)
+
     local recipient = args.recipient
     if not recipient or #trim(recipient) == 0 then
       local workers = collect_workers(ctx, cfg)
       local worker, why, detail = pick_worker(
         "Dispatch: Message Worker",
         "Select a worker to message...",
-        workers
+        workers,
+        function(w) return w.agent_id ~= nil end
       )
       if worker == nil then
         return { action = "dispatch.message", cancelled = (why == "cancelled"), reason = why, detail = detail }
       end
-      recipient = worker.agent_id or worker.id
+      recipient = worker.agent_id
     end
 
     local body = args.body
@@ -672,6 +695,8 @@ rex.action{
     local subargs = {
       "message",
       "send",
+      "--actor-id",
+      actor_id,
       "--recipient-reference",
       recipient,
       "--body",
@@ -682,12 +707,7 @@ rex.action{
       cfg.operator_reference,
       "--activation",
       "request_delivery",
-      "--json",
     }
-    if cfg.actor_id then
-      subargs[#subargs + 1] = "--actor-id"
-      subargs[#subargs + 1] = cfg.actor_id
-    end
     local res, err = run_command(ctx, build_dispatch_argv(cfg, subargs), cfg.timeout_seconds)
     if res == nil then
       error("dispatch.message failed: " .. tostring(err), 0)
@@ -696,6 +716,7 @@ rex.action{
       error("dispatch.message exited " .. tostring(res.code) .. ": " .. trim(res.stderr or res.output), 0)
     end
     return {
+      actor_id = actor_id,
       catalog_id = "dispatch.message",
       parsed = parse_json_output(res.output),
       recipient = recipient,
@@ -705,27 +726,105 @@ rex.action{
   title = "Dispatch: Send Message to Worker",
 }
 
+local function resolve_live_process_identity(ctx, block_id, session_id)
+  local proc_args = { block_id = block_id }
+  if session_id and #session_id > 0 then
+    proc_args.session_id = session_id
+  end
+  local proc_res = rex.block.call("com.superlogical.terminal", "process", proc_args)
+  if type(proc_res) ~= "table" or type(proc_res.child) ~= "table" or type(proc_res.child.pid) ~= "number" then
+    return nil, nil, "Unable to read live process PID for block " .. tostring(block_id)
+  end
+  local pid = math.floor(proc_res.child.pid)
+  if pid <= 0 then
+    return nil, nil, "Invalid live process PID for block " .. tostring(block_id)
+  end
+  local ps_res, ps_err = run_command(ctx, { "/bin/ps", "-ww", "-p", tostring(pid), "-o", "lstart=" }, 5)
+  if ps_res == nil or not ps_res.ok then
+    return nil, nil, "Unable to read process generation for PID " .. tostring(pid) .. ": " .. tostring(ps_err or (ps_res and ps_res.output))
+  end
+  local generation = trim(ps_res.output)
+  if #generation == 0 then
+    return nil, nil, "Empty process generation for PID " .. tostring(pid)
+  end
+  return pid, generation, nil
+end
+
 -- 6. dispatch.stop -> rex.action "dispatch_stop"
 rex.action{
-  args = { mode = "string?", target = "string?" },
+  args = {
+    conversation_id = "string?",
+    expected_block_id = "string?",
+    expected_instance_id = "string?",
+    expected_process_generation = "string?",
+    expected_process_pid = "number?",
+    expected_session_id = "string?",
+    mode = "string?",
+    station_id = "string?",
+    target = "string?",
+  },
   category = "Dispatch",
   description = "Pick a Dispatch worker and confirm graceful or turn-boundary armed teardown (catalog: dispatch.stop)",
   keywords = "dispatch stop teardown kill graceful turn boundary worker",
   name = "dispatch_stop",
   run = function(ctx, args)
     local cfg = palette_config()
-    local target = args.target
-    if not target or #trim(target) == 0 then
+    local selected_worker = nil
+    local conversation_id = args.conversation_id or args.target
+    if not conversation_id or #trim(conversation_id) == 0 then
       local workers = collect_workers(ctx, cfg)
       local worker, why, detail = pick_worker(
         "Dispatch: Stop Worker",
-        "Select a worker to stop...",
-        workers
+        "Select a managed worker to stop...",
+        workers,
+        function(w) return w.agent_id ~= nil and w.block_id ~= nil end
       )
       if worker == nil then
         return { action = "dispatch.stop", cancelled = (why == "cancelled"), reason = why, detail = detail }
       end
-      target = worker.agent_id or worker.block_id or worker.id
+      selected_worker = worker
+      conversation_id = worker.agent_id
+    else
+      local workers = collect_workers(ctx, cfg)
+      selected_worker = find_worker_by_id(workers, conversation_id)
+      if selected_worker and selected_worker.agent_id then
+        conversation_id = selected_worker.agent_id
+      end
+    end
+
+    local station_id = args.station_id or (selected_worker and selected_worker.station_id) or cfg.station_id
+    local block_id = args.expected_block_id or (selected_worker and selected_worker.block_id)
+    local session_id = args.expected_session_id or (selected_worker and selected_worker.session_id) or ctx.session_id
+    local instance_id = args.expected_instance_id or (selected_worker and selected_worker.instance_id)
+    if not instance_id or #trim(instance_id) == 0 then
+      local info = rex.call("server.info", {})
+      if type(info) == "table" and type(info.instance_id) == "string" then
+        instance_id = info.instance_id
+      end
+    end
+
+    if not station_id or #trim(station_id) == 0 then
+      error("dispatch.stop requires station_id for " .. tostring(conversation_id), 0)
+    end
+    if not block_id or #trim(block_id) == 0 then
+      error("dispatch.stop requires a live bound Rex block for " .. tostring(conversation_id), 0)
+    end
+    if not session_id or #trim(session_id) == 0 then
+      error("dispatch.stop requires expected_session_id for " .. tostring(conversation_id), 0)
+    end
+    if not instance_id or #trim(instance_id) == 0 then
+      error("dispatch.stop requires expected_instance_id for " .. tostring(conversation_id), 0)
+    end
+
+    local process_pid = args.expected_process_pid
+    local process_generation = args.expected_process_generation
+    if process_pid == nil or not process_generation or #trim(process_generation) == 0 then
+      local live_pid, live_gen, proc_err = resolve_live_process_identity(ctx, block_id, session_id)
+      if proc_err ~= nil then
+        error("dispatch.stop cannot verify live worker process: " .. proc_err, 0)
+      end
+      process_pid = live_pid
+      process_generation = live_gen
     end
 
     local stop_mode = args.mode
@@ -755,7 +854,7 @@ rex.action{
             title = "Cancel",
           },
         },
-        placeholder = "Confirm teardown mode for " .. tostring(target) .. "...",
+        placeholder = "Confirm teardown for " .. tostring(conversation_id) .. " (pid " .. tostring(process_pid) .. ")...",
         title = "Dispatch: Confirm Worker Stop",
       }
       if chosen_mode == nil or chosen_mode == "cancel" then
@@ -768,18 +867,26 @@ rex.action{
       "runtime",
       "agent",
       "stop",
-      "--target",
-      target,
-      "--mode",
-      stop_mode,
+      "--station-id",
+      trim(station_id),
+      "--conversation-id",
+      trim(conversation_id),
+      "--expected-instance-id",
+      trim(instance_id),
+      "--expected-session-id",
+      trim(session_id),
+      "--expected-block-id",
+      trim(block_id),
+      "--expected-process-pid",
+      tostring(math.floor(process_pid)),
+      "--expected-process-generation",
+      trim(process_generation),
       "--confirm",
       "--operator-reference",
       cfg.operator_reference,
-      "--json",
     }
-    if cfg.station_id then
-      subargs[#subargs + 1] = "--station-id"
-      subargs[#subargs + 1] = cfg.station_id
+    if stop_mode == "turn_boundary" then
+      subargs[#subargs + 1] = "--arm-at-turn-end"
     end
     local res, err = run_command(ctx, build_dispatch_argv(cfg, subargs), cfg.timeout_seconds)
     if res == nil then
@@ -790,9 +897,10 @@ rex.action{
     end
     return {
       catalog_id = "dispatch.stop",
+      conversation_id = trim(conversation_id),
       mode = stop_mode,
       parsed = parse_json_output(res.output),
-      target = target,
+      process_pid = math.floor(process_pid),
       transport = res.transport,
     }
   end,

@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 
 import * as Trails from '@ontrails/core';
 
+import { registerAgent } from '../src/admin/store.js';
 import {
   handoffAttentionToHuman,
   listAttentionHandoffs,
@@ -25,6 +27,11 @@ import {
 } from '../src/runtime/rex-palette.js';
 import { ensureRexWorkspace } from '../src/runtime/rex-workspace.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
+import { createInboxStore } from '../src/store/inbox/store.js';
+import {
+  DEFAULT_DASHBOARD_LAYER_LABEL,
+  toggleFloatingDashboard,
+} from '../src/tui/floating-dashboard.js';
 
 const REX_AVAILABLE = Bun.which('rex') !== null;
 
@@ -285,5 +292,214 @@ describe('Rex command palette actions and guarded attention handoff (DIS-151)', 
       }
     },
     20_000
+  );
+
+  test('palette Lua enforces exact CLI flags, distinct attention_label, DISPATCH_NEXT_DB propagation, runtimeBinding lookup, and explicit actor_id', () => {
+    const source = loadBundledRexPaletteLua();
+    // 1. Spawn uses --initial-prompt, --confirm, --idempotency-key, --operator-reference, --station-id (not --provider/--task).
+    expect(source).toContain('"--initial-prompt"');
+    expect(source).toContain('"--idempotency-key"');
+    expect(source).toContain('"--operator-reference"');
+    expect(source).not.toContain('"--provider"');
+    expect(source).not.toContain('"--task"');
+    // 2. Stop uses exact runtime.agent.stop identifiers + --arm-at-turn-end (not --target/--mode).
+    expect(source).toContain('"--conversation-id"');
+    expect(source).toContain('"--expected-instance-id"');
+    expect(source).toContain('"--expected-session-id"');
+    expect(source).toContain('"--expected-block-id"');
+    expect(source).toContain('"--expected-process-pid"');
+    expect(source).toContain('"--expected-process-generation"');
+    expect(source).toContain('"--arm-at-turn-end"');
+    expect(source).not.toContain('"--target"');
+    expect(source).not.toContain('"--mode"');
+    // 3. Message requires explicit actor_id.
+    expect(source).toContain(
+      'dispatch.message requires an explicit sender actor_id'
+    );
+    // 4. Distinct default attention queue layer label.
+    expect(source).toContain('"dispatch-attention-queue"');
+    // 5. Propagates db_path as DISPATCH_NEXT_DB via /usr/bin/env.
+    expect(source).toContain('"/usr/bin/env"');
+    expect(source).toContain('"DISPATCH_NEXT_DB=" .. cfg.db_path');
+    // 6. Reads agent.runtimeBinding.rexBlockId.
+    expect(source).toContain('agent.runtimeBinding');
+    expect(source).toContain('binding.rexBlockId');
+  });
+
+  test.skipIf(!REX_AVAILABLE)(
+    'isolated radio-test integration: palette propagates custom db_path, enforces sender actor_id, and opens distinct Attention Queue layer alongside Overview',
+    async () => {
+      const tempDir = mkdtempSync(join(tmpdir(), 'dispatch-palette-reg-'));
+      const dbPath = join(tempDir, 'custom-dispatch.sqlite');
+      const socketPath = join(tempDir, 'rex.sock');
+      const stateDir = join(tempDir, 'rex-state');
+      const endpoint = `unix://${socketPath}`;
+      const repoDir = fileURLToPath(new URL('..', import.meta.url));
+      const identity = openIdentityStore(dbPath).unwrap();
+      let proc: ReturnType<typeof Bun.spawn> | null = null;
+
+      try {
+        const station = identity
+          .ensureStation({ name: 'palette-reg-st' })
+          .unwrap();
+        const sender = registerAgent(identity, {
+          nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad301',
+          profileKey: 'default',
+          provider: 'codex',
+          stationId: station.id,
+        }).unwrap();
+        const recipient = registerAgent(identity, {
+          nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad302',
+          profileKey: 'default',
+          provider: 'claude',
+          stationId: station.id,
+        }).unwrap();
+        const inbox = createInboxStore(identity).unwrap();
+
+        const configPath = join(tempDir, 'init.lua');
+        writeFileSync(
+          configPath,
+          renderRexPaletteSnippet({
+            bunBin: process.execPath,
+            dbPath,
+            paletteLuaPath: bundledRexPaletteLuaPath(),
+            repoDir,
+            server: endpoint,
+            stationId: station.id,
+          }),
+          'utf-8'
+        );
+
+        // Verify Rex accepts the configured palette Lua with zero config errors.
+        const check = Bun.spawnSync(['rex', 'config', 'check', configPath], {
+          stderr: 'pipe',
+          stdout: 'pipe',
+        });
+        expect(check.exitCode).toBe(0);
+
+        proc = Bun.spawn(
+          [
+            'rex',
+            'server',
+            'run',
+            '--listen',
+            endpoint,
+            '--state-dir',
+            stateDir,
+            '--restore=false',
+            '--config',
+            configPath,
+          ],
+          { stderr: 'pipe', stdout: 'ignore' }
+        );
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline) {
+          if (await Bun.file(socketPath).exists()) {
+            break;
+          }
+          await setTimeout(25);
+        }
+
+        const workspace = ensureRexWorkspace(
+          identity,
+          {
+            name: 'palette-reg-st',
+            server: endpoint,
+            sessionLabel: 'radio-test',
+          },
+          createRexWorkspaceClient(endpoint)
+        ).unwrap();
+
+        // 1. Open standard floating Overview (`dispatch-dashboard`) first.
+        const overviewLayer = toggleFloatingDashboard({
+          dbPath,
+          label: DEFAULT_DASHBOARD_LAYER_LABEL,
+          server: endpoint,
+          sessionId: workspace.sessionId,
+          stationId: station.id,
+          view: 'overview',
+        }).unwrap();
+        expect(overviewLayer.action).toBe('created');
+
+        // 2. Invoke `dispatch_attention_queue` via Rex — must create a DISTINCT floating layer!
+        const attnRun = Bun.spawnSync(
+          [
+            'rex',
+            'do',
+            '--server',
+            endpoint,
+            'dispatch_attention_queue',
+            `session_id=${workspace.sessionId}`,
+            `server=${endpoint}`,
+            '--json',
+          ],
+          { stderr: 'pipe', stdout: 'pipe' }
+        );
+        expect(attnRun.exitCode).toBe(0);
+        const attnResult = JSON.parse(attnRun.stdout.toString('utf-8')) as {
+          catalog_id: string;
+          parsed?: { action: string; blockId: string; layerId: string };
+        };
+        expect(attnResult.catalog_id).toBe('dispatch.attention_queue');
+        expect(attnResult.parsed?.action).toBe('created');
+        expect(attnResult.parsed?.layerId).not.toBe(overviewLayer.layerId);
+        expect(attnResult.parsed?.blockId).not.toBe(overviewLayer.blockId);
+
+        // 3. `dispatch_message` without actor_id fails clearly before prompting.
+        const msgNoActor = Bun.spawnSync(
+          [
+            'rex',
+            'do',
+            '--server',
+            endpoint,
+            'dispatch_message',
+            `recipient=${recipient.canonicalConversationId}`,
+            'body=Should fail without sender',
+          ],
+          { stderr: 'pipe', stdout: 'pipe' }
+        );
+        expect(msgNoActor.exitCode).not.toBe(0);
+        expect(
+          `${msgNoActor.stderr.toString('utf-8')}${msgNoActor.stdout.toString('utf-8')}`
+        ).toContain('actor_id');
+
+        // 4. `dispatch_message` with explicit actor_id routes to custom `db_path` (DISPATCH_NEXT_DB)!
+        const msgWithActor = Bun.spawnSync(
+          [
+            'rex',
+            'do',
+            '--server',
+            endpoint,
+            'dispatch_message',
+            `actor_id=${sender.canonicalConversationId}`,
+            `recipient=${recipient.canonicalConversationId}`,
+            'body=Hello from palette custom db',
+            '--json',
+          ],
+          { stderr: 'pipe', stdout: 'pipe' }
+        );
+        expect(msgWithActor.exitCode).toBe(0);
+        const delivered = inbox
+          .listInbox(recipient.canonicalConversationId)
+          .unwrap();
+        expect(delivered).toHaveLength(1);
+        expect(delivered[0]?.senderActorId).toBe(
+          sender.canonicalConversationId
+        );
+        expect(delivered[0]?.body).toBe('Hello from palette custom db');
+      } finally {
+        identity.close();
+        if (proc !== null) {
+          try {
+            proc.kill('SIGTERM');
+          } catch {
+            // Already stopped.
+          }
+          await Promise.race([proc.exited, setTimeout(3000)]);
+        }
+        rmSync(tempDir, { force: true, recursive: true });
+      }
+    },
+    25_000
   );
 });
