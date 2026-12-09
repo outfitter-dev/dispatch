@@ -345,6 +345,140 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
     ).toBe(true);
   });
 
+  test('forwards initialPrompt to waitForReadiness (never argv), carries sinceIso to oneshot reader, skips duplicate deliverPrompt, and persists submitted state on timeout replay', async () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    const artifactDir = mkdtempSync(join(tmpdir(), 'dispatch-oneshot-since-'));
+    try {
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
+      const workspace = {
+        created: false,
+        hostId: host.id,
+        instanceId: 'inst-stdin',
+        server: 'unix:///tmp/stdin.sock',
+        sessionId: 'session:stdin',
+        sessionLabel: 'dispatch',
+        starterBlockId: 'block:starter',
+        starterWindowId: 'window:starter',
+      };
+
+      // 1. Oneshot with prompt submitted during waitForReadiness: skips duplicate deliverPrompt and carries sinceIso.
+      let capturedPrompt: string | undefined;
+      let capturedSinceIso: string | undefined;
+      let deliverCalls = 0;
+      const submittedTs = '2026-12-09T19:00:00.000Z';
+
+      const started = await startColdCodexAgent(
+        identity,
+        {
+          confirm: true,
+          cwd: '/tmp',
+          hostId: host.id,
+          idempotencyKey: 'stdin-oneshot-1',
+          initialPrompt: 'Reply with OK',
+          mode: 'oneshot',
+          oneshotArtifactDir: artifactDir,
+          operatorReference: 'operator:stdin-test',
+          workspace,
+        },
+        {
+          deliverPrompt: () => {
+            deliverCalls += 1;
+            return Promise.resolve(true);
+          },
+          readOneshotOutput: ({ sinceIso }) => {
+            capturedSinceIso = sinceIso;
+            return Promise.resolve('OK');
+          },
+          spawnColdCodex: () => ({
+            blockId: 'block:stdin-1',
+            layerId: null,
+            placement: 'detached',
+            processGeneration: 'gen-stdin',
+            processPid: 4400,
+            windowId: null,
+          }),
+          waitForReadiness: (input) => {
+            capturedPrompt = input.initialPrompt;
+            input.onInitialPromptSubmitted?.(submittedTs);
+            return Promise.resolve({
+              initialPromptSubmittedAt: submittedTs,
+              nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad899',
+              source: 'hook_session_start',
+            });
+          },
+        }
+      );
+
+      expect(started.isOk()).toBe(true);
+      const receipt = started.unwrap();
+      expect(capturedPrompt).toBe('Reply with OK');
+      expect(capturedSinceIso).toBe(submittedTs);
+      expect(receipt.readiness).toBe('ready');
+      expect(receipt.firstMessageSent).toBe(true);
+      expect(deliverCalls).toBe(0);
+      expect(receipt.artifactPath).not.toBeNull();
+
+      // 2. Timeout after prompt submission persists & replays firstMessageSent: true truthfully.
+      const timedOut = await startColdCodexAgent(
+        identity,
+        {
+          confirm: true,
+          cwd: '/tmp',
+          hostId: host.id,
+          idempotencyKey: 'stdin-timeout-1',
+          initialPrompt: 'Secret prompt',
+          operatorReference: 'operator:stdin-timeout',
+          workspace,
+        },
+        {
+          spawnColdCodex: () => ({
+            blockId: 'block:stdin-2',
+            layerId: null,
+            placement: 'detached',
+            processGeneration: 'gen-stdin-2',
+            processPid: 4401,
+            windowId: null,
+          }),
+          waitForReadiness: (input) => {
+            input.onInitialPromptSubmitted?.('2026-12-09T19:01:00.000Z');
+            return Promise.resolve(null);
+          },
+        }
+      );
+      expect(timedOut.isOk()).toBe(true);
+      expect(timedOut.unwrap().readiness).toBe('timed_out');
+      expect(timedOut.unwrap().firstMessageSent).toBe(true);
+
+      const replayed = await startColdCodexAgent(
+        identity,
+        {
+          confirm: true,
+          cwd: '/tmp',
+          hostId: host.id,
+          idempotencyKey: 'stdin-timeout-1',
+          initialPrompt: 'Secret prompt',
+          operatorReference: 'operator:stdin-timeout',
+          workspace,
+        },
+        {
+          spawnColdCodex: () => {
+            throw new Error('replay must not respawn');
+          },
+          waitForReadiness: () => {
+            throw new Error('replay must not re-wait');
+          },
+        }
+      );
+      expect(replayed.isOk()).toBe(true);
+      expect(replayed.unwrap().created).toBe(false);
+      expect(replayed.unwrap().readiness).toBe('timed_out');
+      expect(replayed.unwrap().firstMessageSent).toBe(true);
+    } finally {
+      identity.close();
+      rmSync(artifactDir, { force: true, recursive: true });
+    }
+  });
+
   test.skipIf(rexExecutable === null)(
     'isolated radio-test integration: inspectTerminalScreen reads live block output via terminal.format',
     async () => {

@@ -1,6 +1,6 @@
 {
   "name": "dispatch",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "description": "Local and remote agent control plane backed by Rex (CLI, TUI, MCP, and Amber plugin)",
   "homepage": "https://github.com/outfitter-dev/dispatch",
   "license": "MIT",
