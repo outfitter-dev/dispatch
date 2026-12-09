@@ -50,9 +50,12 @@ A second isolated trial upgraded a pre-policy database, held its retained exited
   - `runtime.agent.detach` detaches (`session.detach_block`) or minimizes a live block while preserving the running process.
   - `runtime.agent.focus` resolves a `block_id`'s current `session_id` directly through `target.resolve({ kinds = { "session" }, queries = { block_id } })` (transfer-safe across sessions), restores minimized floating layers, focuses the block on the server, and optionally runs single-shot decoupled client surfacing (`client.list` → `client.inspect` → `client.perform`) that never retries on timeout.
 
-## Interactive Antigravity activity
+## Multi-provider OSC 7501 activity and OSC 7577 resume corroboration
 
-[DIS-134](https://linear.app/outfitter/issue/DIS-134) adds a CLI roster for interactive `agy` panes in a station's recorded Dispatch-owned Rex session. Each invocation reads a fresh snapshot. It reports the active process and its native terminal status, including when it is working, waiting for input, ready, or exited. A live `agy` process without a matching report shows `unknown`. Dispatch checks the process named by a retained status report before showing an exit. An interactive shell can remain running after its foreground agent exits. The roster includes timestamps and the kind of attention requested, and omits the terminal text and prompt contents.
+[DIS-134](https://linear.app/outfitter/issue/DIS-134) introduced `runtime.workspace.activity` and `runtime.workspace.jump` for interactive `agy` panes, and [DIS-143](https://linear.app/outfitter/issue/DIS-143) generalizes both across Codex, Claude, and Antigravity:
+
+- **Canonical OSC 7501 projection**: `runtime.workspace.activity` reads `com.superlogical.terminal.program_status` across Codex, Claude, and Antigravity panes (recognizing both direct foreground executables and wrapped processes whose root `program_status` `app`/`effective_app` matches the foreground PID) and projects onto Rex's canonical five states (`idle`, `working`, `done`, `blocked` with `attention: permission | question | auth`, `error`), plus `exited` and `unknown`, alongside hierarchical child records.
+- **Trust-aware redacted OSC 7577 corroboration**: `runtime.workspace.activity` reads `com.superlogical.terminal.program_resume_records` and emits only redacted metadata (`program`, `cwd`, `trusted`, `rule`, `untrustedReason`, `authority: 'trusted_rule' | 'unverified_evidence'`, `envVarNames` without values, and UUID-only `corroboratedNativeSessionId`). Raw `command`, `reported_command`, and `env` values are never logged or returned, and untrusted records are treated strictly as unverified evidence rather than relaunch authority.
 
 ```sh
 bun bin/cli.ts runtime workspace activity --station-id "$station_id"
@@ -61,6 +64,6 @@ bun bin/cli.ts runtime workspace jump --station-id "$station_id" \
   --process-generation "$process_generation"
 ```
 
-Use the pane and process identifiers returned by activity. A jump rechecks the exact server, owned session, pane, and process generation. It follows a window move within that session and focuses the current pane when invoked. The operation changes focus only within the scoped Rex session. A partial roster flags that it could not inspect every eligible pane in the bounded snapshot.
+Use the pane and process identifiers returned by activity. A jump rechecks the exact server, owned session, pane, and process generation across Codex, Claude, and Antigravity panes. It follows a window move within that session and focuses the current pane when invoked. The operation changes focus only within the scoped Rex session. A partial roster flags that it could not inspect every eligible pane in the bounded snapshot.
 
 The [operator fixture](../../fixtures/rex-activity/README.md) and [live proof](proofs/2026-12-04-rex-antigravity-activity.md) cover a native permission dialog, window move, explicit jump, and process exit.
