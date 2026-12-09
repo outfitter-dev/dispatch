@@ -317,6 +317,14 @@
               ],
               "source": "derived",
               "target": "agent.list"
+            },
+            {
+              "kind": "alias",
+              "path": [
+                "list"
+              ],
+              "source": "surface",
+              "target": "agent.list"
             }
           ]
         },
@@ -1051,6 +1059,14 @@
                 "show"
               ],
               "source": "derived",
+              "target": "agent.show"
+            },
+            {
+              "kind": "alias",
+              "path": [
+                "get"
+              ],
+              "source": "surface",
               "target": "agent.show"
             }
           ]
@@ -2340,6 +2356,14 @@
                 "wait"
               ],
               "source": "derived",
+              "target": "event.wait"
+            },
+            {
+              "kind": "alias",
+              "path": [
+                "watch"
+              ],
+              "source": "surface",
               "target": "event.wait"
             }
           ]
@@ -3871,6 +3895,14 @@
               ],
               "source": "derived",
               "target": "message.send"
+            },
+            {
+              "kind": "alias",
+              "path": [
+                "send"
+              ],
+              "source": "surface",
+              "target": "message.send"
             }
           ]
         },
@@ -4479,6 +4511,14 @@
               ],
               "source": "derived",
               "target": "runtime.agent.attach"
+            },
+            {
+              "kind": "alias",
+              "path": [
+                "attach"
+              ],
+              "source": "surface",
+              "target": "runtime.agent.attach"
             }
           ]
         },
@@ -4686,6 +4726,14 @@
               ],
               "source": "derived",
               "target": "runtime.agent.detach"
+            },
+            {
+              "kind": "alias",
+              "path": [
+                "detach"
+              ],
+              "source": "surface",
+              "target": "runtime.agent.detach"
             }
           ]
         },
@@ -4810,6 +4858,14 @@
                 "focus"
               ],
               "source": "derived",
+              "target": "runtime.agent.focus"
+            },
+            {
+              "kind": "alias",
+              "path": [
+                "focus"
+              ],
+              "source": "surface",
               "target": "runtime.agent.focus"
             }
           ]
@@ -5268,6 +5324,14 @@
                 "output"
               ],
               "source": "derived",
+              "target": "runtime.agent.output"
+            },
+            {
+              "kind": "alias",
+              "path": [
+                "tail"
+              ],
+              "source": "surface",
               "target": "runtime.agent.output"
             }
           ]
@@ -5771,6 +5835,14 @@
                 "stop"
               ],
               "source": "derived",
+              "target": "runtime.agent.stop"
+            },
+            {
+              "kind": "alias",
+              "path": [
+                "stop"
+              ],
+              "source": "surface",
               "target": "runtime.agent.stop"
             }
           ]
@@ -12838,11 +12910,24 @@
         "scaffoldVersion": "0.2.4",
         "schemaVersion": 1,
         "template": "custom"
+      },
+      "surfaces": {
+        "cli": {
+          "attach": "runtime.agent.attach",
+          "detach": "runtime.agent.detach",
+          "focus": "runtime.agent.focus",
+          "get": "agent.show",
+          "list": "agent.list",
+          "send": "message.send",
+          "stop": "runtime.agent.stop",
+          "tail": "runtime.agent.output",
+          "watch": "event.wait"
+        }
       }
     },
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "2d23428a2a00f7351314a242a1794ed19aaa7df78ca5ba6a7f4c33e5420bbc93",
+  "topoGraphHash": "69b2bcd229b8c8965d25aff3e7c3dcf1c3a86e120581aaa0439b0b856f5b2c82",
   "version": 5
 }

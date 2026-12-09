@@ -1,4 +1,4 @@
-import { topo } from '@ontrails/core';
+import { surfaceOverlay, topo } from '@ontrails/core';
 import { z } from 'zod';
 
 import * as identityResources from './services/identity.js';
@@ -56,4 +56,17 @@ export const trailsOverlays = [
       template: z.literal('custom'),
     }),
   },
+  surfaceOverlay({
+    cli: {
+      attach: 'runtime.agent.attach',
+      detach: 'runtime.agent.detach',
+      focus: 'runtime.agent.focus',
+      get: 'agent.show',
+      list: 'agent.list',
+      send: 'message.send',
+      stop: 'runtime.agent.stop',
+      tail: 'runtime.agent.output',
+      watch: 'event.wait',
+    },
+  }),
 ];

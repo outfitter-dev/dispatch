@@ -28,6 +28,7 @@ export type OperatorMcpHttpOptions = Readonly<{
   bearerToken: string;
   hostname?: string;
   identity: IdentityStore;
+  instanceId?: string;
   port?: number;
   tls?: Readonly<{ cert: string; key: string }>;
 }>;
@@ -204,7 +205,13 @@ export const startOperatorMcpHttpServer = (
     fetch: async (request) => {
       const url = new URL(request.url);
       if (url.pathname === '/health' && request.method === 'GET') {
-        return Response.json({ ok: true, service: 'dispatch-next' });
+        return Response.json({
+          ...(options.instanceId === undefined
+            ? {}
+            : { instanceId: options.instanceId, pid: process.pid }),
+          ok: true,
+          service: 'dispatch-next',
+        });
       }
       if (url.pathname !== '/mcp') {
         return new Response('Not Found', { status: 404 });
