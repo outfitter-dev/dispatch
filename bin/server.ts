@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { lstatSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 
 import {
   defaultHookStateDir,
@@ -21,10 +21,13 @@ const {
   DISPATCH_HOSTED_STATE_DIR: directory,
   DISPATCH_HOSTED_STATION_ID: station,
   DISPATCH_HOSTED_STATION_TOKEN: token,
+  DISPATCH_MCP_ALLOW_PLAINTEXT_NON_LOOPBACK: mcpAllowPlaintextRaw,
   DISPATCH_MCP_ALLOWED_HOSTS: mcpAllowedHostsRaw,
   DISPATCH_MCP_BEARER_TOKEN: mcpBearerToken,
   DISPATCH_MCP_BIND: mcpBind,
   DISPATCH_MCP_PORT: mcpPortRaw,
+  DISPATCH_MCP_TLS_CERT: mcpTlsCertPath,
+  DISPATCH_MCP_TLS_KEY: mcpTlsKeyPath,
   DISPATCH_POLL_MS: pollMsRaw,
   DISPATCH_REX_SERVER: rexServer,
   DISPATCH_STATION_NAME: stationName,
@@ -78,12 +81,22 @@ try {
             'Set DISPATCH_MCP_BEARER_TOKEN (minimum 24 characters) to serve the operator HTTP MCP endpoint'
           );
         }
+        const tls =
+          mcpTlsCertPath && mcpTlsKeyPath
+            ? {
+                cert: readFileSync(mcpTlsCertPath, 'utf-8'),
+                key: readFileSync(mcpTlsKeyPath, 'utf-8'),
+              }
+            : undefined;
         mcpServer = startOperatorMcpHttpServer({
+          allowPlaintextNonLoopback:
+            mcpAllowPlaintextRaw === '1' || mcpAllowPlaintextRaw === 'true',
           allowedHosts: parseCsvList(mcpAllowedHostsRaw),
           bearerToken: mcpBearerToken,
           hostname: mcpBind,
           identity,
           port: parseOptionalNonNegativeInt(mcpPortRaw),
+          tls,
         }).unwrap();
         process.stdout.write(
           `Dispatch operator MCP listening on ${mcpServer.mcpUrl}\n`

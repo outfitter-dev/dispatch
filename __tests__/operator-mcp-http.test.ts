@@ -304,9 +304,114 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
       const waitPayload = JSON.stringify(waitCall.body.result);
       expect(waitPayload).toContain('"matched":true');
       expect(waitPayload).toContain('"completionSeq":1');
+
+      // 4. Remote transcript mode refuses unenrolled paths outside observation records.
+      const outputToolName = deriveMcpToolName(
+        'dispatch-next',
+        'runtime.agent.output'
+      );
+      const deniedOutput = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 13,
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: {
+            arguments: {
+              mode: 'transcript',
+              transcriptPath: '/etc/hosts',
+            },
+            name: outputToolName,
+          },
+        },
+        { bearerToken: TEST_BEARER_TOKEN, sessionId: claudeSid }
+      );
+      expect(deniedOutput.status).toBe(200);
+      const deniedResult = deniedOutput.body.result as { isError?: boolean };
+      expect(deniedResult.isError).toBe(true);
     } finally {
       await server.stop();
       identity.close();
     }
   });
+
+  test('refuses plaintext bearer bind on non-loopback host without TLS or explicit override', () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    try {
+      const denied = startOperatorMcpHttpServer({
+        bearerToken: TEST_BEARER_TOKEN,
+        hostname: '100.64.0.12',
+        identity,
+        port: 0,
+      });
+      expect(denied.isErr()).toBe(true);
+      if (denied.isErr()) {
+        expect(denied.error.message).toContain('plaintext');
+      }
+    } finally {
+      identity.close();
+    }
+  });
+
+  test('keeps HTTP streaming connection alive beyond Bun 10s default idle timeout for long event.wait', async () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    const station = identity.ensureStation({ name: 'long-wait-st' }).unwrap();
+    const worker = registerAgent(identity, {
+      nativeSessionId: '018f1f04-95d1-7b31-b90f-fdfb913ad799',
+      profileKey: 'default',
+      provider: 'codex',
+      stationId: station.id,
+    }).unwrap();
+    const server = startOperatorMcpHttpServer({
+      bearerToken: TEST_BEARER_TOKEN,
+      identity,
+      port: 0,
+    }).unwrap();
+    try {
+      const init = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'initialize',
+          params: {
+            capabilities: {},
+            clientInfo: { name: 'codex-long-wait', version: '1.0.0' },
+            protocolVersion: '2025-03-26',
+          },
+        },
+        { bearerToken: TEST_BEARER_TOKEN }
+      );
+      expect(init.status).toBe(200);
+      const waitToolName = deriveMcpToolName('dispatch-next', 'event.wait');
+      const longWait = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 2,
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: {
+            arguments: {
+              agentId: worker.canonicalConversationId,
+              pollIntervalMs: 500,
+              timeoutMs: 11_500,
+              until: ['done'],
+            },
+            name: waitToolName,
+          },
+        },
+        {
+          bearerToken: TEST_BEARER_TOKEN,
+          sessionId: init.sessionId ?? undefined,
+        }
+      );
+      expect(longWait.status).toBe(200);
+      const payload = JSON.stringify(longWait.body.result);
+      expect(payload).toContain('"timedOut":true');
+      expect(payload).toContain('"matched":false');
+    } finally {
+      await server.stop();
+      identity.close();
+    }
+  }, 20_000);
 });

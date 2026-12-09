@@ -1,12 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { authorizeAgent, registerAgent } from '../src/admin/store.js';
+import { startWorkerDaemon } from '../src/daemon/worker-daemon.js';
 import { waitForAgentLifecycle } from '../src/runtime/event-wait.js';
 import { recordWorkerOwnership } from '../src/runtime/worker-ownership.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
+import { createInboxStore } from '../src/store/inbox/store.js';
 import { ObservationStore } from '../src/store/observations/store.js';
 
 const UUID_PARENT = '018f1f04-95d1-7b31-b90f-fdfb913ad941';
@@ -286,6 +288,133 @@ describe('Upgraded event.wait (DIS-147)', () => {
       );
       expect(allChildren.unwrap().matched).toBe(true);
       expect(allChildren.unwrap().mode).toBe('children_all');
+    } finally {
+      identity.close();
+      rmSync(tempDir, { force: true, recursive: true });
+    }
+  });
+
+  test('shares canonical hook source with worker daemon (no duplicate events or parent notices) and skips screen inspection for ended bindings', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'dispatch-wait-reg-'));
+    const hooksDir = join(tempDir, 'hooks');
+    const identity = openIdentityStore(join(tempDir, 'dispatch.db')).unwrap();
+    try {
+      const station = identity.ensureStation({ name: 'wait-reg-st' }).unwrap();
+      const parent = registerAgent(identity, {
+        nativeSessionId: UUID_PARENT,
+        profileKey: 'default',
+        provider: 'codex',
+        stationId: station.id,
+      }).unwrap();
+      const child = registerAgent(identity, {
+        nativeSessionId: UUID_CHILD_1,
+        profileKey: 'default',
+        provider: 'claude',
+        stationId: station.id,
+      }).unwrap();
+      recordWorkerOwnership(identity, {
+        childConversationId: child.canonicalConversationId,
+        outliveParent: false,
+        parentConversationId: parent.canonicalConversationId,
+        stationId: station.id,
+      }).unwrap();
+
+      const bound = identity
+        .bindRuntime({
+          authority: 'manage',
+          conversationId: child.canonicalConversationId,
+          expectedGeneration: 0,
+          nativeConversationId: UUID_CHILD_1,
+          profileKey: 'default',
+          provider: 'claude',
+          rexBlockId: 'block:ended-1',
+          rexInstanceId: 'inst:1',
+          rexServer: 'unix:///nonexistent/rex.sock',
+          rexSessionId: 'session:1',
+          stationId: station.id,
+        })
+        .unwrap();
+      identity
+        .databaseConnection()
+        .query(
+          'UPDATE runtime_bindings SET ended_at = ? WHERE conversation_id = ? AND generation = ?'
+        )
+        .run(
+          new Date().toISOString(),
+          child.canonicalConversationId,
+          bound.generation
+        );
+
+      const observations = new ObservationStore(identity);
+      const inbox = createInboxStore(identity).unwrap();
+
+      const day = new Date().toISOString().slice(0, 10);
+      const hookPath = join(hooksDir, `${day}.jsonl`);
+      Bun.spawnSync(['mkdir', '-p', hooksDir]);
+      chmodSync(hooksDir, 0o700);
+      writeFileSync(
+        hookPath,
+        `${JSON.stringify({
+          captured_at: new Date().toISOString(),
+          hook_event_name: 'Notification',
+          notification_type: 'permission_prompt',
+          schema_version: 1,
+          session_id: UUID_CHILD_1,
+          source: 'claude',
+        })}\n`,
+        { mode: 0o600 }
+      );
+
+      const daemon = startWorkerDaemon({
+        hookStateDir: hooksDir,
+        identity,
+        pollIntervalMs: 60_000,
+        stationId: station.id,
+      });
+      try {
+        await daemon.runTick();
+        const eventCountAfterDaemon = identity
+          .databaseConnection()
+          .query<{ count: number }, [string]>(
+            'SELECT count(*) AS count FROM observation_events WHERE conversation_id = ?'
+          )
+          .get(child.canonicalConversationId)?.count;
+        const parentInboxAfterDaemon = inbox
+          .listInbox(parent.canonicalConversationId)
+          .unwrap();
+        expect(eventCountAfterDaemon).toBe(1);
+        expect(parentInboxAfterDaemon).toHaveLength(1);
+
+        const waited = await waitForAgentLifecycle(
+          identity,
+          {
+            agentId: child.canonicalConversationId,
+            hookStateDir: hooksDir,
+            includeScreen: true,
+            pollIntervalMs: 10,
+            timeoutMs: 50,
+            until: ['exited', 'blocked'],
+          },
+          observations
+        );
+        expect(waited.isOk()).toBe(true);
+        expect(waited.unwrap().target.screenText).toBeNull();
+
+        await daemon.runTick();
+        const eventCountAfterWait = identity
+          .databaseConnection()
+          .query<{ count: number }, [string]>(
+            'SELECT count(*) AS count FROM observation_events WHERE conversation_id = ?'
+          )
+          .get(child.canonicalConversationId)?.count;
+        const parentInboxAfterWait = inbox
+          .listInbox(parent.canonicalConversationId)
+          .unwrap();
+        expect(eventCountAfterWait).toBe(1);
+        expect(parentInboxAfterWait).toHaveLength(1);
+      } finally {
+        await daemon.stop();
+      }
     } finally {
       identity.close();
       rmSync(tempDir, { force: true, recursive: true });

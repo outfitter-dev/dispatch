@@ -14,14 +14,22 @@ export const DEFAULT_OPERATOR_MCP_PORT = 7820;
 export const MIN_BEARER_TOKEN_LENGTH = 24;
 
 const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '[::]', '*']);
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', '[::1]', 'localhost']);
+
+export const isLoopbackBindHostname = (hostname: string): boolean => {
+  const normalized = hostname.trim().toLowerCase();
+  return LOOPBACK_HOSTS.has(normalized) || normalized.startsWith('127.');
+};
 
 export type OperatorMcpHttpOptions = Readonly<{
+  allowPlaintextNonLoopback?: boolean;
   allowedHosts?: readonly string[];
   allowedOrigins?: readonly string[];
   bearerToken: string;
   hostname?: string;
   identity: IdentityStore;
   port?: number;
+  tls?: Readonly<{ cert: string; key: string }>;
 }>;
 
 export interface OperatorMcpHttpServerHandle {
@@ -145,6 +153,17 @@ export const startOperatorMcpHttpServer = (
     return validHost;
   }
   const hostname = validHost.value;
+  if (
+    !isLoopbackBindHostname(hostname) &&
+    options.tls === undefined &&
+    options.allowPlaintextNonLoopback !== true
+  ) {
+    return Trails.Result.err(
+      new Trails.ValidationError(
+        `Refusing plaintext bearer HTTP bind on non-loopback host "${hostname}"; bind to 127.0.0.1 (for rex forward / SSH tunnel), supply TLS (DISPATCH_MCP_TLS_CERT + DISPATCH_MCP_TLS_KEY), or explicitly acknowledge an encrypted mesh with allowPlaintextNonLoopback`
+      )
+    );
+  }
   const overlays = resolveTrailsOverlays(appModule, '../app.js');
 
   const allowedHostSet = new Set<string>([
@@ -200,11 +219,14 @@ export const startOperatorMcpHttpServer = (
       return await mcpHandler.fetch(request);
     },
     hostname,
+    idleTimeout: 0,
     port: options.port ?? DEFAULT_OPERATOR_MCP_PORT,
+    ...(options.tls === undefined ? {} : { tls: options.tls }),
   });
 
   const boundPort = server.port ?? options.port ?? DEFAULT_OPERATOR_MCP_PORT;
-  const mcpUrl = `http://${formatHostForUrl(hostname)}:${boundPort}/mcp`;
+  const scheme = options.tls === undefined ? 'http' : 'https';
+  const mcpUrl = `${scheme}://${formatHostForUrl(hostname)}:${boundPort}/mcp`;
 
   return Trails.Result.ok({
     hostname,

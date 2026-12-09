@@ -5,7 +5,10 @@ import { setTimeout } from 'node:timers/promises';
 
 import * as Trails from '@ontrails/core';
 
-import { importHookFile } from '../ingress/hook-file.js';
+import {
+  canonicalHookSourceKey,
+  importHookFile,
+} from '../ingress/hook-file.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import { ObservationStore } from '../store/observations/store.js';
 import type { ObservationCompletionState } from '../store/observations/types.js';
@@ -14,6 +17,7 @@ import {
   readBoundedLastAssistantTurn,
 } from './output-visibility.js';
 import { discoverRexCapabilities } from './rex-capabilities.js';
+import { getOwnedRexWorkspace } from './rex-workspace.js';
 import { listChildWorkers } from './worker-ownership.js';
 
 export const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
@@ -77,7 +81,7 @@ const importTodaysHooksForWait = (
   }
   for (const provider of ['codex', 'claude'] as const) {
     importHookFile(observations, {
-      key: `wait:${provider}:${day}:${dir}`,
+      key: canonicalHookSourceKey(provider, path, day),
       path,
       profileKey: 'default',
       provider,
@@ -182,6 +186,36 @@ const snapshotConversation = (
   };
 };
 
+const readVerifiedManagedScreen = (
+  identity: IdentityStore,
+  conversationId: string
+): string | null => {
+  const bindingRes = identity.currentBinding(conversationId);
+  const binding = bindingRes.isOk() ? bindingRes.value : null;
+  if (
+    binding === null ||
+    binding.endedAt !== null ||
+    binding.authority !== 'manage' ||
+    binding.rexServer === null ||
+    binding.rexBlockId === null
+  ) {
+    return null;
+  }
+  const workspace = getOwnedRexWorkspace(identity, binding.stationId);
+  if (workspace.isErr() || workspace.value.server !== binding.rexServer) {
+    return null;
+  }
+  const expectedInstanceId =
+    binding.rexInstanceId ?? workspace.value.instanceId;
+  const screen = inspectTerminalScreen(binding.rexServer, binding.rexBlockId, {
+    authorizedBlockIds: new Set([binding.rexBlockId]),
+    authorizedSessionId: workspace.value.sessionId,
+    capabilities: discoverRexCapabilities(binding.rexServer),
+    expectedInstanceId,
+  });
+  return screen.isOk() ? screen.value.text : null;
+};
+
 const attachOptionalDiagnostics = (
   identity: IdentityStore,
   snapshot: EventWaitTargetSnapshot,
@@ -201,21 +235,7 @@ const attachOptionalDiagnostics = (
   }
 
   if (options.includeScreen === true && snapshot.blockId !== null) {
-    const bindingRes = identity.currentBinding(snapshot.conversationId);
-    const server =
-      bindingRes.isOk() && bindingRes.value !== null
-        ? bindingRes.value.rexServer
-        : null;
-    if (server === null) {
-      screenText = null;
-    } else {
-      const screen = inspectTerminalScreen(server, snapshot.blockId, {
-        authorizedBlockIds: new Set([snapshot.blockId]),
-        authorizedSessionId: snapshot.sessionId ?? undefined,
-        capabilities: discoverRexCapabilities(server),
-      });
-      screenText = screen.isOk() ? screen.value.text : null;
-    }
+    screenText = readVerifiedManagedScreen(identity, snapshot.conversationId);
   }
 
   return {

@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { closeSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import * as Trails from '@ontrails/core';
 
@@ -22,6 +24,23 @@ import { ingestHookLines } from './hook-lines.js';
 export const MAX_HOOK_IMPORT_BYTES = 8 * 1024 * 1024;
 /** Maximum complete record eligible for observation ingestion. */
 export const MAX_HOOK_RECORD_BYTES = 256 * 1024;
+
+/**
+ * Canonical hook-source identity shared across the worker daemon and
+ * `event.wait` so both share the exact same observation source and cursor
+ * without duplicating persisted lifecycle events or parent notifications.
+ */
+export const canonicalHookSourceKey = (
+  provider: Provider,
+  filePath: string,
+  day: string
+): string => {
+  const pathHash = createHash('sha256')
+    .update(resolve(filePath), 'utf-8')
+    .digest('hex')
+    .slice(0, 12);
+  return `daemon:${provider}:${day}:${pathHash}`;
+};
 
 export type HookFileInput = Readonly<{
   key: string;

@@ -1,3 +1,6 @@
+import { realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import * as Trails from '@ontrails/core';
 import { z } from 'zod';
 
@@ -251,6 +254,59 @@ const runStart = async (
   }
 };
 
+const canonicalFilePath = (rawPath: string): string => {
+  try {
+    return realpathSync(rawPath);
+  } catch {
+    return resolve(rawPath);
+  }
+};
+
+const isEnrolledTranscriptPath = (
+  identity: IdentityStore,
+  requestedPath: string,
+  conversationId?: string
+): boolean => {
+  const database = identity.databaseConnection();
+  const tableExists = database
+    .query<{ present: number }, []>(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'observation_events'"
+    )
+    .get();
+  if (tableExists === null) {
+    return false;
+  }
+  const targetCanonical = canonicalFilePath(requestedPath);
+  const rows =
+    conversationId === undefined
+      ? database
+          .query<{ metadata_json: string }, []>(
+            `SELECT metadata_json FROM observation_events
+             WHERE kind = 'native' AND metadata_json LIKE '%transcript_path%'`
+          )
+          .all()
+      : database
+          .query<{ metadata_json: string }, [string]>(
+            `SELECT metadata_json FROM observation_events
+             WHERE conversation_id = ? AND kind = 'native' AND metadata_json LIKE '%transcript_path%'`
+          )
+          .all(conversationId);
+  for (const row of rows) {
+    try {
+      const parsed = JSON.parse(row.metadata_json) as Record<string, unknown>;
+      if (
+        typeof parsed.transcript_path === 'string' &&
+        canonicalFilePath(parsed.transcript_path) === targetCanonical
+      ) {
+        return true;
+      }
+    } catch {
+      // Ignore malformed metadata rows.
+    }
+  }
+  return false;
+};
+
 const runOutput = (
   request: z.infer<typeof outputInput>,
   context: Trails.TrailContext
@@ -273,6 +329,20 @@ const runOutput = (
         return Trails.Result.err(
           new Trails.ValidationError(
             'transcript output mode requires an explicit transcriptPath'
+          )
+        );
+      }
+      const identity = identityStoreResource.from(context);
+      if (
+        !isEnrolledTranscriptPath(
+          identity,
+          request.transcriptPath,
+          request.conversationId
+        )
+      ) {
+        return Trails.Result.err(
+          new Trails.PermissionError(
+            'Requested transcriptPath is not enrolled in Dispatch observation records'
           )
         );
       }
