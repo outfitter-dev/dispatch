@@ -150,8 +150,11 @@ const checkHooksReadOnly = (home: string): DoctorCheck => {
   };
 };
 
-const checkCliBinary = (binary: string): DoctorCheck => {
-  const probed = probeCommandVersion(binary);
+const checkCliBinary = (
+  binary: string,
+  versionArgs: readonly string[] = ['--version']
+): DoctorCheck => {
+  const probed = probeCommandVersion(binary, versionArgs);
   return {
     detail:
       probed.path === null
@@ -204,7 +207,7 @@ export const runDoctorChecks = async (
       status: 'pass',
     },
     checkBinaryOnPath(),
-    checkCliBinary('rex'),
+    checkCliBinary('rex', ['version']),
     checkCliBinary('codex'),
     checkCliBinary('claude'),
     checkConfigPermissions(env),

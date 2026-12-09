@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   chmodSync,
+  mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -20,7 +22,12 @@ import {
   writeServerState,
 } from '../src/cli/config.js';
 import { runDoctorChecks } from '../src/cli/doctor.js';
-import { buildCodexStartTrailInput, parseNewArgs } from '../src/cli/new.js';
+import {
+  buildCodexStartTrailInput,
+  discoverLocalRexServer,
+  launchNewClaude,
+  parseNewArgs,
+} from '../src/cli/new.js';
 import { stopRunningServer } from '../src/cli/server.js';
 import { renderAmberSnippet, renderLaunchdPlist } from '../src/cli/setup.js';
 import { runtimeAgentStart } from '../src/trails/codex-start.js';
@@ -141,6 +148,9 @@ describe('Unified dispatch CLI (DIS-161)', () => {
     expect(plist).toContain('<string>/opt/homebrew/bin/dispatch</string>');
     expect(plist).toContain('<string>server</string>');
     expect(plist).toContain('<string>start</string>');
+    expect(plist).toContain(
+      '/tmp/home/.local/bin:/tmp/home/.bun/bin:/opt/homebrew/bin'
+    );
   });
 
   test('CLI root help, version, doctor, setup dry-run, and flat ADR-0019 overlay verbs work cleanly', async () => {
@@ -149,6 +159,7 @@ describe('Unified dispatch CLI (DIS-161)', () => {
       DISPATCH_CONFIG_DIR: join(dir, 'config'),
       DISPATCH_NEXT_DB: join(dir, 'dispatch.sqlite'),
       DISPATCH_STATE_DIR: join(dir, 'state'),
+      XDG_STATE_HOME: join(dir, 'xdg-state'),
     };
 
     const help = runCli(['--help'], env);
@@ -215,6 +226,7 @@ describe('Unified dispatch CLI (DIS-161)', () => {
       DISPATCH_CONFIG_DIR: join(dir, 'config'),
       DISPATCH_NEXT_DB: join(dir, 'dispatch.sqlite'),
       DISPATCH_STATE_DIR: join(dir, 'state'),
+      XDG_STATE_HOME: join(dir, 'xdg-state'),
     };
     const port = 18_700 + Math.floor(Math.random() * 1000);
     writeDispatchConfig({ hostName: 'mini-test', port }, env).unwrap();
@@ -275,6 +287,7 @@ describe('Unified dispatch CLI (DIS-161)', () => {
       DISPATCH_CONFIG_DIR: join(dir, 'config'),
       DISPATCH_NEXT_DB: join(dir, 'dispatch.sqlite'),
       DISPATCH_STATE_DIR: join(dir, 'state'),
+      XDG_STATE_HOME: join(dir, 'xdg-state'),
     };
 
     // Default hostName matches workspace default ('local')
@@ -319,5 +332,112 @@ describe('Unified dispatch CLI (DIS-161)', () => {
     expect(stopStale.alreadyStopped).toBe(true);
     expect(stopStale.stopped).toBe(false);
     expect(readServerState(env)).toBeNull();
+  });
+
+  test('v0.14.1 field-test regressions: Claude -- separator, symlinked --cwd canonicalization, Rex server discovery, and rex version doctor probe', async () => {
+    const dir = makeTempDir('dispatch-v0141-');
+    const env = {
+      DISPATCH_CONFIG_DIR: join(dir, 'config'),
+      DISPATCH_NEXT_DB: join(dir, 'dispatch.sqlite'),
+      DISPATCH_STATE_DIR: join(dir, 'state'),
+      XDG_STATE_HOME: join(dir, 'xdg-state'),
+    };
+
+    // 1. Symlinked --cwd resolves to canonical realpath so macOS /tmp paths pass isCanonicalDirectory()
+    const realTarget = join(dir, 'real-work');
+    const symlinkPath = join(dir, 'link-work');
+    mkdirSync(realTarget, { recursive: true });
+    symlinkSync(realTarget, symlinkPath);
+    const parsedSymlink = parseNewArgs(
+      ['codex', '--cwd', symlinkPath, '--text', 'Check'],
+      dir
+    );
+    expect('provider' in parsedSymlink).toBe(true);
+    if ('provider' in parsedSymlink) {
+      expect(parsedSymlink.cwd).toBe(realpathSync(realTarget));
+    }
+
+    // 2. Claude `--text` after variadic `--dangerously-load-development-channels` is separated by `--`
+    const parsedClaude = parseNewArgs(
+      ['claude', '--cwd', realTarget, '--text', 'Reply with: OK'],
+      realTarget
+    );
+    expect('provider' in parsedClaude).toBe(true);
+    if ('provider' in parsedClaude) {
+      let capturedCmd: readonly string[] = [];
+      const exitCode = launchNewClaude(parsedClaude, env, {
+        claudeBin: '/usr/local/bin/claude-stub',
+        homeDir: dir,
+        spawnSync: (cmd) => {
+          capturedCmd = cmd;
+          return { exitCode: 0 };
+        },
+      });
+      expect(exitCode).toBe(0);
+      const chanIdx = capturedCmd.indexOf(
+        '--dangerously-load-development-channels'
+      );
+      expect(chanIdx).toBeGreaterThan(-1);
+      expect(capturedCmd[chanIdx + 1]).toBe('server:dispatch-channel');
+      expect(capturedCmd[chanIdx + 2]).toBe('--');
+      expect(capturedCmd[chanIdx + 3]).toBe('Reply with: OK');
+    }
+
+    const claudeDry = runCli(
+      [
+        'new',
+        'claude',
+        '--cwd',
+        realTarget,
+        '--text',
+        'Reply with: OK',
+        '--dry-run',
+        '--json',
+      ],
+      env
+    );
+    expect(claudeDry.exitCode).toBe(0);
+    const dryArgs = (JSON.parse(claudeDry.stdout) as { args: string[] }).args;
+    const dryChanIdx = dryArgs.indexOf(
+      '--dangerously-load-development-channels'
+    );
+    expect(dryArgs.slice(dryChanIdx)).toEqual([
+      '--dangerously-load-development-channels',
+      'server:dispatch-channel',
+      '--',
+      'Reply with: OK',
+    ]);
+
+    // 3. discoverLocalRexServer honors config > env > whoami probe and rejects non-unix endpoints
+    expect(
+      discoverLocalRexServer(
+        'unix:///tmp/cfg.sock',
+        { REX_SERVER: 'unix:///tmp/env.sock' },
+        () => 'unix:///tmp/probe.sock'
+      )
+    ).toBe('unix:///tmp/cfg.sock');
+    expect(
+      discoverLocalRexServer(
+        'https://remote.ts.net',
+        { REX_SERVER: 'unix:///tmp/env.sock' },
+        () => 'unix:///tmp/probe.sock'
+      )
+    ).toBe('unix:///tmp/env.sock');
+    expect(
+      discoverLocalRexServer(
+        undefined,
+        { REX_SERVER: 'https://remote.ts.net' },
+        () => 'unix:///tmp/probe.sock'
+      )
+    ).toBe('unix:///tmp/probe.sock');
+    expect(
+      discoverLocalRexServer(undefined, {}, () => 'https://remote.ts.net')
+    ).toBeUndefined();
+
+    // 4. dispatch doctor probes `rex version` (never `rex --version`)
+    const report = await runDoctorChecks(env, dir);
+    const rexCheck = report.checks.find((c) => c.name === 'cli.rex');
+    expect(rexCheck).toBeDefined();
+    expect(rexCheck?.detail).not.toContain('unknown flag: --version');
   });
 });

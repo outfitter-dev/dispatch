@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -646,7 +647,7 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
     };
     expect(uninitPreview.channel).toBe(true);
     expect(uninitPreview.command).toBe('claude');
-    expect(uninitPreview.cwd).toBe(workspace);
+    expect(uninitPreview.cwd).toBe(realpathSync(workspace));
     expect(uninitPreview.initialized).toBe(false);
     expect(uninitPreview.observeOnly).toBe(true);
     expect(uninitPreview.remoteUrl).toBe('https://mini.example.test/mcp');
@@ -749,7 +750,9 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
     expect(initPreview.initialized).toBe(true);
     expect(initPreview.mcpConfig.ephemeral).toBe(false);
     expect(initPreview.mcpConfig.source).toBe('existing');
-    expect(initPreview.mcpConfig.path).toBe(join(workspace, '.mcp.json'));
+    expect(initPreview.mcpConfig.path).toBe(
+      join(realpathSync(workspace), '.mcp.json')
+    );
     expect(initPreview.args).not.toContain('--mcp-config');
     expect(initPreview.args).toContain(
       '--dangerously-load-development-channels'

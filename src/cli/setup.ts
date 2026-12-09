@@ -55,7 +55,7 @@ export const renderLaunchdPlist = (options: {
     '    <key>HOME</key>',
     `    <string>${escapeXml(options.homeDirectory)}</string>`,
     '    <key>PATH</key>',
-    '    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>',
+    `    <string>${escapeXml(`${join(options.homeDirectory, '.local/bin')}:${join(options.homeDirectory, '.bun/bin')}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`)}</string>`,
     '  </dict>',
     '</dict>',
     '</plist>',
