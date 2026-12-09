@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "bin": {
+    "dispatch": "./bin/cli.ts",
     "dispatch-next": "./bin/cli.ts"
   },
   "type": "module",
