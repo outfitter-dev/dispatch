@@ -1,4 +1,5 @@
-import { openSync, readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, openSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import {
@@ -52,6 +53,40 @@ const parseOptionalNonNegativeInt = (
   return value;
 };
 
+const probeServerInstance = async (
+  mcpUrl: string | undefined,
+  expectedPid: number,
+  expectedInstanceId: string | undefined
+): Promise<{ healthy: boolean; identityVerified: boolean }> => {
+  if (mcpUrl === undefined) {
+    return { healthy: false, identityVerified: false };
+  }
+  try {
+    const healthUrl = new URL('/health', mcpUrl).toString();
+    const response = await fetch(healthUrl, {
+      headers: { connection: 'close' },
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!response.ok) {
+      return { healthy: false, identityVerified: false };
+    }
+    const body = (await response.json()) as {
+      instanceId?: unknown;
+      ok?: unknown;
+      pid?: unknown;
+    };
+    const healthy = body.ok === true;
+    const identityVerified =
+      healthy &&
+      (expectedInstanceId === undefined
+        ? body.pid === expectedPid
+        : body.instanceId === expectedInstanceId && body.pid === expectedPid);
+    return { healthy, identityVerified };
+  } catch {
+    return { healthy: false, identityVerified: false };
+  }
+};
+
 export const getServerStatus = async (
   env: NodeJS.ProcessEnv = process.env
 ): Promise<{
@@ -72,21 +107,17 @@ export const getServerStatus = async (
     removeServerState(env);
     return { healthy: false, running: false, staleStateRemoved: true };
   }
-  let healthy = true;
-  if (state.mcpUrl !== undefined) {
-    try {
-      const healthUrl = new URL('/health', state.mcpUrl).toString();
-      const response = await fetch(healthUrl, {
-        headers: { connection: 'close' },
-        signal: AbortSignal.timeout(1500),
-      });
-      healthy = response.ok;
-    } catch {
-      healthy = false;
-    }
+  const probe = await probeServerInstance(
+    state.mcpUrl,
+    state.pid,
+    state.instanceId
+  );
+  if (state.instanceId !== undefined && !probe.identityVerified) {
+    removeServerState(env);
+    return { healthy: false, running: false, staleStateRemoved: true };
   }
   return {
-    healthy,
+    healthy: probe.healthy,
     hostId: state.hostId,
     hostName: state.hostName,
     mcpUrl: state.mcpUrl,
@@ -111,6 +142,17 @@ export const stopRunningServer = async (
     removeServerState(env);
     return { alreadyStopped: true, pid: state.pid, stopped: false };
   }
+  // Verify the live process at state.pid actually owns this Dispatch instance
+  // before sending SIGTERM, preventing signals to unrelated reused PIDs.
+  const probe = await probeServerInstance(
+    state.mcpUrl,
+    state.pid,
+    state.instanceId
+  );
+  if (!probe.identityVerified) {
+    removeServerState(env);
+    return { alreadyStopped: true, pid: state.pid, stopped: false };
+  }
   try {
     process.kill(state.pid, 'SIGTERM');
   } catch {
@@ -128,7 +170,9 @@ export const stopRunningServer = async (
   const stopped =
     readServerState(env)?.pid !== state.pid || !isPidAlive(state.pid);
   if (stopped) {
-    removeServerState(env);
+    if (readServerState(env)?.pid === state.pid) {
+      removeServerState(env);
+    }
     return { alreadyStopped: false, pid: state.pid, stopped: true };
   }
   return { alreadyStopped: false, pid: state.pid, stopped: false };
@@ -139,6 +183,7 @@ const spawnDetachedServer = (
   env: NodeJS.ProcessEnv
 ): { logPath: string; pid: number } => {
   const logPath = resolveServerLogPath(env);
+  mkdirSync(dirname(logPath), { mode: 0o700, recursive: true });
   const cliEntry = join(dirname(import.meta.dir), '..', 'bin', 'cli.ts');
   const args = [process.execPath, cliEntry, 'server', 'start'];
   if (options.hostName !== undefined) {
@@ -197,6 +242,8 @@ const startForegroundServer = async (
     return 1;
   }
   const identity = opened.value;
+  const instanceId = randomUUID();
+  let stateOwned = false;
   let mcpServer: OperatorMcpHttpServerHandle | null = null;
   let tunnelProcess: ReturnType<typeof Bun.spawn> | null = null;
 
@@ -221,6 +268,7 @@ const startForegroundServer = async (
       bearerToken: cfg.bearerToken,
       hostname: cfg.bind,
       identity,
+      instanceId,
       port: cfg.port,
       tls,
     }).unwrap();
@@ -272,6 +320,7 @@ const startForegroundServer = async (
       {
         hostId: ensuredHost.id,
         hostName: ensuredHost.name,
+        instanceId,
         mcpUrl: mcpServer.mcpUrl,
         pid: process.pid,
         startedAt: new Date().toISOString(),
@@ -279,6 +328,7 @@ const startForegroundServer = async (
       },
       env
     );
+    stateOwned = true;
 
     const summary = {
       configPath: cfg.configPath,
@@ -320,7 +370,9 @@ const startForegroundServer = async (
     if (mcpServer !== null) {
       await mcpServer.stop();
     }
-    removeServerState(env);
+    if (stateOwned && readServerState(env)?.instanceId === instanceId) {
+      removeServerState(env);
+    }
     await identityStoreResource.dispose?.(identity);
   }
 };
@@ -430,8 +482,8 @@ export const runServerCommand = async (
   const [subcommand, ...rest] = args;
   if (
     subcommand === undefined ||
-    subcommand === '-h' ||
-    subcommand === '--help'
+    args.includes('-h') ||
+    args.includes('--help')
   ) {
     printServerUsage();
     return 0;

@@ -8,7 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir, hostname } from 'node:os';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import * as Trails from '@ontrails/core';
@@ -52,6 +52,7 @@ export const serverStateSchema = z
   .object({
     hostId: z.string().min(1),
     hostName: z.string().min(1),
+    instanceId: z.string().min(1).optional(),
     mcpUrl: z.string().url().optional(),
     pid: z.number().int().positive(),
     startedAt: z.string().min(1),
@@ -210,11 +211,7 @@ export type ResolvedServerConfig = Readonly<{
   rexServer?: string;
 }>;
 
-const defaultHostName = (): string => {
-  const raw = hostname().trim();
-  const short = raw.replace(/\.local$/i, '').slice(0, 80);
-  return short.length > 0 ? short : 'local';
-};
+const defaultHostName = (): string => 'local';
 
 const resolveTokenValue = (
   env: NodeJS.ProcessEnv,

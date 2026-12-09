@@ -231,6 +231,29 @@ const launchNewClaude = (
   return result.exitCode;
 };
 
+export const buildCodexStartTrailInput = (
+  parsed: ParsedNewOptions,
+  hostId: string,
+  idempotencyKey = `cli-new-${randomUUID()}`
+) => {
+  const mode = parsed.oneshot ? ('oneshot' as const) : ('interactive' as const);
+  const placement = parsed.detached
+    ? ('detached' as const)
+    : ('window' as const);
+  const initialPrompt = parsed.noSend ? undefined : parsed.text;
+  return {
+    ...(parsed.name === undefined ? {} : { alias: parsed.name }),
+    confirm: true,
+    cwd: parsed.cwd,
+    hostId,
+    idempotencyKey,
+    ...(initialPrompt === undefined ? {} : { initialPrompt }),
+    mode,
+    operatorReference: 'cli:dispatch-new',
+    placement,
+  };
+};
+
 const launchNewCodex = async (
   parsed: ParsedNewOptions,
   configHostName: string | undefined,
@@ -275,16 +298,7 @@ const launchNewCodex = async (
     const host = identity.ensureHost({ name: hostName }).unwrap();
     const result = await executeTrail(
       runtimeAgentStart,
-      {
-        ...(parsed.name === undefined ? {} : { alias: parsed.name }),
-        confirm: true,
-        cwd: parsed.cwd,
-        hostId: host.id,
-        idempotencyKey: `cli-new-${randomUUID()}`,
-        ...(initialPrompt === undefined ? {} : { initialPrompt }),
-        mode,
-        placement,
-      },
+      buildCodexStartTrailInput(parsed, host.id),
       { resources: { [identityStoreResource.id]: identity } }
     );
     if (result.isErr()) {

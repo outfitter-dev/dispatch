@@ -155,6 +155,7 @@ const runSetupService = (
       process.stderr.write(`${cfg.error.message}\n`);
       return 1;
     }
+    mkdirSync(dirname(logPath), { mode: 0o700, recursive: true });
     mkdirSync(dirname(plistPath), { recursive: true });
     writeFileSync(plistPath, plist, { encoding: 'utf-8', mode: 0o644 });
     chmodSync(plistPath, 0o644);
@@ -201,7 +202,7 @@ export const runSetupCommand = (
   env: NodeJS.ProcessEnv = process.env
 ): number => {
   const [target, ...rest] = args;
-  if (target === undefined || target === '-h' || target === '--help') {
+  if (target === undefined || args.includes('-h') || args.includes('--help')) {
     printSetupUsage();
     return 0;
   }

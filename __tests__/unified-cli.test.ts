@@ -14,12 +14,16 @@ import { fileURLToPath } from 'node:url';
 import {
   ensureServerConfig,
   readDispatchConfig,
+  readServerState,
   resolveDispatchConfigPath,
   writeDispatchConfig,
+  writeServerState,
 } from '../src/cli/config.js';
 import { runDoctorChecks } from '../src/cli/doctor.js';
-import { parseNewArgs } from '../src/cli/new.js';
+import { buildCodexStartTrailInput, parseNewArgs } from '../src/cli/new.js';
+import { stopRunningServer } from '../src/cli/server.js';
 import { renderAmberSnippet, renderLaunchdPlist } from '../src/cli/setup.js';
+import { runtimeAgentStart } from '../src/trails/codex-start.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const cliBin = join(repoRoot, 'bin', 'cli.ts');
@@ -264,4 +268,56 @@ describe('Unified dispatch CLI (DIS-161)', () => {
       await proc.exited;
     }
   }, 15_000);
+
+  test('review regressions (DIS-161): local default host, Codex start schema validation, --help non-mutating, and safe stale PID stop', async () => {
+    const dir = makeTempDir('dispatch-regressions-');
+    const env = {
+      DISPATCH_CONFIG_DIR: join(dir, 'config'),
+      DISPATCH_NEXT_DB: join(dir, 'dispatch.sqlite'),
+      DISPATCH_STATE_DIR: join(dir, 'state'),
+    };
+
+    // Default hostName matches workspace default ('local')
+    expect(ensureServerConfig(env).unwrap().hostName).toBe('local');
+
+    // buildCodexStartTrailInput satisfies runtimeAgentStart input schema (includes operatorReference)
+    const parsed = parseNewArgs(
+      ['codex', '--name', 'rev', '--cwd', '/tmp', '--text', 'Check'],
+      '/tmp'
+    );
+    expect('provider' in parsed).toBe(true);
+    if ('provider' in parsed) {
+      const trailInput = buildCodexStartTrailInput(
+        parsed,
+        'ho_0123456789abcdefghjkmnpqrs'
+      );
+      expect(runtimeAgentStart.input.safeParse(trailInput).success).toBe(true);
+    }
+
+    // --help on mutating subcommands never mutates
+    const stopHelp = runCli(['server', 'stop', '--help'], env);
+    expect(stopHelp.exitCode).toBe(0);
+    expect(stopHelp.stdout).toContain('Usage: dispatch server');
+
+    const setupHelp = runCli(['setup', 'codex', '--help'], env);
+    expect(setupHelp.exitCode).toBe(0);
+    expect(setupHelp.stdout).toContain('Usage: dispatch setup');
+
+    // Stale server.json pointing at an unrelated live PID (current test process!) is never signaled
+    writeServerState(
+      {
+        hostId: 'ho_0123456789abcdefghjkmnpqrs',
+        hostName: 'local',
+        instanceId: 'stale-nonexistent-instance',
+        mcpUrl: 'http://127.0.0.1:1/mcp',
+        pid: process.pid,
+        startedAt: new Date().toISOString(),
+      },
+      env
+    );
+    const stopStale = await stopRunningServer(env);
+    expect(stopStale.alreadyStopped).toBe(true);
+    expect(stopStale.stopped).toBe(false);
+    expect(readServerState(env)).toBeNull();
+  });
 });
