@@ -7,6 +7,14 @@ export type ObservationActivity =
   | 'interrupted'
   | 'unknown'
   | 'working';
+export type ObservationCompletionState =
+  | 'blocked'
+  | 'done'
+  | 'exited'
+  | 'idle'
+  | 'interrupted'
+  | 'unknown'
+  | 'working';
 export type ObservationPresence = 'absent' | 'present' | 'unknown';
 export type ObservationAttention = 'observed' | 'unknown';
 export type ObservationHealth = 'degraded' | 'healthy';
@@ -52,6 +60,11 @@ export type ObservationProjection = Readonly<{
   activity: ObservationDimension<ObservationActivity>;
   attention: ObservationDimension<ObservationAttention> &
     Readonly<{ notificationType: string | null }>;
+  completion: Readonly<{
+    completionSeq: number;
+    lastSeenCompletionSeq: number;
+    state: ObservationCompletionState;
+  }>;
   conversationId: string;
   freshness: Readonly<{
     ageMs: number | null;

@@ -1,6 +1,7 @@
 import type {
   ObservationActivity,
   ObservationAttention,
+  ObservationCompletionState,
   ObservationEvent,
   ObservationEventKind,
   ObservationMetadata,
@@ -35,11 +36,13 @@ export interface ProjectionRow {
   attention_at: string | null;
   attention_notification_type: string | null;
   attention_sequence: number | null;
+  completion_seq: number;
   conversation_id: string;
   degraded_at: string | null;
   health: 'degraded' | 'healthy';
   last_gap_sequence: number | null;
   last_observed_at: string | null;
+  last_seen_completion_seq: number;
   last_sequence: number;
   presence: ObservationPresence;
   presence_at: string | null;
@@ -160,6 +163,62 @@ const evidenceIsStale = (
   capturedAt === null ||
   Math.max(0, nowMs - Date.parse(capturedAt)) > staleAfterMs;
 
+const BLOCKING_NOTIFICATION_TYPES = new Set([
+  'auth_prompt',
+  'elicitation_dialog',
+  'permission_prompt',
+]);
+
+/**
+ * Distinguishes actionable blocking notifications (permission/elicitation/auth)
+ * from informational notices (such as `agent_completed`) so informational
+ * events remain observed attention without marking a session blocked.
+ */
+export const isBlockingNotificationType = (
+  notificationType: unknown
+): boolean =>
+  typeof notificationType === 'string' &&
+  BLOCKING_NOTIFICATION_TYPES.has(notificationType);
+
+const computeCompletionState = (input: {
+  activityState: ObservationActivity;
+  attentionNewerThanActivity: boolean;
+  attentionNotificationType: string | null;
+  attentionState: ObservationAttention;
+  completionSeq: number;
+  degraded: boolean;
+  lastSeenCompletionSeq: number;
+  presenceState: ObservationPresence;
+  stale: boolean;
+}): ObservationCompletionState => {
+  if (input.degraded || input.stale) {
+    return 'unknown';
+  }
+  if (input.presenceState === 'absent') {
+    return 'exited';
+  }
+  if (
+    input.attentionState === 'observed' &&
+    input.attentionNewerThanActivity &&
+    isBlockingNotificationType(input.attentionNotificationType)
+  ) {
+    return 'blocked';
+  }
+  if (input.activityState === 'working') {
+    return 'working';
+  }
+  if (input.activityState === 'interrupted') {
+    return 'interrupted';
+  }
+  if (input.completionSeq > input.lastSeenCompletionSeq) {
+    return 'done';
+  }
+  if (input.presenceState === 'present' || input.activityState === 'boundary') {
+    return 'idle';
+  }
+  return 'unknown';
+};
+
 export const projectionFromRow = (
   row: ProjectionRow,
   nowMs: number,
@@ -182,31 +241,59 @@ export const projectionFromRow = (
     row.attention_at,
     row.attention_sequence
   );
+  const attentionNewerThanActivity = evidenceIsNewer(
+    row.attention_at,
+    row.attention_sequence,
+    row.activity_at,
+    row.activity_sequence
+  );
+  const activityState = effectiveState(
+    row.activity,
+    'unknown',
+    degraded ||
+      evidenceIsStale(row.activity_at, nowMs, staleAfterMs) ||
+      presenceNewerThanActivity
+  );
+  const attentionState = effectiveState(
+    row.attention,
+    'unknown',
+    degraded ||
+      evidenceIsStale(row.attention_at, nowMs, staleAfterMs) ||
+      presenceNewerThanAttention
+  );
+  const presenceState = effectiveState(
+    row.presence,
+    'unknown',
+    degraded || evidenceIsStale(row.presence_at, nowMs, staleAfterMs)
+  );
   return {
     activity: {
       capturedAt: row.activity_at,
       lastKnownState: row.activity,
       sequence: row.activity_sequence,
-      state: effectiveState(
-        row.activity,
-        'unknown',
-        degraded ||
-          evidenceIsStale(row.activity_at, nowMs, staleAfterMs) ||
-          presenceNewerThanActivity
-      ),
+      state: activityState,
     },
     attention: {
       capturedAt: row.attention_at,
       lastKnownState: row.attention,
       notificationType: row.attention_notification_type,
       sequence: row.attention_sequence,
-      state: effectiveState(
-        row.attention,
-        'unknown',
-        degraded ||
-          evidenceIsStale(row.attention_at, nowMs, staleAfterMs) ||
-          presenceNewerThanAttention
-      ),
+      state: attentionState,
+    },
+    completion: {
+      completionSeq: row.completion_seq,
+      lastSeenCompletionSeq: row.last_seen_completion_seq,
+      state: computeCompletionState({
+        activityState,
+        attentionNewerThanActivity,
+        attentionNotificationType: row.attention_notification_type,
+        attentionState,
+        completionSeq: row.completion_seq,
+        degraded,
+        lastSeenCompletionSeq: row.last_seen_completion_seq,
+        presenceState,
+        stale,
+      }),
     },
     conversationId: row.conversation_id,
     freshness: {
@@ -221,11 +308,7 @@ export const projectionFromRow = (
       capturedAt: row.presence_at,
       lastKnownState: row.presence,
       sequence: row.presence_sequence,
-      state: effectiveState(
-        row.presence,
-        'unknown',
-        degraded || evidenceIsStale(row.presence_at, nowMs, staleAfterMs)
-      ),
+      state: presenceState,
     },
     task: { state: 'unknown' },
   };

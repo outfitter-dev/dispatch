@@ -1,0 +1,793 @@
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+import { deliverCodexMessage } from '../delivery/codex.js';
+import type { CodexQueueSubmitter } from '../delivery/codex.js';
+import { importHookFile } from '../ingress/hook-file.js';
+import { isCodexQueueThreadId } from '../providers/codex-queue.js';
+import type { ManagedReconcileClient } from '../runtime/managed-reconcile.js';
+import { inspectTerminalScreen } from '../runtime/output-visibility.js';
+import type { RexCapabilities } from '../runtime/rex-capabilities.js';
+import { discoverRexCapabilities } from '../runtime/rex-capabilities.js';
+import {
+  createRexEventReconciler,
+  resolveLiveBlockTarget,
+} from '../runtime/rex-event-reconciler.js';
+import type {
+  RexEvent,
+  RexEventProcess,
+  RexEventStreamHandle,
+  RexEventStreamState,
+} from '../runtime/rex-events.js';
+import { createRexManagedReconcileClient } from '../runtime/rex-managed-reconcile.js';
+import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
+import {
+  migrateWorkerOwnership,
+  notifyParentOfChildTransition,
+} from '../runtime/worker-ownership.js';
+import type { IdentityStore } from '../store/identity/store.js';
+import type { Provider } from '../store/identity/types.js';
+import { InboxStore } from '../store/inbox/store.js';
+import { isBlockingNotificationType } from '../store/observations/records.js';
+import { ObservationStore } from '../store/observations/store.js';
+import { HumanDraftWaitGuard } from './draft-wait.js';
+
+export type DispatchLifecycleEventKind =
+  | 'message.delivered'
+  | 'session.blocked'
+  | 'session.exited'
+  | 'session.replied'
+  | 'session.started'
+  | 'session.turn_stopped'
+  | 'session.working';
+
+export type DispatchLifecycleEvent = Readonly<{
+  blockId: string | null;
+  completionSeq: number | null;
+  conversationId: string | null;
+  correlationId: string | null;
+  detail: Readonly<Record<string, unknown>>;
+  eventId: string;
+  kind: DispatchLifecycleEventKind;
+  occurredAt: string;
+  provider: Provider | null;
+  stationId: string;
+}>;
+
+export type LifecycleEventListener = (
+  event: DispatchLifecycleEvent
+) => void | Promise<void>;
+
+export type WorkerDaemonTickSummary = Readonly<{
+  autoDelivered: number;
+  deferredByDraftWait: number;
+  hookFilesScanned: number;
+  hookImportErrors: number;
+  hookObservationsIngested: number;
+  lifecycleEventsEmitted: number;
+  probeFailures: number;
+  repliesObserved: number;
+}>;
+
+export type ScreenTailProbe = (
+  server: string,
+  blockId: string,
+  sessionId: string
+) => { attached: boolean; screenTail: string | null };
+
+export type WorkerDaemonOptions = Readonly<{
+  approvedSenderActorIds?: ReadonlySet<string>;
+  clock?: () => Date;
+  codexPath?: string;
+  draftQuietWindowMs?: number;
+  hookStateDir?: string;
+  identity: IdentityStore;
+  inbox?: InboxStore;
+  maxDraftDeferMs?: number;
+  observations?: ObservationStore;
+  onLifecycleEvent?: LifecycleEventListener;
+  onRexStreamState?: (state: RexEventStreamState) => void;
+  pollIntervalMs?: number;
+  reconcileClient?: ManagedReconcileClient;
+  rexCapabilities?: RexCapabilities;
+  rexServer?: string;
+  screenProbe?: ScreenTailProbe;
+  spawnRexEvents?: (command: readonly string[]) => RexEventProcess;
+  startRexEventStream?: boolean;
+  stationId: string;
+  submitCodexQueue?: CodexQueueSubmitter;
+}>;
+
+export interface WorkerDaemonHandle {
+  readonly draftWaitGuard: HumanDraftWaitGuard;
+  readonly hookStateDir: string;
+  readonly stationId: string;
+  onLifecycleEvent(listener: LifecycleEventListener): () => void;
+  runTick(): Promise<WorkerDaemonTickSummary>;
+  stop(): Promise<void>;
+}
+
+const DEFAULT_POLL_INTERVAL_MS = 500;
+const HOOK_PROVIDERS = ['codex', 'claude'] as const;
+
+export const defaultHookStateDir = (
+  env: Readonly<Record<string, string | undefined>> = process.env
+): string => {
+  if (env.DISPATCH_HOOK_STATE_DIR) {
+    return env.DISPATCH_HOOK_STATE_DIR;
+  }
+  const stateRoot = env.XDG_STATE_HOME ?? join(homedir(), '.local/state');
+  return join(stateRoot, 'dispatch-next/hooks');
+};
+
+const dailyHookFiles = (hookStateDir: string, now: Date): string[] => {
+  const today = now.toISOString().slice(0, 10);
+  const yesterdayDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const yesterday = yesterdayDate.toISOString().slice(0, 10);
+  const candidates = [
+    { day: yesterday, path: join(hookStateDir, `${yesterday}.jsonl`) },
+    { day: today, path: join(hookStateDir, `${today}.jsonl`) },
+  ];
+  return candidates
+    .filter((entry) => existsSync(entry.path))
+    .map((entry) => entry.path);
+};
+
+const dayFromPath = (filePath: string): string => {
+  const base = filePath.split('/').at(-1) ?? filePath;
+  return base.replace(/\.jsonl$/, '');
+};
+
+interface ObservationRow {
+  captured_at: string;
+  conversation_id: string | null;
+  event_name: string;
+  metadata_json: string;
+  provider: Provider | null;
+  sequence: number;
+}
+
+interface PendingDeliveryRow {
+  id: string;
+  recipient_actor_id: string;
+  recipient_native_conversation_id: string;
+  sender_actor_id: string;
+}
+
+interface ReplyFactRow {
+  actor_id: string;
+  id: number;
+  message_id: string;
+  recorded_at: string;
+  related_message_id: string | null;
+}
+
+const mapObservationToLifecycleKind = (
+  eventName: string
+): DispatchLifecycleEventKind | null => {
+  if (eventName === 'SessionStart') {
+    return 'session.started';
+  }
+  if (
+    eventName === 'UserPromptSubmit' ||
+    eventName === 'PreToolUse' ||
+    eventName === 'PostToolUse' ||
+    eventName === 'PostToolUseFailure'
+  ) {
+    return 'session.working';
+  }
+  if (eventName === 'Stop' || eventName === 'StopFailure') {
+    return 'session.turn_stopped';
+  }
+  if (eventName === 'Notification') {
+    return 'session.blocked';
+  }
+  if (eventName === 'SessionEnd') {
+    return 'session.exited';
+  }
+  return null;
+};
+
+const defaultScreenProbe = (
+  capabilities?: RexCapabilities
+): ScreenTailProbe => {
+  const probe: ScreenTailProbe = (server, blockId, sessionId) => {
+    const target = resolveLiveBlockTarget(server, blockId);
+    if (target === null || target.placement !== 'placed') {
+      return { attached: false, screenTail: null };
+    }
+    const screen = inspectTerminalScreen(server, blockId, {
+      authorizedBlockIds: new Set([blockId]),
+      authorizedSessionId: sessionId,
+      capabilities: capabilities ?? discoverRexCapabilities(server),
+      maxBytes: 2048,
+    });
+    return {
+      attached: true,
+      screenTail: screen.isOk() ? screen.value.text : null,
+    };
+  };
+  return probe;
+};
+
+const currentManagedBlockForConversation = (
+  identity: IdentityStore,
+  conversationId: string
+): { blockId: string; server: string; sessionId: string } | null => {
+  const binding = identity.currentBinding(conversationId);
+  if (
+    binding.isErr() ||
+    binding.value === null ||
+    binding.value.endedAt !== null
+  ) {
+    return null;
+  }
+  const { rexBlockId, rexServer, rexSessionId } = binding.value;
+  if (rexBlockId === null || rexServer === null || rexSessionId === null) {
+    return null;
+  }
+  return {
+    blockId: rexBlockId,
+    server: rexServer,
+    sessionId: rexSessionId,
+  };
+};
+
+const conversationForBlockId = (
+  identity: IdentityStore,
+  blockId: string
+): { conversationId: string; provider: Provider } | null => {
+  const row = identity
+    .databaseConnection()
+    .query<{ conversation_id: string; provider: Provider }, [string]>(
+      `SELECT rb.conversation_id, c.provider
+       FROM runtime_bindings rb
+       JOIN conversations c ON c.id = rb.conversation_id
+       WHERE rb.rex_block_id = ? AND rb.ended_at IS NULL
+       ORDER BY rb.generation DESC
+       LIMIT 1`
+    )
+    .get(blockId);
+  if (row === null) {
+    return null;
+  }
+  return { conversationId: row.conversation_id, provider: row.provider };
+};
+
+const parseDetailJson = (raw: string): Readonly<Record<string, unknown>> => {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+    ) {
+      return parsed as Record<string, unknown>;
+    }
+    return {};
+  } catch {
+    return {};
+  }
+};
+
+export const startWorkerDaemon = (
+  options: WorkerDaemonOptions
+): WorkerDaemonHandle => {
+  const clock = options.clock ?? (() => new Date());
+  const hookStateDir = options.hookStateDir ?? defaultHookStateDir();
+  const observations =
+    options.observations ?? new ObservationStore(options.identity);
+  const inbox = options.inbox ?? new InboxStore(options.identity);
+  const draftWaitGuard = new HumanDraftWaitGuard({
+    maxDeferMs: options.maxDraftDeferMs,
+    quietWindowMs: options.draftQuietWindowMs,
+  });
+  const screenProbe =
+    options.screenProbe ?? defaultScreenProbe(options.rexCapabilities);
+  const listeners = new Set<LifecycleEventListener>();
+  if (options.onLifecycleEvent !== undefined) {
+    listeners.add(options.onLifecycleEvent);
+  }
+
+  const database = options.identity.databaseConnection();
+  migrateWorkerOwnership(database);
+  const approvedSenders = options.approvedSenderActorIds ?? new Set<string>();
+
+  const isApprovedAutoDeliverySender = (
+    senderActorId: string,
+    recipientActorId: string
+  ): boolean => {
+    if (approvedSenders.has(senderActorId)) {
+      return true;
+    }
+    const operatorKey = database
+      .query<{ present: number }, [string]>(
+        `SELECT 1 AS present FROM native_keys
+         WHERE conversation_id = ? AND profile_key = 'dispatch-operator'
+         LIMIT 1`
+      )
+      .get(senderActorId);
+    if (operatorKey !== null) {
+      return true;
+    }
+    const parentLink = database
+      .query<{ present: number }, [string, string]>(
+        `SELECT 1 AS present FROM managed_worker_ownership
+         WHERE parent_conversation_id = ? AND child_conversation_id = ?
+         LIMIT 1`
+      )
+      .get(senderActorId, recipientActorId);
+    return parentLink !== null;
+  };
+  let lastObservedSequence =
+    database
+      .query<{ seq: number | null }, []>(
+        'SELECT max(sequence) AS seq FROM observation_events'
+      )
+      .get()?.seq ?? 0;
+  let lastReplyFactId =
+    database
+      .query<{ id: number | null }, []>(
+        "SELECT max(id) AS id FROM inbox_message_facts WHERE fact_type = 'reply'"
+      )
+      .get()?.id ?? 0;
+
+  let stopped = false;
+  let tickInFlight: Promise<WorkerDaemonTickSummary> | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let rexStream: RexEventStreamHandle | null = null;
+
+  const emitLifecycle = async (
+    event: DispatchLifecycleEvent
+  ): Promise<void> => {
+    for (const listener of listeners) {
+      try {
+        await listener(event);
+      } catch {
+        // Isolate subscriber failures so the daemon loop never stalls.
+      }
+    }
+  };
+
+  const tailHooks = (): { errors: number; files: number; ingested: number } => {
+    const files = dailyHookFiles(hookStateDir, clock());
+    let ingested = 0;
+    let errors = 0;
+    for (const filePath of files) {
+      const day = dayFromPath(filePath);
+      const pathHash = createHash('sha256')
+        .update(resolve(filePath), 'utf-8')
+        .digest('hex')
+        .slice(0, 12);
+      for (const provider of HOOK_PROVIDERS) {
+        const result = importHookFile(observations, {
+          key: `daemon:${provider}:${day}:${pathHash}`,
+          path: filePath,
+          profileKey: 'default',
+          provider,
+          stationId: options.stationId,
+        });
+        if (result.isOk()) {
+          ingested += result.value.observations;
+        } else {
+          errors += 1;
+        }
+      }
+    }
+    return { errors, files: files.length, ingested };
+  };
+
+  const emitNewObservationEvents = async (): Promise<number> => {
+    const rows = database
+      .query<ObservationRow, [number]>(
+        `SELECT sequence, conversation_id, event_name, provider, captured_at, metadata_json
+         FROM observation_events
+         WHERE sequence > ? AND kind = 'native'
+         ORDER BY sequence ASC
+         LIMIT 200`
+      )
+      .all(lastObservedSequence);
+    let emitted = 0;
+    for (const row of rows) {
+      lastObservedSequence = row.sequence;
+      const detail = parseDetailJson(row.metadata_json);
+      const kind = mapObservationToLifecycleKind(row.event_name);
+      if (kind === null) {
+        continue;
+      }
+      if (
+        kind === 'session.blocked' &&
+        !isBlockingNotificationType(detail.notification_type)
+      ) {
+        continue;
+      }
+      const block =
+        row.conversation_id === null
+          ? null
+          : currentManagedBlockForConversation(
+              options.identity,
+              row.conversation_id
+            );
+      const completionSeq =
+        row.conversation_id === null
+          ? null
+          : (() => {
+              const proj = observations.getProjection(row.conversation_id);
+              return proj.isOk() ? proj.value.completion.completionSeq : null;
+            })();
+      await emitLifecycle({
+        blockId: block?.blockId ?? null,
+        completionSeq,
+        conversationId: row.conversation_id,
+        correlationId:
+          typeof detail.correlation_id === 'string'
+            ? detail.correlation_id
+            : null,
+        detail: { ...detail, hookEventName: row.event_name },
+        eventId: `obs:${row.sequence}`,
+        kind,
+        occurredAt: row.captured_at,
+        provider: row.provider,
+        stationId: options.stationId,
+      });
+      emitted += 1;
+
+      if (
+        row.conversation_id !== null &&
+        (kind === 'session.blocked' || kind === 'session.exited')
+      ) {
+        notifyParentOfChildTransition(options.identity, inbox, {
+          childConversationId: row.conversation_id,
+          detail:
+            kind === 'session.blocked'
+              ? `Child worker emitted ${row.event_name}`
+              : 'Child worker session ended',
+          eventId: `obs:${row.sequence}`,
+          kind: kind === 'session.blocked' ? 'blocked' : 'exited',
+        });
+      }
+    }
+    return emitted;
+  };
+
+  const emitNewReplyEvents = async (): Promise<number> => {
+    const rows = database
+      .query<ReplyFactRow, [number]>(
+        `SELECT id, message_id, actor_id, related_message_id, recorded_at
+         FROM inbox_message_facts
+         WHERE fact_type = 'reply' AND id > ?
+         ORDER BY id ASC
+         LIMIT 200`
+      )
+      .all(lastReplyFactId);
+    let count = 0;
+    for (const row of rows) {
+      lastReplyFactId = row.id;
+      const block = currentManagedBlockForConversation(
+        options.identity,
+        row.actor_id
+      );
+      await emitLifecycle({
+        blockId: block?.blockId ?? null,
+        completionSeq: null,
+        conversationId: row.actor_id,
+        correlationId: row.message_id,
+        detail: {
+          messageId: row.message_id,
+          replyMessageId: row.related_message_id,
+        },
+        eventId: `reply:${row.id}`,
+        kind: 'session.replied',
+        occurredAt: row.recorded_at,
+        provider: null,
+        stationId: options.stationId,
+      });
+      count += 1;
+    }
+    return count;
+  };
+
+  const autoDeliverPending = async (): Promise<{
+    delivered: number;
+    deferred: number;
+    emitted: number;
+    probeFailures: number;
+  }> => {
+    const pending = database
+      .query<PendingDeliveryRow, [string]>(
+        `SELECT m.id, m.sender_actor_id, m.recipient_actor_id, m.recipient_native_conversation_id
+         FROM inbox_messages m
+         JOIN runtime_bindings rb
+           ON rb.conversation_id = m.recipient_actor_id
+          AND rb.ended_at IS NULL
+          AND rb.authority = 'manage'
+          AND (
+            m.recipient_binding_generation IS NULL
+            OR rb.generation = m.recipient_binding_generation
+          )
+         WHERE m.station_id = ?
+           AND m.activation = 'request_delivery'
+           AND m.recipient_provider = 'codex'
+           AND m.recipient_profile_key = 'default'
+           AND NOT EXISTS (
+             SELECT 1 FROM inbox_delivery_attempts a
+             WHERE a.message_id = m.id
+               AND (
+                 a.status IN ('reserved', 'submitting', 'accepted_pending', 'unknown')
+                 OR (
+                   a.attempt_scope = 'codex-native-queue'
+                   AND a.idempotency_key = 'daemon-auto:' || m.id
+                 )
+               )
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM inbox_message_facts f
+             WHERE f.message_id = m.id
+               AND f.fact_type IN ('read', 'ack', 'reply')
+           )
+         ORDER BY m.created_at ASC, m.id ASC
+         LIMIT 200`
+      )
+      .all(options.stationId);
+
+    let delivered = 0;
+    let deferred = 0;
+    let emitted = 0;
+    let probeFailures = 0;
+    const nowMs = clock().getTime();
+
+    for (const row of pending) {
+      if (delivered + deferred >= 50) {
+        break;
+      }
+      if (!isCodexQueueThreadId(row.recipient_native_conversation_id)) {
+        continue;
+      }
+      if (
+        !isApprovedAutoDeliverySender(
+          row.sender_actor_id,
+          row.recipient_actor_id
+        )
+      ) {
+        continue;
+      }
+      const block = currentManagedBlockForConversation(
+        options.identity,
+        row.recipient_actor_id
+      );
+      if (block !== null) {
+        let probe: { attached: boolean; screenTail: string | null };
+        try {
+          probe = screenProbe(block.server, block.blockId, block.sessionId);
+        } catch {
+          probeFailures += 1;
+          continue;
+        }
+        const decision = draftWaitGuard.evaluate({
+          attached: probe.attached,
+          blockId: block.blockId,
+          nowMs,
+          screenTail: probe.screenTail,
+        });
+        if (!decision.allow) {
+          deferred += 1;
+          continue;
+        }
+      }
+      const attempt = await deliverCodexMessage({
+        codexPath: options.codexPath,
+        idempotencyKey: `daemon-auto:${row.id}`,
+        inbox,
+        localStationId: options.stationId,
+        messageId: row.id,
+        submit: options.submitCodexQueue,
+      });
+      if (attempt.isOk() && attempt.value.status === 'accepted_pending') {
+        delivered += 1;
+        await emitLifecycle({
+          blockId: block?.blockId ?? null,
+          completionSeq: null,
+          conversationId: row.recipient_actor_id,
+          correlationId: row.id,
+          detail: {
+            attemptId: attempt.value.id,
+            messageId: row.id,
+            status: attempt.value.status,
+          },
+          eventId: `deliver:${attempt.value.id}`,
+          kind: 'message.delivered',
+          occurredAt: clock().toISOString(),
+          provider: 'codex',
+          stationId: options.stationId,
+        });
+        emitted += 1;
+      }
+    }
+    return { deferred, delivered, emitted, probeFailures };
+  };
+
+  const resolveRexServer = (): string | null => {
+    if (options.rexServer !== undefined) {
+      return options.rexServer;
+    }
+    const workspace = getOwnedRexWorkspace(options.identity, options.stationId);
+    return workspace.isOk() ? workspace.value.server : null;
+  };
+
+  const handleRexEvent = async (event: RexEvent): Promise<void> => {
+    if (event.kind === 'program_status_changed' && event.blockId !== null) {
+      const payload =
+        typeof event.payload === 'object' && event.payload !== null
+          ? (event.payload as Record<string, unknown>)
+          : {};
+      const { state } = payload;
+      if (state === 'blocked' || state === 'error') {
+        const occurredAt = clock().toISOString();
+        const bound = conversationForBlockId(options.identity, event.blockId);
+        await emitLifecycle({
+          blockId: event.blockId,
+          completionSeq: null,
+          conversationId: bound?.conversationId ?? null,
+          correlationId: null,
+          detail: {
+            kind: payload.kind ?? null,
+            rexState: state,
+            sessionId: event.sessionId,
+          },
+          eventId: `rex:${event.kind}:${event.blockId}:${occurredAt}`,
+          kind: 'session.blocked',
+          occurredAt,
+          provider: bound?.provider ?? null,
+          stationId: options.stationId,
+        });
+        if (bound !== null) {
+          notifyParentOfChildTransition(options.identity, inbox, {
+            childConversationId: bound.conversationId,
+            detail: `Rex program_status reported ${String(state)}`,
+            eventId: `rex:${event.blockId}:${occurredAt}`,
+            kind: 'blocked',
+          });
+        }
+      }
+    }
+  };
+
+  const ensureRexEventStream = (): void => {
+    if (
+      stopped ||
+      options.startRexEventStream === false ||
+      rexStream !== null
+    ) {
+      return;
+    }
+    const server = resolveRexServer();
+    if (server === null) {
+      return;
+    }
+    rexStream = createRexEventReconciler({
+      client:
+        options.reconcileClient ?? createRexManagedReconcileClient(server),
+      identity: options.identity,
+      onEvent: handleRexEvent,
+      onReconciled: async (trigger, results) => {
+        for (const item of results) {
+          if (item.lifecycleClosed) {
+            const block = currentManagedBlockForConversation(
+              options.identity,
+              item.conversationId
+            );
+            if (block !== null) {
+              draftWaitGuard.clearBlock(block.blockId);
+            }
+            await emitLifecycle({
+              blockId: block?.blockId ?? null,
+              completionSeq: null,
+              conversationId: item.conversationId,
+              correlationId: null,
+              detail: {
+                exitCode: item.exitCode,
+                idempotencyKey: item.idempotencyKey,
+                state: item.state,
+                trigger: trigger.kind,
+              },
+              eventId: `rex-exit:${item.idempotencyKey}:${item.generation}`,
+              kind: 'session.exited',
+              occurredAt: clock().toISOString(),
+              provider: null,
+              stationId: options.stationId,
+            });
+            notifyParentOfChildTransition(options.identity, inbox, {
+              childConversationId: item.conversationId,
+              detail: `Managed Rex worker closed (${item.state})`,
+              eventId: `rex-exit:${item.idempotencyKey}:${item.generation}`,
+              kind: 'exited',
+            });
+          }
+        }
+      },
+      onStateChange: options.onRexStreamState,
+      server,
+      spawn: options.spawnRexEvents,
+      stationId: options.stationId,
+    });
+  };
+
+  const executeTick = async (): Promise<WorkerDaemonTickSummary> => {
+    ensureRexEventStream();
+    const hooks = tailHooks();
+    const obsEmitted = await emitNewObservationEvents();
+    const repliesObserved = await emitNewReplyEvents();
+    const delivery = await autoDeliverPending();
+    return {
+      autoDelivered: delivery.delivered,
+      deferredByDraftWait: delivery.deferred,
+      hookFilesScanned: hooks.files,
+      hookImportErrors: hooks.errors,
+      hookObservationsIngested: hooks.ingested,
+      lifecycleEventsEmitted: obsEmitted + repliesObserved + delivery.emitted,
+      probeFailures: delivery.probeFailures,
+      repliesObserved,
+    };
+  };
+
+  const runTick = async (): Promise<WorkerDaemonTickSummary> => {
+    if (tickInFlight !== null) {
+      return await tickInFlight;
+    }
+    const active = (async (): Promise<WorkerDaemonTickSummary> => {
+      try {
+        return await executeTick();
+      } finally {
+        tickInFlight = null;
+      }
+    })();
+    tickInFlight = active;
+    return await active;
+  };
+
+  ensureRexEventStream();
+
+  const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+  if (pollIntervalMs > 0) {
+    timer = setInterval(() => {
+      if (!stopped) {
+        void (async () => {
+          try {
+            await runTick();
+          } catch {
+            // Isolate background tick errors.
+          }
+        })();
+      }
+    }, pollIntervalMs);
+  }
+
+  return {
+    draftWaitGuard,
+    hookStateDir,
+    onLifecycleEvent: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    runTick,
+    stationId: options.stationId,
+    stop: async () => {
+      stopped = true;
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+      if (rexStream !== null) {
+        await rexStream.close();
+        rexStream = null;
+      }
+      if (tickInFlight !== null) {
+        await tickInFlight.catch(() => null);
+      }
+    },
+  };
+};

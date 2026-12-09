@@ -514,6 +514,34 @@
                             ],
                             "type": "object"
                           },
+                          "completion": {
+                            "properties": {
+                              "completionSeq": {
+                                "type": "number"
+                              },
+                              "lastSeenCompletionSeq": {
+                                "type": "number"
+                              },
+                              "state": {
+                                "enum": [
+                                  "blocked",
+                                  "done",
+                                  "exited",
+                                  "idle",
+                                  "interrupted",
+                                  "unknown",
+                                  "working"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "completionSeq",
+                              "lastSeenCompletionSeq",
+                              "state"
+                            ],
+                            "type": "object"
+                          },
                           "conversationId": {
                             "type": "string"
                           },
@@ -632,6 +660,7 @@
                         "required": [
                           "activity",
                           "attention",
+                          "completion",
                           "conversationId",
                           "freshness",
                           "health",
@@ -1178,6 +1207,34 @@
                           ],
                           "type": "object"
                         },
+                        "completion": {
+                          "properties": {
+                            "completionSeq": {
+                              "type": "number"
+                            },
+                            "lastSeenCompletionSeq": {
+                              "type": "number"
+                            },
+                            "state": {
+                              "enum": [
+                                "blocked",
+                                "done",
+                                "exited",
+                                "idle",
+                                "interrupted",
+                                "unknown",
+                                "working"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "completionSeq",
+                            "lastSeenCompletionSeq",
+                            "state"
+                          ],
+                          "type": "object"
+                        },
                         "conversationId": {
                           "type": "string"
                         },
@@ -1296,6 +1353,7 @@
                       "required": [
                         "activity",
                         "attention",
+                        "completion",
                         "conversationId",
                         "freshness",
                         "health",
@@ -6613,6 +6671,34 @@
                               ],
                               "type": "object"
                             },
+                            "completion": {
+                              "properties": {
+                                "completionSeq": {
+                                  "type": "number"
+                                },
+                                "lastSeenCompletionSeq": {
+                                  "type": "number"
+                                },
+                                "state": {
+                                  "enum": [
+                                    "blocked",
+                                    "done",
+                                    "exited",
+                                    "idle",
+                                    "interrupted",
+                                    "unknown",
+                                    "working"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "completionSeq",
+                                "lastSeenCompletionSeq",
+                                "state"
+                              ],
+                              "type": "object"
+                            },
                             "conversationId": {
                               "type": "string"
                             },
@@ -6731,6 +6817,7 @@
                           "required": [
                             "activity",
                             "attention",
+                            "completion",
                             "conversationId",
                             "freshness",
                             "health",
@@ -7207,6 +7294,34 @@
                             ],
                             "type": "object"
                           },
+                          "completion": {
+                            "properties": {
+                              "completionSeq": {
+                                "type": "number"
+                              },
+                              "lastSeenCompletionSeq": {
+                                "type": "number"
+                              },
+                              "state": {
+                                "enum": [
+                                  "blocked",
+                                  "done",
+                                  "exited",
+                                  "idle",
+                                  "interrupted",
+                                  "unknown",
+                                  "working"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "completionSeq",
+                              "lastSeenCompletionSeq",
+                              "state"
+                            ],
+                            "type": "object"
+                          },
                           "conversationId": {
                             "type": "string"
                           },
@@ -7325,6 +7440,7 @@
                         "required": [
                           "activity",
                           "attention",
+                          "completion",
                           "conversationId",
                           "freshness",
                           "health",
@@ -11331,6 +11447,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "9459e3c3437fb3cf475a09eba58c84ae4a5db28583aac69abb9eed47ea4ccf6e",
+  "topoGraphHash": "c39a805080ed82da9ae56e678657cc92f99f485982daa1795e3293b9ce929270",
   "version": 5
 }

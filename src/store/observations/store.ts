@@ -178,6 +178,23 @@ export class ObservationStore {
     return this.rex.record(input);
   }
 
+  markConversationSeen(
+    conversationId: string
+  ): Trails.Result<ObservationProjection, IdentityStoreError> {
+    try {
+      const updated = this.projections.markSeen(conversationId);
+      return updated === null
+        ? Trails.Result.err(
+            new Trails.NotFoundError('Observation projection not found')
+          )
+        : Trails.Result.ok(updated);
+    } catch (error) {
+      return Trails.Result.err(
+        internalError('Could not mark conversation completion seen', error)
+      );
+    }
+  }
+
   getProjection(
     conversationId: string
   ): Trails.Result<ObservationProjection, IdentityStoreError> {

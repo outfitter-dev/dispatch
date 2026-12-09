@@ -9,7 +9,8 @@ const projectionSelect = `SELECT
   conversation_id, activity, activity_at, activity_sequence, presence,
   presence_at, presence_sequence, attention, attention_at,
   attention_sequence, attention_notification_type, last_observed_at,
-  last_sequence, health, degraded_at, last_gap_sequence
+  last_sequence, health, degraded_at, last_gap_sequence,
+  completion_seq, last_seen_completion_seq
   FROM observation_projections`;
 
 const workingEvents = new Set([
@@ -128,15 +129,34 @@ export class ObservationProjectionRepository {
     }
   }
 
+  markSeen(conversationId: string): ObservationProjection | null {
+    const existing = this.database
+      .query<{ completion_seq: number }, [string]>(
+        'SELECT completion_seq FROM observation_projections WHERE conversation_id = ?'
+      )
+      .get(conversationId);
+    if (existing === null) {
+      return null;
+    }
+    this.database.run(
+      `UPDATE observation_projections
+       SET last_seen_completion_seq = max(last_seen_completion_seq, completion_seq)
+       WHERE conversation_id = ?`,
+      [conversationId]
+    );
+    return this.get(conversationId);
+  }
+
   ensure(conversationId: string, sequence: number): void {
     this.database.run(
       `INSERT INTO observation_projections(
         conversation_id, activity, activity_at, activity_sequence, presence,
         presence_at, presence_sequence, attention, attention_at,
         attention_sequence, attention_notification_type, last_observed_at,
-        last_sequence, health, degraded_at, last_gap_sequence
+        last_sequence, health, degraded_at, last_gap_sequence,
+        completion_seq, last_seen_completion_seq
       ) VALUES (?, 'unknown', NULL, NULL, 'unknown', NULL, NULL, 'unknown',
-                NULL, NULL, NULL, NULL, ?, 'healthy', NULL, NULL)
+                NULL, NULL, NULL, NULL, ?, 'healthy', NULL, NULL, 0, 0)
       ON CONFLICT(conversation_id) DO NOTHING`,
       [conversationId, sequence]
     );
@@ -164,11 +184,19 @@ export class ObservationProjectionRepository {
   ): void {
     this.ensure(conversationId, event.sequence);
     if (changes.activity !== undefined) {
+      // Increment monotonic completion_seq only when transitioning from active
+      // work to a turn boundary (never on startup, restore, or duplicate Stop).
+      const incrementCompletion = changes.activity === 'boundary';
       this.database.run(
         `UPDATE observation_projections
-         SET activity = ?, activity_at = ?, activity_sequence = ?
+         SET completion_seq = CASE
+               WHEN ? = 1 AND activity = 'working' THEN completion_seq + 1
+               ELSE completion_seq
+             END,
+             activity = ?, activity_at = ?, activity_sequence = ?
          WHERE conversation_id = ? AND (activity_at IS NULL OR activity_at <= ?)`,
         [
+          incrementCompletion ? 1 : 0,
           changes.activity,
           event.capturedAt,
           event.sequence,

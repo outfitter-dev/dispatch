@@ -9,6 +9,7 @@ import {
   sanitizeHookPayload,
 } from '../src/hooks/capture.js';
 import type { HookSource } from '../src/hooks/capture.js';
+import { emitHookOscForCapture } from '../src/hooks/osc-emit.js';
 
 const getSource = (): HookSource | null => {
   const sourceIndex = process.argv.indexOf('--source');
@@ -53,6 +54,7 @@ const main = async (): Promise<void> => {
     schema_version: 1,
     ...metadata,
   });
+  emitHookOscForCapture(metadata);
 };
 
 await main().catch(() => null);
