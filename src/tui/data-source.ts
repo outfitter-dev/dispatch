@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -18,8 +19,12 @@ import type {
   ObservationEvent,
   ObservationProjection,
 } from '../store/observations/types.js';
-import { createAttentionQueueStore } from './attention-queue.js';
+import {
+  createAttentionQueueStore,
+  ensureStationOperatorActor,
+} from './attention-queue.js';
 import type {
+  AttentionItemKind,
   AttentionQueueItem,
   AttentionQueueResolution,
   AttentionQueueStore,
@@ -376,14 +381,345 @@ export interface DashboardDataSource {
   close: () => void;
   listAttentionItems: () => readonly AttentionQueueItem[];
   loadSnapshot: () => DashboardSnapshotResult;
-<<<<<<< HEAD
   markConversationSeen: (conversationId: string) => void;
-=======
   resolveAttention: (
     input: ResolveAttentionItemInput
   ) => ResolveAttentionOutcome;
->>>>>>> ae0dc5b (feat(tui): add one-hotkey Attention Queue triage with digest-pinned approvals and completion confirmation)
 }
+
+const readStructuredString = (
+  metadata: Readonly<Record<string, unknown>>,
+  keys: readonly string[]
+): string | null => {
+  for (const key of keys) {
+    const value = metadata[key];
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+  return null;
+};
+
+const readStructuredChoices = (
+  metadata: Readonly<Record<string, unknown>>
+): string[] => {
+  const raw = metadata.choices ?? metadata.options;
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const choices: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry === 'string' && entry.trim().length > 0) {
+      choices.push(entry.trim());
+    } else if (
+      typeof entry === 'object' &&
+      entry !== null &&
+      'label' in entry &&
+      typeof (entry as { label: unknown }).label === 'string'
+    ) {
+      const trimmed = (entry as { label: string }).label.trim();
+      if (trimmed.length > 0) {
+        choices.push(trimmed);
+      }
+    }
+  }
+  return choices;
+};
+
+const formatToolInputText = (rawToolInput: unknown): string | null => {
+  if (typeof rawToolInput === 'string') {
+    const trimmed = rawToolInput.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (rawToolInput === undefined || rawToolInput === null) {
+    return null;
+  }
+  return JSON.stringify(rawToolInput);
+};
+
+const buildAttentionSummary = (
+  toolName: string | null,
+  command: string | null,
+  message: string | null,
+  concreteScope: string
+): string => {
+  if (toolName !== null && command !== null) {
+    return `${toolName}: ${command}`;
+  }
+  if (message !== null) {
+    return message;
+  }
+  return toolName === null ? concreteScope : `${toolName}: ${concreteScope}`;
+};
+
+const buildAttentionContextLines = (input: {
+  command: string | null;
+  cwd: string | null;
+  message: string | null;
+  summary: string;
+  toolInputText: string | null;
+  toolName: string | null;
+}): string => {
+  const parts: string[] = [];
+  if (input.toolName !== null) {
+    parts.push(`Tool: ${input.toolName}`);
+  }
+  if (input.command !== null) {
+    parts.push(`Command: ${input.command}`);
+  }
+  if (input.toolInputText !== null && input.toolInputText !== input.command) {
+    parts.push(`Input: ${input.toolInputText}`);
+  }
+  if (input.message !== null && input.message !== input.summary) {
+    parts.push(`Message: ${input.message}`);
+  }
+  if (input.cwd !== null) {
+    parts.push(`Directory: ${input.cwd}`);
+  }
+  return parts.join('\n') || input.summary;
+};
+
+const extractStructuredAttentionFromEvent = (
+  event: ObservationEvent
+): Readonly<{
+  choices: string[];
+  context: string;
+  kind: AttentionItemKind;
+  summary: string;
+}> | null => {
+  const { metadata } = event;
+  const notificationType = readStructuredString(metadata, [
+    'notification_type',
+  ])?.toLowerCase();
+  const isPermissionEvent =
+    event.eventName === 'PermissionRequest' ||
+    notificationType === 'permission_prompt' ||
+    notificationType === 'auth_prompt';
+  const isQuestionEvent = notificationType === 'elicitation_dialog';
+  if (!isPermissionEvent && !isQuestionEvent) {
+    return null;
+  }
+
+  const command = readStructuredString(metadata, ['command']);
+  const toolName = readStructuredString(metadata, ['tool_name', 'tool']);
+  const message = readStructuredString(metadata, [
+    'message',
+    'prompt',
+    'question',
+    'summary',
+  ]);
+  const toolInputText = formatToolInputText(metadata.tool_input);
+  const concreteScope = command ?? toolInputText ?? message;
+  if (concreteScope === null) {
+    return null;
+  }
+
+  const summary = buildAttentionSummary(
+    toolName,
+    command,
+    message,
+    concreteScope
+  );
+  const context = buildAttentionContextLines({
+    command,
+    cwd: readStructuredString(metadata, ['cwd']),
+    message,
+    summary,
+    toolInputText,
+    toolName,
+  });
+
+  return {
+    choices: readStructuredChoices(metadata),
+    context,
+    kind: isQuestionEvent ? 'question' : 'approval',
+    summary,
+  };
+};
+
+const ATTENTION_REQUEST_PREFIX = '[attention:request]';
+
+const parseStructuredAttentionMessage = (
+  body: string
+): Readonly<{
+  choices: string[];
+  context: string;
+  impact: number;
+  kind: AttentionItemKind;
+  summary: string;
+}> | null => {
+  const trimmed = body.trim();
+  if (!trimmed.startsWith(ATTENTION_REQUEST_PREFIX)) {
+    return null;
+  }
+  const rawJson = trimmed.slice(ATTENTION_REQUEST_PREFIX.length).trim();
+  if (!rawJson.startsWith('{')) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (typeof parsed !== 'object' || parsed === null) {
+      return null;
+    }
+    const record = parsed as Record<string, unknown>;
+    const { kind } = record;
+    if (kind !== 'approval' && kind !== 'question' && kind !== 'completion') {
+      return null;
+    }
+    const summary =
+      typeof record.summary === 'string' ? record.summary.trim() : '';
+    if (summary.length === 0) {
+      return null;
+    }
+    const context =
+      typeof record.context === 'string' ? record.context.trim() : '';
+    const defaultImpact = kind === 'approval' ? 2 : 1;
+    const impact =
+      typeof record.impact === 'number' && Number.isFinite(record.impact)
+        ? Math.trunc(record.impact)
+        : defaultImpact;
+    return {
+      choices: readStructuredChoices(record),
+      context,
+      impact,
+      kind,
+      summary,
+    };
+  } catch {
+    return null;
+  }
+};
+
+const syncStructuredInboxAttention = (
+  database: Database,
+  attentionQueue: AttentionQueueStore,
+  models: readonly AgentReadModel[]
+): void => {
+  const tableExists = database
+    .query<{ present: number }, []>(
+      "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'inbox_messages'"
+    )
+    .get();
+  if (tableExists === null) {
+    return;
+  }
+  const modelById = new Map<string, AgentReadModel>();
+  for (const model of models) {
+    modelById.set(model.id, model);
+  }
+  const rows = database
+    .query<
+      {
+        body: string;
+        created_at: string;
+        id: string;
+        sender_actor_id: string;
+        station_id: string;
+      },
+      []
+    >(
+      `SELECT id, station_id, sender_actor_id, body, created_at
+       FROM inbox_messages
+       WHERE body LIKE '[attention:request]%'
+       ORDER BY created_at DESC, id DESC
+       LIMIT 100`
+    )
+    .all();
+  for (const row of rows) {
+    const model = modelById.get(row.sender_actor_id);
+    if (model === undefined) {
+      continue;
+    }
+    const parsed = parseStructuredAttentionMessage(row.body);
+    if (parsed === null) {
+      continue;
+    }
+    const deterministicId = `att_msg_${createHash('sha256')
+      .update(row.id, 'utf-8')
+      .digest('hex')
+      .slice(0, 12)}`;
+    if (attentionQueue.getItem(deterministicId) !== null) {
+      continue;
+    }
+    const activeBinding =
+      model.runtimeBinding !== null && model.runtimeBinding.endedAt === null
+        ? model.runtimeBinding
+        : null;
+    attentionQueue.enqueue({
+      agentId: model.id,
+      agentLabel: shortLabel(model),
+      blockId: activeBinding?.rexBlockId ?? null,
+      choices: parsed.choices,
+      context: parsed.context,
+      createdAt: row.created_at,
+      id: deterministicId,
+      impact: parsed.impact,
+      kind: parsed.kind,
+      provider: model.provider,
+      requiresDigestPin: parsed.kind === 'approval',
+      sourceMessageId: row.id,
+      stationId: row.station_id,
+      summary: parsed.summary,
+      targetGeneration: activeBinding?.generation ?? null,
+    });
+  }
+};
+
+const syncStructuredObservationAttention = (
+  reader: InspectionReader,
+  attentionQueue: AttentionQueueStore,
+  models: readonly AgentReadModel[]
+): void => {
+  for (const model of models) {
+    if (model.observation?.completion.state !== 'blocked') {
+      continue;
+    }
+    const latest = reader.listLatestEvents({
+      conversationId: model.id,
+      limit: 8,
+    });
+    if (latest.isErr()) {
+      continue;
+    }
+    const candidate = [...latest.value.events]
+      .toReversed()
+      .find((event) => extractStructuredAttentionFromEvent(event) !== null);
+    if (candidate === undefined) {
+      continue;
+    }
+    const extracted = extractStructuredAttentionFromEvent(candidate);
+    if (extracted === null) {
+      continue;
+    }
+    const deterministicId = `att_obs_${createHash('sha256')
+      .update(`${model.id}:${String(candidate.sequence)}`, 'utf-8')
+      .digest('hex')
+      .slice(0, 12)}`;
+    if (attentionQueue.getItem(deterministicId) !== null) {
+      continue;
+    }
+    const activeBinding =
+      model.runtimeBinding !== null && model.runtimeBinding.endedAt === null
+        ? model.runtimeBinding
+        : null;
+    attentionQueue.enqueue({
+      agentId: model.id,
+      agentLabel: shortLabel(model),
+      blockId: activeBinding?.rexBlockId ?? null,
+      choices: extracted.choices,
+      context: extracted.context,
+      createdAt: candidate.capturedAt,
+      id: deterministicId,
+      impact: extracted.kind === 'approval' ? 2 : 1,
+      kind: extracted.kind,
+      provider: model.provider,
+      requiresDigestPin: extracted.kind === 'approval',
+      stationId: model.stationId,
+      summary: extracted.summary,
+      targetGeneration: activeBinding?.generation ?? null,
+    });
+  }
+};
 
 /**
  * Loads live managed + observed agents from Dispatch SQLite stores and (when
@@ -585,6 +921,48 @@ export const createDashboardDataSource = (
     };
   };
 
+  const loadStoreInventory = (warnings: string[]) => {
+    let workspace: OwnedWorkspace | null = null;
+    let listedModels: AgentReadModel[] = [];
+    let attentionItems: AttentionQueueItem[] = [];
+    let latestResolutions = new Map<string, AttentionQueueResolution>();
+
+    if (!ensureStore()) {
+      warnings.push(`Store unavailable at ${dbPath}`);
+      return { attentionItems, latestResolutions, listedModels, workspace };
+    }
+    if (identity === null || reader === null) {
+      return { attentionItems, latestResolutions, listedModels, workspace };
+    }
+    workspace = resolveStationWorkspace(identity, options.stationId);
+    const listed = reader.listDashboardAgents({
+      limit: maxAgents,
+      stationId: options.stationId,
+    });
+    if (listed.isOk()) {
+      listedModels = listed.value;
+      if (attentionQueue !== null) {
+        syncStructuredInboxAttention(
+          identity.databaseConnection(),
+          attentionQueue,
+          listedModels
+        );
+        syncStructuredObservationAttention(
+          reader,
+          attentionQueue,
+          listedModels
+        );
+      }
+    } else {
+      warnings.push(listed.error.message);
+    }
+    if (attentionQueue !== null) {
+      attentionItems = attentionQueue.listPending();
+      latestResolutions = attentionQueue.latestResolutionByAgent();
+    }
+    return { attentionItems, latestResolutions, listedModels, workspace };
+  };
+
   return {
     attentionQueue: () => {
       ensureStore();
@@ -602,70 +980,72 @@ export const createDashboardDataSource = (
       if (!ensureStore() || attentionQueue === null) {
         return [];
       }
-      return attentionQueue.listPending();
-    },
-    loadSnapshot: (): DashboardSnapshotResult => {
-      const refreshedAt = new Date().toISOString();
-      const warnings: string[] = [];
-      let workspace: OwnedWorkspace | null = null;
-      const agents: DashboardAgentInput[] = [];
-      let attentionItems: AttentionQueueItem[] = [];
-      let latestResolutions = new Map<string, AttentionQueueResolution>();
-
-      if (!ensureStore()) {
-        warnings.push(`Store unavailable at ${dbPath}`);
-      } else if (identity !== null && reader !== null) {
-        workspace = resolveStationWorkspace(identity, options.stationId);
-        if (attentionQueue !== null) {
-          attentionItems = attentionQueue.listPending();
-          latestResolutions = attentionQueue.latestResolutionByAgent();
-        }
-      }
-
-      const pendingBlockingAgents = new Set<string>();
-      for (const item of attentionItems) {
-        if (item.kind === 'approval' || item.kind === 'question') {
-          pendingBlockingAgents.add(item.agentId);
-        }
-      }
-
-      const liveByBlockId = collectLiveActivity(workspace, warnings);
-      const matchedBlockIds = new Set<string>();
-
-      if (identity !== null && reader !== null) {
+      if (reader !== null) {
         const listed = reader.listDashboardAgents({
           limit: maxAgents,
           stationId: options.stationId,
         });
         if (listed.isOk()) {
-          const database = identity.databaseConnection();
-          for (const model of listed.value) {
-            const boundBlockId = model.runtimeBinding?.rexBlockId ?? null;
-            const matchesWorkspace =
-              workspace !== null &&
-              (model.stationId === workspace.stationId ||
-                model.runtimeBinding?.rexSessionId === workspace.sessionId);
-            const liveRow =
-              boundBlockId === null || !matchesWorkspace
-                ? null
-                : (liveByBlockId.get(boundBlockId) ?? null);
-            if (liveRow !== null) {
-              matchedBlockIds.add(liveRow.blockId);
-            }
-            agents.push(
-              buildStoreAgent(
-                model,
-                database,
-                reader,
-                workspace,
-                liveRow,
-                pendingBlockingAgents,
-                latestResolutions
-              )
+          if (identity !== null) {
+            syncStructuredInboxAttention(
+              identity.databaseConnection(),
+              attentionQueue,
+              listed.value
             );
           }
-        } else {
-          warnings.push(listed.error.message);
+          syncStructuredObservationAttention(
+            reader,
+            attentionQueue,
+            listed.value
+          );
+        }
+      }
+      return attentionQueue.listPending();
+    },
+    loadSnapshot: (): DashboardSnapshotResult => {
+      const refreshedAt = new Date().toISOString();
+      const warnings: string[] = [];
+      const { attentionItems, latestResolutions, listedModels, workspace } =
+        loadStoreInventory(warnings);
+
+      const pendingBlockingAgents = new Set<string>(
+        attentionItems
+          .filter(
+            (item) => item.kind === 'approval' || item.kind === 'question'
+          )
+          .map((item) => item.agentId)
+      );
+
+      const liveByBlockId = collectLiveActivity(workspace, warnings);
+      const matchedBlockIds = new Set<string>();
+      const agents: DashboardAgentInput[] = [];
+
+      if (identity !== null && reader !== null) {
+        const database = identity.databaseConnection();
+        for (const model of listedModels) {
+          const boundBlockId = model.runtimeBinding?.rexBlockId ?? null;
+          const matchesWorkspace =
+            workspace !== null &&
+            (model.stationId === workspace.stationId ||
+              model.runtimeBinding?.rexSessionId === workspace.sessionId);
+          const liveRow =
+            boundBlockId === null || !matchesWorkspace
+              ? null
+              : (liveByBlockId.get(boundBlockId) ?? null);
+          if (liveRow !== null) {
+            matchedBlockIds.add(liveRow.blockId);
+          }
+          agents.push(
+            buildStoreAgent(
+              model,
+              database,
+              reader,
+              workspace,
+              liveRow,
+              pendingBlockingAgents,
+              latestResolutions
+            )
+          );
         }
       }
 
@@ -691,13 +1071,12 @@ export const createDashboardDataSource = (
         workspace,
       };
     },
-<<<<<<< HEAD
     markConversationSeen: (conversationId: string) => {
       if (observations === null) {
         return;
       }
       observations.markConversationSeen(conversationId);
-=======
+    },
     resolveAttention: (input) => {
       if (!ensureStore() || attentionQueue === null) {
         return {
@@ -707,8 +1086,23 @@ export const createDashboardDataSource = (
           reason: 'not_found',
         };
       }
-      return attentionQueue.resolve(input);
->>>>>>> ae0dc5b (feat(tui): add one-hotkey Attention Queue triage with digest-pinned approvals and completion confirmation)
+      let resolvedActorId = input.actorId ?? options.operatorActorId;
+      if (resolvedActorId === undefined && identity !== null) {
+        const item = attentionQueue.getItem(input.itemId);
+        let stationId = item?.stationId ?? options.stationId ?? null;
+        if (stationId === null && item !== null) {
+          const conv = identity.getConversation(item.agentId);
+          stationId = conv.isOk() ? conv.value.stationId : null;
+        }
+        if (stationId !== null) {
+          resolvedActorId =
+            ensureStationOperatorActor(identity, stationId) ?? undefined;
+        }
+      }
+      return attentionQueue.resolve({
+        ...input,
+        actorId: resolvedActorId,
+      });
     },
   };
 };

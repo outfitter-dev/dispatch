@@ -9,6 +9,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 
 import * as Trails from '@ontrails/core';
 import { createTestApp } from 'tui';
@@ -24,6 +25,7 @@ import {
 import { ensureRexWorkspace } from '../src/runtime/rex-workspace.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { createInboxStore } from '../src/store/inbox/store.js';
+import { ObservationStore } from '../src/store/observations/store.js';
 import {
   buildAttentionDeliveryKey,
   computeAttentionDigest,
@@ -1191,4 +1193,421 @@ describe('Isolated radio-test Rex Attention Queue integration', () => {
     },
     25_000
   );
+});
+
+describe('Attention Queue review regressions (DIS-150)', () => {
+  test('production intake via CLI enqueue-attention and structured hook observations (never bare blocked status)', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'dispatch-att-intake-'));
+    const dbPath = join(tempDir, 'dispatch.db');
+    const identity = openIdentityStore(dbPath).unwrap();
+    let dataSource: ReturnType<typeof createDashboardDataSource> | null = null;
+    try {
+      const station = identity.ensureStation({ name: 'intake-st' }).unwrap();
+      const cliWorkerSession = '018f1f04-95d1-7b31-b90f-fdfb913ad101';
+      const cliWorker = registerAgent(identity, {
+        nativeSessionId: cliWorkerSession,
+        profileKey: 'default',
+        provider: 'codex',
+        stationId: station.id,
+      }).unwrap();
+      identity
+        .bindRuntime({
+          authority: 'manage',
+          conversationId: cliWorker.canonicalConversationId,
+          expectedGeneration: 0,
+          nativeConversationId: cliWorkerSession,
+          profileKey: 'default',
+          provider: 'codex',
+          rexBlockId: 'block:cli-worker',
+          rexInstanceId: 'inst:1',
+          rexServer: 'unix:///tmp/rex.sock',
+          rexSessionId: 'session:dispatch',
+          stationId: station.id,
+        })
+        .unwrap();
+
+      const hookWorkerSession = '018f1f04-95d1-7b31-b90f-fdfb913ad102';
+      const hookWorker = registerAgent(identity, {
+        nativeSessionId: hookWorkerSession,
+        profileKey: 'default',
+        provider: 'claude',
+        stationId: station.id,
+      }).unwrap();
+      const bareWorkerSession = '018f1f04-95d1-7b31-b90f-fdfb913ad103';
+      const bareWorker = registerAgent(identity, {
+        nativeSessionId: bareWorkerSession,
+        profileKey: 'default',
+        provider: 'claude',
+        stationId: station.id,
+      }).unwrap();
+
+      const observations = new ObservationStore(identity);
+      const inbox = createInboxStore(identity).unwrap();
+      const nowIso = new Date().toISOString();
+      // Worker sends a structured [attention:request] message to dispatch-operator
+      // via InboxStore (exact scope + choices preserved).
+      const operatorConv = identity
+        .registerConversation({
+          nativeConversationId: '018f1f04-95d1-7b31-b90f-fdfb913ad199',
+          profileKey: 'dispatch-operator',
+          provider: 'codex',
+          stationId: station.id,
+        })
+        .unwrap().conversation;
+      inbox
+        .send({
+          body: `[attention:request] ${JSON.stringify({
+            context: 'Command: bun test __tests__/attention-queue.test.ts',
+            impact: 40,
+            kind: 'approval',
+            summary: 'Run bun test __tests__/attention-queue.test.ts',
+          })}`,
+          idempotencyKey: 'structured-intake-msg-1',
+          recipientReference: operatorConv.id,
+          senderActorId: hookWorker.canonicalConversationId,
+          stationId: station.id,
+        })
+        .unwrap();
+      // Bare permission_prompt hook (sanitized, no structured scope) -> must NOT fabricate approval.
+      observations
+        .recordNativeObservation({
+          envelope: {
+            captured_at: nowIso,
+            hook_event_name: 'Notification',
+            notification_type: 'permission_prompt',
+            schema_version: 1,
+            session_id: bareWorkerSession,
+            source: 'claude',
+          },
+          nativeKey: {
+            nativeConversationId: bareWorkerSession,
+            profileKey: 'default',
+            provider: 'claude',
+            stationId: station.id,
+          },
+        })
+        .unwrap();
+
+      const tuiBin = fileURLToPath(new URL('../bin/tui.ts', import.meta.url));
+      const proc = Bun.spawnSync(
+        [
+          process.execPath,
+          tuiBin,
+          'enqueue-attention',
+          '--db',
+          dbPath,
+          '--agent-id',
+          cliWorker.canonicalConversationId,
+          '--kind',
+          'approval',
+          '--summary',
+          'Run bun run build in workspace',
+          '--context',
+          'Command: bun run build',
+          '--json',
+        ],
+        { stderr: 'pipe', stdout: 'pipe' }
+      );
+      expect(proc.exitCode).toBe(0);
+      const cliEnqueued = JSON.parse(proc.stdout.toString('utf-8')) as {
+        id: string;
+        targetGeneration: number | null;
+      };
+      expect(cliEnqueued.targetGeneration).toBe(1);
+
+      dataSource = createDashboardDataSource({
+        dbPath,
+        stationId: station.id,
+      });
+      const pending = dataSource.listAttentionItems();
+      expect(pending.some((item) => item.id === cliEnqueued.id)).toBe(true);
+      expect(
+        pending.some(
+          (item) =>
+            item.agentId === hookWorker.canonicalConversationId &&
+            item.summary.includes('bun test __tests__/attention-queue.test.ts')
+        )
+      ).toBe(true);
+      expect(
+        pending.some(
+          (item) => item.agentId === bareWorker.canonicalConversationId
+        )
+      ).toBe(false);
+    } finally {
+      dataSource?.close();
+      identity.close();
+      rmSync(tempDir, { force: true, recursive: true });
+    }
+  });
+
+  test('long approval scope wraps without truncation and scrolls via keyboard before approval', () => {
+    const longPrefix =
+      '/Users/operator/workspaces/dispatch-next/packages/very-long-workspace-segment-alpha/scripts/run-migration.sh --target production --verify-checksum';
+    const trailingOp = '&& rm -rf /tmp/second-hidden-operation';
+    const fullCommand = `${longPrefix} ${trailingOp}`;
+    const fullContext = `Command:\n${fullCommand}\n\n${Array.from({ length: 12 }, (_, idx) => `detail-line-${String(idx)}`).join('\n')}\nFINAL-MARKER-TOKEN`;
+    const item = {
+      agentId: 'rs_long_scope',
+      agentLabel: 'codex-long',
+      blockId: null,
+      choices: [],
+      contentDigest: computeAttentionDigest({
+        context: fullContext,
+        kind: 'approval',
+        summary: `Execute ${fullCommand}`,
+        targetGeneration: 1,
+      }),
+      context: fullContext,
+      createdAt: '2026-12-09T02:00:00.000Z',
+      id: 'att-long-1',
+      impact: 50,
+      kind: 'approval' as const,
+      provider: 'codex' as const,
+      requiresDigestPin: true,
+      resolvedAt: null,
+      sourceMessageId: null,
+      stationId: 'st_01',
+      status: 'pending' as const,
+      summary: `Execute ${fullCommand}`,
+      targetGeneration: 1,
+      updatedAt: '2026-12-09T02:00:00.000Z',
+    };
+
+    const session = createDashboardSession({
+      listAttentionItems: () => [item],
+      loadSnapshot: () => ({
+        agents: [],
+        attentionItems: [item],
+        refreshedAt: '2026-12-09T02:00:00.000Z',
+        warning: null,
+        workspace: null,
+      }),
+      oscOutput: { write: () => true },
+    });
+    session.refresh();
+
+    const app = createTestApp({
+      ...createDashboardViewOptions(session.callbacks),
+      columns: 80,
+      rows: 16,
+    });
+    app.settle();
+    app.press('!');
+    app.settle();
+
+    const initialScreen = app.screen().join('\n');
+    expect(initialScreen).toContain('second-hidden-operation');
+    expect(initialScreen).not.toContain('FINAL-MARKER-TOKEN');
+    app.press('G');
+    app.settle();
+    expect(app.screen().join('\n')).toContain('FINAL-MARKER-TOKEN');
+  });
+
+  test('atomic generation guard prevents replacement-binding admission, recovers interrupted resolving rows, and attributes human decisions to station operator', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'dispatch-att-atomic-'));
+    const dbPath = join(tempDir, 'dispatch.db');
+    const identity = openIdentityStore(dbPath).unwrap();
+    let dataSource: ReturnType<typeof createDashboardDataSource> | null = null;
+    try {
+      const station = identity.ensureStation({ name: 'atomic-st' }).unwrap();
+      const workerSession = '018f1f04-95d1-7b31-b90f-fdfb913ad201';
+      const worker = registerAgent(identity, {
+        nativeSessionId: workerSession,
+        profileKey: 'default',
+        provider: 'codex',
+        stationId: station.id,
+      }).unwrap();
+      identity
+        .bindRuntime({
+          authority: 'manage',
+          conversationId: worker.canonicalConversationId,
+          expectedGeneration: 0,
+          nativeConversationId: workerSession,
+          profileKey: 'default',
+          provider: 'codex',
+          rexBlockId: 'block:gen1',
+          rexInstanceId: 'inst:1',
+          rexServer: 'unix:///tmp/rex.sock',
+          rexSessionId: 'session:dispatch',
+          stationId: station.id,
+        })
+        .unwrap();
+
+      const inbox = createInboxStore(identity).unwrap();
+      const queueNoActor = createAttentionQueueStore(identity, {
+        inboxStore: inbox,
+      });
+      const item1 = queueNoActor.enqueue({
+        agentId: worker.canonicalConversationId,
+        agentLabel: 'codex-atomic',
+        context: 'Run check',
+        id: 'att-no-actor',
+        kind: 'approval',
+        provider: 'codex',
+        stationId: station.id,
+        summary: 'Approve check',
+      });
+      const deniedNoActor = queueNoActor.resolve({
+        action: { type: 'approve' },
+        expectedDigest: item1.contentDigest,
+        itemId: item1.id,
+      });
+      expect(deniedNoActor.ok).toBe(false);
+      if (!deniedNoActor.ok) {
+        expect(deniedNoActor.reason).toBe('delivery_failed');
+      }
+      expect(
+        inbox.listInbox(worker.canonicalConversationId).unwrap()
+      ).toHaveLength(0);
+
+      dataSource = createDashboardDataSource({
+        dbPath,
+        stationId: station.id,
+      });
+      const resolvedViaDataSource = dataSource.resolveAttention({
+        action: { type: 'approve' },
+        expectedDigest: item1.contentDigest,
+        itemId: item1.id,
+      });
+      expect(resolvedViaDataSource.ok).toBe(true);
+      if (resolvedViaDataSource.ok) {
+        expect(resolvedViaDataSource.resolution.actorId).toBeTruthy();
+        expect(resolvedViaDataSource.resolution.actorId).not.toBe(
+          worker.canonicalConversationId
+        );
+      }
+      const inboxMsgs = inbox
+        .listInbox(worker.canonicalConversationId)
+        .unwrap();
+      expect(inboxMsgs).toHaveLength(1);
+      expect(inboxMsgs[0]?.senderActorId).not.toBe(
+        worker.canonicalConversationId
+      );
+      expect(inboxMsgs[0]?.recipientBindingGeneration).toBe(1);
+
+      const itemGen1 = queueNoActor.enqueue({
+        agentId: worker.canonicalConversationId,
+        agentLabel: 'codex-atomic',
+        context: 'Gen 1 command',
+        id: 'att-gen1-rebind',
+        kind: 'approval',
+        provider: 'codex',
+        stationId: station.id,
+        summary: 'Approve gen 1 command',
+        targetGeneration: 1,
+      });
+      identity
+        .bindRuntime({
+          authority: 'manage',
+          conversationId: worker.canonicalConversationId,
+          expectedGeneration: 1,
+          nativeConversationId: workerSession,
+          profileKey: 'default',
+          provider: 'codex',
+          rexBlockId: 'block:gen2',
+          rexInstanceId: 'inst:1',
+          rexServer: 'unix:///tmp/rex.sock',
+          rexSessionId: 'session:dispatch',
+          stationId: station.id,
+        })
+        .unwrap();
+      const operatorId =
+        inboxMsgs[0]?.senderActorId ?? worker.canonicalConversationId;
+      const directMismatch = inbox.send({
+        activation: 'request_delivery',
+        body: 'Should never admit to gen 2',
+        expectedRecipientBindingGeneration: 1,
+        idempotencyKey: 'direct-gen-mismatch-1',
+        recipientReference: worker.canonicalConversationId,
+        senderActorId: operatorId,
+        stationId: station.id,
+      });
+      expect(directMismatch.isErr()).toBe(true);
+      const rebindOutcome = dataSource.resolveAttention({
+        action: { type: 'approve' },
+        expectedDigest: itemGen1.contentDigest,
+        itemId: itemGen1.id,
+      });
+      expect(rebindOutcome.ok).toBe(false);
+      if (!rebindOutcome.ok) {
+        expect(rebindOutcome.reason).toBe('generation_mismatch');
+      }
+      expect(
+        inbox.listInbox(worker.canonicalConversationId).unwrap()
+      ).toHaveLength(1);
+
+      const itemUndelivered = queueNoActor.enqueue({
+        agentId: worker.canonicalConversationId,
+        agentLabel: 'codex-atomic',
+        context: 'Interrupted before inbox write',
+        id: 'att-crash-undelivered',
+        kind: 'approval',
+        provider: 'codex',
+        stationId: station.id,
+        summary: 'Approve interrupted undelivered',
+      });
+      const itemDelivered = queueNoActor.enqueue({
+        agentId: worker.canonicalConversationId,
+        agentLabel: 'codex-atomic',
+        context: 'Interrupted after inbox write',
+        id: 'att-crash-delivered',
+        kind: 'approval',
+        provider: 'codex',
+        stationId: station.id,
+        summary: 'Approve interrupted delivered',
+      });
+      const db = identity.databaseConnection();
+      const deliveredKey = buildAttentionDeliveryKey(itemDelivered.id, 2);
+      const preAdmitted = inbox
+        .send({
+          activation: 'request_delivery',
+          body: 'Already admitted before crash',
+          expectedRecipientBindingGeneration: 2,
+          idempotencyKey: deliveredKey,
+          recipientReference: worker.canonicalConversationId,
+          senderActorId: operatorId,
+          stationId: station.id,
+        })
+        .unwrap();
+      db.query(
+        "UPDATE attention_queue_items SET status = 'resolving', pending_intent_json = ? WHERE id = ?"
+      ).run(
+        JSON.stringify({
+          action: 'approve',
+          actorId: operatorId,
+          choiceIndex: null,
+          choiceValue: null,
+          deliveryKey: buildAttentionDeliveryKey(itemUndelivered.id, 2),
+          resolutionType: 'approved',
+        }),
+        itemUndelivered.id
+      );
+      db.query(
+        "UPDATE attention_queue_items SET status = 'resolving', pending_intent_json = ? WHERE id = ?"
+      ).run(
+        JSON.stringify({
+          action: 'approve',
+          actorId: operatorId,
+          choiceIndex: null,
+          choiceValue: null,
+          deliveryKey: deliveredKey,
+          resolutionType: 'approved',
+        }),
+        itemDelivered.id
+      );
+
+      const reopened = createAttentionQueueStore(identity, {
+        inboxStore: inbox,
+      });
+      expect(reopened.getItem(itemUndelivered.id)?.status).toBe('pending');
+      expect(reopened.getItem(itemDelivered.id)?.status).toBe('resolved');
+      const finalizedResolutions = reopened.listResolutions(itemDelivered.id);
+      expect(finalizedResolutions).toHaveLength(1);
+      expect(finalizedResolutions[0]?.deliveredMessageId).toBe(preAdmitted.id);
+    } finally {
+      dataSource?.close();
+      identity.close();
+      rmSync(tempDir, { force: true, recursive: true });
+    }
+  });
 });

@@ -66,6 +66,12 @@ export class InboxStore {
     return this.messages.send(input);
   }
 
+  sendInCurrentTransaction(
+    input: SendMessageInput
+  ): Trails.Result<AddressedMessage, InboxStoreError> {
+    return this.messages.sendInCurrentTransaction(input);
+  }
+
   getMessage(
     messageId: string
   ): Trails.Result<AddressedMessage, InboxStoreError> {

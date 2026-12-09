@@ -96,6 +96,7 @@ export type AttemptEvidencePage = Readonly<{
 export type SendMessageInput = Readonly<{
   activation?: MessageActivation;
   body: string;
+  expectedRecipientBindingGeneration?: number | null;
   idempotencyKey: string;
   recipientProvider?: Provider;
   recipientReference: string;

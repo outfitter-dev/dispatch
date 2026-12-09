@@ -35,6 +35,30 @@ interface NativeKeyRow {
   station_id: string;
 }
 
+const verifyExpectedBindingGeneration = (
+  binding: ReturnType<IdentityStore['currentBinding']>,
+  expectedGeneration: number | null | undefined
+): ReturnType<IdentityStore['currentBinding']> => {
+  if (binding.isErr()) {
+    return binding;
+  }
+  const liveGeneration =
+    binding.value !== null && binding.value.endedAt === null
+      ? binding.value.generation
+      : null;
+  if (
+    expectedGeneration !== undefined &&
+    liveGeneration !== expectedGeneration
+  ) {
+    return Trails.Result.err(
+      new Trails.ConflictError(
+        `Recipient binding generation mismatch: expected ${String(expectedGeneration)}, live ${String(liveGeneration)}`
+      )
+    );
+  }
+  return binding;
+};
+
 export class MessageRepository {
   private readonly database: Database;
   private readonly dependencies: InboxStoreDependencies;
@@ -63,6 +87,22 @@ export class MessageRepository {
     } catch (error) {
       return Trails.Result.err(internalError('Could not admit message', error));
     }
+  }
+
+  /**
+   * Executes message admission inside the caller's already-open SQLite
+   * transaction so cross-table writes (such as Attention Queue resolution)
+   * commit or roll back atomically with inbox admission.
+   */
+  sendInCurrentTransaction(
+    input: SendMessageInput
+  ): Trails.Result<AddressedMessage, InboxError> {
+    if ('replyTo' in input) {
+      return Trails.Result.err(
+        new Trails.ValidationError('Replies require provenance')
+      );
+    }
+    return this.sendInTransaction(input);
   }
 
   reply(input: {
@@ -262,10 +302,14 @@ export class MessageRepository {
         new Trails.ConflictError('Recipient has no native identity')
       );
     }
-    const binding = this.identityStore.currentBinding(recipient.value.id);
-    if (binding.isErr()) {
-      return binding;
+    const verifiedBinding = verifyExpectedBindingGeneration(
+      this.identityStore.currentBinding(recipient.value.id),
+      input.expectedRecipientBindingGeneration
+    );
+    if (verifiedBinding.isErr()) {
+      return verifiedBinding;
     }
+    const currentBinding = verifiedBinding.value;
     const message: AddressedMessage = {
       activation,
       body: body.value,
@@ -273,8 +317,8 @@ export class MessageRepository {
       id: this.dependencies.messageIdGenerator(),
       idempotencyKey: key.value,
       recipientActorId: recipient.value.id,
-      recipientAuthority: binding.value?.authority ?? null,
-      recipientBindingGeneration: binding.value?.generation ?? null,
+      recipientAuthority: currentBinding?.authority ?? null,
+      recipientBindingGeneration: currentBinding?.generation ?? null,
       recipientNativeConversationId: nativeKey.nativeConversationId,
       recipientProfileKey: nativeKey.profileKey,
       recipientProvider: nativeKey.provider,

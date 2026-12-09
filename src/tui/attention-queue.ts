@@ -304,6 +304,87 @@ export const sortAttentionItems = (
   items: readonly AttentionQueueItem[]
 ): AttentionQueueItem[] => [...items].toSorted(compareAttentionItems);
 
+interface PendingResolutionIntent {
+  action: AttentionResolutionAction['type'];
+  actorId: string | null;
+  choiceIndex: number | null;
+  choiceValue: string | null;
+  deliveryKey: string;
+  resolutionType: Exclude<AttentionResolutionType, 'skipped'>;
+}
+
+const parsePendingIntent = (
+  raw: string | null
+): PendingResolutionIntent | null => {
+  if (raw === null) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) {
+      return null;
+    }
+    const record = parsed as Record<string, unknown>;
+    if (
+      typeof record.action !== 'string' ||
+      typeof record.deliveryKey !== 'string' ||
+      typeof record.resolutionType !== 'string'
+    ) {
+      return null;
+    }
+    return {
+      action: record.action as AttentionResolutionAction['type'],
+      actorId: typeof record.actorId === 'string' ? record.actorId : null,
+      choiceIndex:
+        typeof record.choiceIndex === 'number' ? record.choiceIndex : null,
+      choiceValue:
+        typeof record.choiceValue === 'string' ? record.choiceValue : null,
+      deliveryKey: record.deliveryKey,
+      resolutionType: record.resolutionType as Exclude<
+        AttentionResolutionType,
+        'skipped'
+      >,
+    };
+  } catch {
+    return null;
+  }
+};
+
+const OPERATOR_PROFILE_KEY = 'dispatch-operator';
+
+const deterministicOperatorUuid = (stationId: string): string => {
+  const hex = createHash('sha256')
+    .update(`dispatch-operator:${stationId}`, 'utf-8')
+    .digest('hex')
+    .slice(0, 32);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+
+/**
+ * Ensures a dedicated station-local operator identity (`dispatch-operator`)
+ * exists in the IdentityStore so human TUI decisions are never attributed to
+ * the receiving worker.
+ */
+export const ensureStationOperatorActor = (
+  identityStore: IdentityStore,
+  stationId: string
+): string | null => {
+  const registered = identityStore.registerConversation({
+    nativeConversationId: deterministicOperatorUuid(stationId),
+    profileKey: OPERATOR_PROFILE_KEY,
+    provider: 'codex',
+    stationId,
+  });
+  if (registered.isErr()) {
+    return null;
+  }
+  identityStore.assignAlias({
+    alias: OPERATOR_PROFILE_KEY,
+    conversationId: registered.value.conversation.id,
+  });
+  return registered.value.conversation.id;
+};
+
 /** Ensures the Attention Queue tables exist without modifying `schema_migrations`. */
 export const ensureAttentionQueueSchema = (database: Database): void => {
   database.run(`
@@ -324,11 +405,21 @@ export const ensureAttentionQueueSchema = (database: Database): void => {
       source_message_id TEXT,
       content_digest TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'resolving', 'resolved', 'skipped')),
+      pending_intent_json TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       resolved_at TEXT
     ) STRICT
   `);
+
+  const columns = database
+    .query<{ name: string }, []>('PRAGMA table_info(attention_queue_items)')
+    .all();
+  if (!columns.some((col) => col.name === 'pending_intent_json')) {
+    database.run(
+      'ALTER TABLE attention_queue_items ADD COLUMN pending_intent_json TEXT'
+    );
+  }
 
   database.run(`
     CREATE INDEX IF NOT EXISTS attention_queue_items_pending_idx
@@ -609,6 +700,7 @@ export class AttentionQueueStore {
     this.inboxStore = options.inboxStore ?? null;
     this.operatorActorId = options.operatorActorId ?? null;
     ensureAttentionQueueSchema(this.database);
+    this.reconcileInterrupted();
   }
 
   enqueue(input: EnqueueAttentionItemInput): AttentionQueueItem {
@@ -763,12 +855,126 @@ export class AttentionQueueStore {
   }
 
   listPending(): AttentionQueueItem[] {
+    this.reconcileInterrupted();
     const rows = this.database
       .query<AttentionItemRow, []>(
         `${ITEM_SELECT} WHERE status = 'pending' ORDER BY created_at ASC, id ASC`
       )
       .all();
     return sortAttentionItems(rows.map(itemFromRow));
+  }
+
+  /**
+   * Reconciles any rows left in `resolving` after an unexpected process exit:
+   * - If an inbox message or resolution row already exists for the persisted
+   *   delivery key, finalizes the item as `resolved` without duplicating delivery.
+   * - Otherwise restores the item to `pending` so the operator can retry safely.
+   */
+  reconcileInterrupted(): number {
+    return this.database
+      .transaction(() => {
+        const stuckRows = this.database
+          .query<AttentionItemRow & { pending_intent_json: string | null }, []>(
+            `SELECT id, station_id, agent_id, agent_label, provider, block_id, kind,
+              impact, summary, context, choices_json, requires_digest_pin,
+              target_generation, source_message_id, content_digest, status,
+              pending_intent_json, created_at, updated_at, resolved_at
+            FROM attention_queue_items
+            WHERE status = 'resolving'`
+          )
+          .all();
+        if (stuckRows.length === 0) {
+          return 0;
+        }
+        const inboxTableExists =
+          this.database
+            .query<{ present: number }, []>(
+              "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'inbox_messages'"
+            )
+            .get() !== null;
+        const now = this.clock();
+        for (const row of stuckRows) {
+          this.reconcileSingleInterruptedRow(row, inboxTableExists, now);
+        }
+        return stuckRows.length;
+      })
+      .immediate();
+  }
+
+  private reconcileSingleInterruptedRow(
+    row: AttentionItemRow & { pending_intent_json: string | null },
+    inboxTableExists: boolean,
+    now: string
+  ): void {
+    const item = itemFromRow(row);
+    const intent = parsePendingIntent(row.pending_intent_json);
+    const deliveryKey =
+      intent?.deliveryKey ??
+      buildAttentionDeliveryKey(item.id, item.targetGeneration);
+    const existingResolution = this.database
+      .query<{ resolved_at: string }, [string, string]>(
+        `SELECT resolved_at FROM attention_queue_resolutions
+         WHERE item_id = ? OR delivery_idempotency_key = ?
+         ORDER BY id DESC LIMIT 1`
+      )
+      .get(item.id, deliveryKey);
+    if (existingResolution !== null) {
+      this.database
+        .query(
+          `UPDATE attention_queue_items
+           SET status = 'resolved', resolved_at = ?, updated_at = ?, pending_intent_json = NULL
+           WHERE id = ? AND status = 'resolving'`
+        )
+        .run(existingResolution.resolved_at, now, item.id);
+      return;
+    }
+    const deliveredMessage = inboxTableExists
+      ? this.database
+          .query<{ created_at: string; id: string }, [string]>(
+            'SELECT id, created_at FROM inbox_messages WHERE idempotency_key = ? LIMIT 1'
+          )
+          .get(deliveryKey)
+      : null;
+    if (deliveredMessage !== null && intent !== null) {
+      this.database
+        .query(
+          `UPDATE attention_queue_items
+           SET status = 'resolved', resolved_at = ?, updated_at = ?, pending_intent_json = NULL
+           WHERE id = ? AND status = 'resolving'`
+        )
+        .run(deliveredMessage.created_at, now, item.id);
+      this.database
+        .query(
+          `INSERT INTO attention_queue_resolutions (
+            item_id, agent_id, item_kind, action, resolution_type,
+            choice_index, choice_value, pinned_digest, target_generation,
+            delivery_idempotency_key, delivered_message_id, actor_id, resolved_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          item.id,
+          item.agentId,
+          item.kind,
+          intent.action,
+          intent.resolutionType,
+          intent.choiceIndex,
+          intent.choiceValue,
+          item.contentDigest,
+          item.targetGeneration,
+          deliveryKey,
+          deliveredMessage.id,
+          intent.actorId,
+          deliveredMessage.created_at
+        );
+      return;
+    }
+    this.database
+      .query(
+        `UPDATE attention_queue_items
+         SET status = 'pending', updated_at = ?, pending_intent_json = NULL
+         WHERE id = ? AND status = 'resolving'`
+      )
+      .run(now, item.id);
   }
 
   listResolutions(itemId?: string): AttentionQueueResolution[] {
@@ -800,17 +1006,26 @@ export class AttentionQueueStore {
   }
 
   resolve(input: ResolveAttentionItemInput): ResolveAttentionOutcome {
+    // When using SQLite delivery (no external callback), perform validation,
+    // generation verification, inbox admission, and resolution finalization
+    // inside ONE atomic SQLite write transaction so no rebind can interleave
+    // and no crash can leave an item stuck in `resolving`.
+    if (this.deliverCallback === null) {
+      return this.resolveAtomicallyInSqlite(input);
+    }
+
     const precheck = this.validateAndClaim(input);
     if (!precheck.ok) {
       return precheck.outcome;
     }
 
     const { choiceIndex, choiceValue, item, resolutionType } = precheck;
+    const actorId = input.actorId ?? this.operatorActorId;
 
     if (resolutionType === 'skipped') {
       return this.finalizeResolution({
         action: input.action.type,
-        actorId: input.actorId ?? this.operatorActorId,
+        actorId,
         choiceIndex: null,
         choiceValue: null,
         delivered: false,
@@ -826,12 +1041,11 @@ export class AttentionQueueStore {
       item.id,
       item.targetGeneration
     );
-    const delivery = this.deliverDecision({
+    const delivery = this.deliverExternalDecision({
       action: input.action.type as Exclude<
         AttentionResolutionAction['type'],
         'skip'
       >,
-      actorId: input.actorId ?? this.operatorActorId,
       choiceIndex,
       choiceValue,
       idempotencyKey: deliveryKey,
@@ -851,7 +1065,7 @@ export class AttentionQueueStore {
 
     return this.finalizeResolution({
       action: input.action.type,
-      actorId: input.actorId ?? this.operatorActorId,
+      actorId,
       choiceIndex,
       choiceValue,
       delivered: delivery.delivered,
@@ -861,6 +1075,227 @@ export class AttentionQueueStore {
       resolutionType,
       targetStatus: 'resolved',
     });
+  }
+
+  private validatePendingResolution(input: ResolveAttentionItemInput):
+    | Readonly<{
+        choiceIndex: number | null;
+        choiceValue: string | null;
+        item: AttentionQueueItem;
+        ok: true;
+        resolutionType: AttentionResolutionType;
+      }>
+    | Readonly<{ ok: false; outcome: ResolveAttentionOutcome }> {
+    const item = this.getItem(input.itemId);
+    if (item === null) {
+      return {
+        ok: false,
+        outcome: {
+          item: null,
+          message: `Attention item ${input.itemId} not found`,
+          ok: false,
+          reason: 'not_found',
+        },
+      };
+    }
+    if (item.status !== 'pending') {
+      return {
+        ok: false,
+        outcome: {
+          item,
+          message: `Attention item ${item.id} is already ${item.status}`,
+          ok: false,
+          reason: 'already_resolved',
+        },
+      };
+    }
+    const actionCheck = validateActionForItem(item, input.action);
+    if (!actionCheck.ok) {
+      return {
+        ok: false,
+        outcome: {
+          item,
+          message: actionCheck.message,
+          ok: false,
+          reason: actionCheck.reason,
+        },
+      };
+    }
+    if (actionCheck.resolutionType !== 'skipped') {
+      const digestFailure = checkDigestPin(item, input.expectedDigest);
+      if (digestFailure !== null) {
+        return { ok: false, outcome: digestFailure };
+      }
+      const generationFailure = this.checkGeneration(item);
+      if (generationFailure !== null) {
+        return { ok: false, outcome: generationFailure };
+      }
+      const deliveryKey = buildAttentionDeliveryKey(
+        item.id,
+        item.targetGeneration
+      );
+      const alreadyDelivered = this.database
+        .query<{ present: number }, [string]>(
+          'SELECT 1 AS present FROM attention_queue_resolutions WHERE delivery_idempotency_key = ?'
+        )
+        .get(deliveryKey);
+      if (alreadyDelivered !== null) {
+        return {
+          ok: false,
+          outcome: {
+            item,
+            message: `Decision for ${item.id} was already delivered`,
+            ok: false,
+            reason: 'already_resolved',
+          },
+        };
+      }
+    }
+    return {
+      choiceIndex: actionCheck.choiceIndex,
+      choiceValue: actionCheck.choiceValue,
+      item,
+      ok: true,
+      resolutionType: actionCheck.resolutionType,
+    };
+  }
+
+  private resolveAtomicallyInSqlite(
+    input: ResolveAttentionItemInput
+  ): ResolveAttentionOutcome {
+    return this.database
+      .transaction(() => {
+        const validated = this.validatePendingResolution(input);
+        if (!validated.ok) {
+          return validated.outcome;
+        }
+        const { choiceIndex, choiceValue, item, resolutionType } = validated;
+        const actorId = input.actorId ?? this.operatorActorId;
+
+        if (resolutionType === 'skipped') {
+          return this.writeFinalResolutionInTransaction({
+            action: input.action.type,
+            actorId,
+            choiceIndex: null,
+            choiceValue: null,
+            delivered: false,
+            deliveredMessageId: null,
+            deliveryIdempotencyKey: null,
+            item,
+            resolutionType: 'skipped',
+            targetStatus: 'skipped',
+          });
+        }
+
+        const deliveryKey = buildAttentionDeliveryKey(
+          item.id,
+          item.targetGeneration
+        );
+        const inboxOutcome = this.admitDecisionInTransaction({
+          actorId,
+          choiceIndex,
+          choiceValue,
+          deliveryKey,
+          item,
+          resolutionType,
+        });
+        if (!inboxOutcome.ok) {
+          return inboxOutcome.outcome;
+        }
+
+        return this.writeFinalResolutionInTransaction({
+          action: input.action.type,
+          actorId,
+          choiceIndex,
+          choiceValue,
+          delivered: inboxOutcome.delivered,
+          deliveredMessageId: inboxOutcome.messageId,
+          deliveryIdempotencyKey: inboxOutcome.delivered ? deliveryKey : null,
+          item,
+          resolutionType,
+          targetStatus: 'resolved',
+        });
+      })
+      .immediate();
+  }
+
+  private admitDecisionInTransaction(input: {
+    actorId: string | null;
+    choiceIndex: number | null;
+    choiceValue: string | null;
+    deliveryKey: string;
+    item: AttentionQueueItem;
+    resolutionType: Exclude<AttentionResolutionType, 'skipped'>;
+  }):
+    | Readonly<{ delivered: boolean; messageId: string | null; ok: true }>
+    | Readonly<{ ok: false; outcome: ResolveAttentionOutcome }> {
+    if (this.inboxStore === null) {
+      return { delivered: false, messageId: null, ok: true };
+    }
+    const stationId = this.resolveStationId(input.item);
+    if (stationId === null) {
+      return {
+        ok: false,
+        outcome: {
+          item: input.item,
+          message: `Cannot deliver decision for ${input.item.agentLabel}: station ID unavailable`,
+          ok: false,
+          reason: 'delivery_failed',
+        },
+      };
+    }
+    if (input.actorId === null || input.actorId.trim().length === 0) {
+      return {
+        ok: false,
+        outcome: {
+          item: input.item,
+          message: `Cannot deliver decision for ${input.item.agentLabel}: operator actor ID is required (configure --operator-actor-id)`,
+          ok: false,
+          reason: 'delivery_failed',
+        },
+      };
+    }
+    const body = formatDeliveryBody(
+      input.item,
+      input.resolutionType,
+      input.choiceIndex,
+      input.choiceValue
+    );
+    const sent = this.inboxStore.sendInCurrentTransaction({
+      activation: 'request_delivery',
+      body,
+      expectedRecipientBindingGeneration: input.item.targetGeneration,
+      idempotencyKey: input.deliveryKey,
+      recipientReference: input.item.agentId,
+      senderActorId: input.actorId,
+      stationId,
+    });
+    if (sent.isErr()) {
+      if (sent.error.message.includes('generation mismatch')) {
+        const live = this.lookupCurrentGeneration(input.item.agentId);
+        return {
+          ok: false,
+          outcome: {
+            actualGeneration: live.generation,
+            expectedGeneration: input.item.targetGeneration,
+            item: input.item,
+            message: sent.error.message,
+            ok: false,
+            reason: 'generation_mismatch',
+          },
+        };
+      }
+      return {
+        ok: false,
+        outcome: {
+          item: input.item,
+          message: sent.error.message,
+          ok: false,
+          reason: 'delivery_failed',
+        },
+      };
+    }
+    return { delivered: true, messageId: sent.value.id, ok: true };
   }
 
   private resolveInitialGeneration(
@@ -938,84 +1373,35 @@ export class AttentionQueueStore {
     | Readonly<{ ok: false; outcome: ResolveAttentionOutcome }> {
     return this.database
       .transaction(() => {
-        const item = this.getItem(input.itemId);
-        if (item === null) {
-          return {
-            ok: false as const,
-            outcome: {
-              item: null,
-              message: `Attention item ${input.itemId} not found`,
-              ok: false as const,
-              reason: 'not_found' as const,
-            },
-          };
+        const validated = this.validatePendingResolution(input);
+        if (!validated.ok) {
+          return validated;
         }
-        if (item.status !== 'pending') {
-          return {
-            ok: false as const,
-            outcome: {
-              item,
-              message: `Attention item ${item.id} is already ${item.status}`,
-              ok: false as const,
-              reason: 'already_resolved' as const,
-            },
-          };
-        }
-
-        const actionCheck = validateActionForItem(item, input.action);
-        if (!actionCheck.ok) {
-          return {
-            ok: false as const,
-            outcome: {
-              item,
-              message: actionCheck.message,
-              ok: false as const,
-              reason: actionCheck.reason,
-            },
-          };
-        }
-
-        if (actionCheck.resolutionType !== 'skipped') {
-          const digestFailure = checkDigestPin(item, input.expectedDigest);
-          if (digestFailure !== null) {
-            return { ok: false as const, outcome: digestFailure };
-          }
-
-          const generationFailure = this.checkGeneration(item);
-          if (generationFailure !== null) {
-            return { ok: false as const, outcome: generationFailure };
-          }
-
-          const deliveryKey = buildAttentionDeliveryKey(
-            item.id,
-            item.targetGeneration
-          );
-          const alreadyDelivered = this.database
-            .query<{ present: number }, [string]>(
-              'SELECT 1 AS present FROM attention_queue_resolutions WHERE delivery_idempotency_key = ?'
-            )
-            .get(deliveryKey);
-          if (alreadyDelivered !== null) {
-            return {
-              ok: false as const,
-              outcome: {
-                item,
-                message: `Decision for ${item.id} was already delivered`,
-                ok: false as const,
-                reason: 'already_resolved' as const,
-              },
-            };
-          }
-        }
+        const { choiceIndex, choiceValue, item, resolutionType } = validated;
+        const actorId = input.actorId ?? this.operatorActorId;
+        const pendingIntentJson =
+          resolutionType === 'skipped'
+            ? null
+            : JSON.stringify({
+                action: input.action.type,
+                actorId,
+                choiceIndex,
+                choiceValue,
+                deliveryKey: buildAttentionDeliveryKey(
+                  item.id,
+                  item.targetGeneration
+                ),
+                resolutionType,
+              } satisfies PendingResolutionIntent);
 
         const now = this.clock();
         const claimed = this.database
           .query(
             `UPDATE attention_queue_items
-             SET status = 'resolving', updated_at = ?
+             SET status = 'resolving', pending_intent_json = ?, updated_at = ?
              WHERE id = ? AND status = 'pending' AND content_digest = ?`
           )
-          .run(now, item.id, item.contentDigest);
+          .run(pendingIntentJson, now, item.id, item.contentDigest);
         if (claimed.changes !== 1) {
           return {
             ok: false as const,
@@ -1029,11 +1415,11 @@ export class AttentionQueueStore {
         }
 
         return {
-          choiceIndex: actionCheck.choiceIndex,
-          choiceValue: actionCheck.choiceValue,
+          choiceIndex,
+          choiceValue,
           item,
           ok: true as const,
-          resolutionType: actionCheck.resolutionType,
+          resolutionType,
         };
       })
       .immediate();
@@ -1044,15 +1430,14 @@ export class AttentionQueueStore {
     this.database
       .query(
         `UPDATE attention_queue_items
-         SET status = 'pending', updated_at = ?
+         SET status = 'pending', pending_intent_json = NULL, updated_at = ?
          WHERE id = ? AND status = 'resolving'`
       )
       .run(now, itemId);
   }
 
-  private deliverDecision(input: {
+  private deliverExternalDecision(input: {
     action: Exclude<AttentionResolutionAction['type'], 'skip'>;
-    actorId: string | null;
     choiceIndex: number | null;
     choiceValue: string | null;
     idempotencyKey: string;
@@ -1061,6 +1446,9 @@ export class AttentionQueueStore {
   }):
     | Readonly<{ delivered: boolean; messageId: string | null; ok: true }>
     | Readonly<{ error: string; ok: false }> {
+    if (this.deliverCallback === null) {
+      return { delivered: false, messageId: null, ok: true };
+    }
     const body = formatDeliveryBody(
       input.item,
       input.resolutionType,
@@ -1068,65 +1456,38 @@ export class AttentionQueueStore {
       input.choiceValue
     );
 
-    if (this.deliverCallback !== null) {
-      let outcome: AttentionDeliveryResult;
-      try {
-        outcome = this.deliverCallback({
-          action: input.action,
-          agentId: input.item.agentId,
-          body,
-          choiceIndex: input.choiceIndex,
-          choiceValue: input.choiceValue,
-          contentDigest: input.item.contentDigest,
-          idempotencyKey: input.idempotencyKey,
-          item: input.item,
-          resolutionType: input.resolutionType,
-          stationId: input.item.stationId,
-          targetGeneration: input.item.targetGeneration,
-        });
-      } catch (error) {
-        return {
-          error:
-            error instanceof Error
-              ? error.message
-              : 'Attention delivery callback failed',
-          ok: false,
-        };
-      }
-      if (!outcome.ok) {
-        return { error: outcome.error, ok: false };
-      }
+    let outcome: AttentionDeliveryResult;
+    try {
+      outcome = this.deliverCallback({
+        action: input.action,
+        agentId: input.item.agentId,
+        body,
+        choiceIndex: input.choiceIndex,
+        choiceValue: input.choiceValue,
+        contentDigest: input.item.contentDigest,
+        idempotencyKey: input.idempotencyKey,
+        item: input.item,
+        resolutionType: input.resolutionType,
+        stationId: input.item.stationId,
+        targetGeneration: input.item.targetGeneration,
+      });
+    } catch (error) {
       return {
-        delivered: true,
-        messageId: outcome.messageId ?? null,
-        ok: true,
-      };
-    }
-
-    if (this.inboxStore === null) {
-      return { delivered: false, messageId: null, ok: true };
-    }
-
-    const stationId = this.resolveStationId(input.item);
-    if (stationId === null) {
-      return {
-        error: `Cannot deliver decision for ${input.item.agentLabel}: station ID unavailable`,
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Attention delivery callback failed',
         ok: false,
       };
     }
-    const senderActorId = input.actorId ?? input.item.agentId;
-    const sent = this.inboxStore.send({
-      activation: 'request_delivery',
-      body,
-      idempotencyKey: input.idempotencyKey,
-      recipientReference: input.item.agentId,
-      senderActorId,
-      stationId,
-    });
-    if (sent.isErr()) {
-      return { error: sent.error.message, ok: false };
+    if (!outcome.ok) {
+      return { error: outcome.error, ok: false };
     }
-    return { delivered: true, messageId: sent.value.id, ok: true };
+    return {
+      delivered: true,
+      messageId: outcome.messageId ?? null,
+      ok: true,
+    };
   }
 
   private resolveStationId(item: AttentionQueueItem): string | null {
@@ -1138,6 +1499,93 @@ export class AttentionQueueStore {
     }
     const conversation = this.identityStore.getConversation(item.agentId);
     return conversation.isOk() ? conversation.value.stationId : null;
+  }
+
+  private writeFinalResolutionInTransaction(input: {
+    action: AttentionResolutionAction['type'];
+    actorId: string | null;
+    choiceIndex: number | null;
+    choiceValue: string | null;
+    delivered: boolean;
+    deliveredMessageId: string | null;
+    deliveryIdempotencyKey: string | null;
+    item: AttentionQueueItem;
+    resolutionType: AttentionResolutionType;
+    targetStatus: 'resolved' | 'skipped';
+  }): ResolveAttentionOutcome {
+    const resolvedAt = this.clock();
+    const updated = this.database
+      .query(
+        `UPDATE attention_queue_items
+         SET status = ?, resolved_at = ?, updated_at = ?, pending_intent_json = NULL
+         WHERE id = ? AND status IN ('pending', 'resolving')`
+      )
+      .run(input.targetStatus, resolvedAt, resolvedAt, input.item.id);
+    if (updated.changes !== 1) {
+      return {
+        item: this.getItem(input.item.id),
+        message: `Attention item ${input.item.id} changed concurrently`,
+        ok: false,
+        reason: 'already_resolved',
+      };
+    }
+
+    const inserted = this.database
+      .query(
+        `INSERT INTO attention_queue_resolutions (
+          item_id, agent_id, item_kind, action, resolution_type,
+          choice_index, choice_value, pinned_digest, target_generation,
+          delivery_idempotency_key, delivered_message_id, actor_id, resolved_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        input.item.id,
+        input.item.agentId,
+        input.item.kind,
+        input.action,
+        input.resolutionType,
+        input.choiceIndex,
+        input.choiceValue,
+        input.item.contentDigest,
+        input.item.targetGeneration,
+        input.deliveryIdempotencyKey,
+        input.deliveredMessageId,
+        input.actorId,
+        resolvedAt
+      );
+
+    const updatedItem: AttentionQueueItem = {
+      ...input.item,
+      resolvedAt,
+      status: input.targetStatus,
+      updatedAt: resolvedAt,
+    };
+
+    const resolution: AttentionQueueResolution = {
+      action: input.action,
+      actorId: input.actorId,
+      agentId: input.item.agentId,
+      choiceIndex: input.choiceIndex,
+      choiceValue: input.choiceValue,
+      deliveredMessageId: input.deliveredMessageId,
+      deliveryIdempotencyKey: input.deliveryIdempotencyKey,
+      id: Number(inserted.lastInsertRowid),
+      itemId: input.item.id,
+      itemKind: input.item.kind,
+      pinnedDigest: input.item.contentDigest,
+      resolutionType: input.resolutionType,
+      resolvedAt,
+      targetGeneration: input.item.targetGeneration,
+    };
+
+    return {
+      delivered: input.delivered,
+      deliveryIdempotencyKey: input.deliveryIdempotencyKey,
+      deliveryMessageId: input.deliveredMessageId,
+      item: updatedItem,
+      ok: true,
+      resolution,
+    };
   }
 
   private finalizeResolution(input: {
@@ -1153,73 +1601,7 @@ export class AttentionQueueStore {
     targetStatus: 'resolved' | 'skipped';
   }): ResolveAttentionOutcome {
     return this.database
-      .transaction(() => {
-        const resolvedAt = this.clock();
-        this.database
-          .query(
-            `UPDATE attention_queue_items
-             SET status = ?, resolved_at = ?, updated_at = ?
-             WHERE id = ? AND status = 'resolving'`
-          )
-          .run(input.targetStatus, resolvedAt, resolvedAt, input.item.id);
-
-        const inserted = this.database
-          .query(
-            `INSERT INTO attention_queue_resolutions (
-              item_id, agent_id, item_kind, action, resolution_type,
-              choice_index, choice_value, pinned_digest, target_generation,
-              delivery_idempotency_key, delivered_message_id, actor_id, resolved_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          )
-          .run(
-            input.item.id,
-            input.item.agentId,
-            input.item.kind,
-            input.action,
-            input.resolutionType,
-            input.choiceIndex,
-            input.choiceValue,
-            input.item.contentDigest,
-            input.item.targetGeneration,
-            input.deliveryIdempotencyKey,
-            input.deliveredMessageId,
-            input.actorId,
-            resolvedAt
-          );
-
-        const updatedItem: AttentionQueueItem = {
-          ...input.item,
-          resolvedAt,
-          status: input.targetStatus,
-          updatedAt: resolvedAt,
-        };
-
-        const resolution: AttentionQueueResolution = {
-          action: input.action,
-          actorId: input.actorId,
-          agentId: input.item.agentId,
-          choiceIndex: input.choiceIndex,
-          choiceValue: input.choiceValue,
-          deliveredMessageId: input.deliveredMessageId,
-          deliveryIdempotencyKey: input.deliveryIdempotencyKey,
-          id: Number(inserted.lastInsertRowid),
-          itemId: input.item.id,
-          itemKind: input.item.kind,
-          pinnedDigest: input.item.contentDigest,
-          resolutionType: input.resolutionType,
-          resolvedAt,
-          targetGeneration: input.item.targetGeneration,
-        };
-
-        return {
-          delivered: input.delivered,
-          deliveryIdempotencyKey: input.deliveryIdempotencyKey,
-          deliveryMessageId: input.deliveredMessageId,
-          item: updatedItem,
-          ok: true as const,
-          resolution,
-        };
-      })
+      .transaction(() => this.writeFinalResolutionInTransaction(input))
       .immediate();
   }
 }

@@ -413,47 +413,6 @@ export const createDashboardSession = (
       onStateChange?.();
       return;
     }
-<<<<<<< HEAD
-    const targetSessionId =
-      selected.sessionId ?? currentWorkspace?.sessionId ?? undefined;
-    const anchors = resolveSurfaceAnchors({
-      blockId: selected.blockId,
-      env,
-      explicitAnchor: options.anchorBlockId,
-      targetSessionId,
-      workspace: currentWorkspace,
-    });
-    const attachInput = {
-      anchorBlockId: anchors.initialAnchor,
-      authorizedSessionId: targetSessionId,
-      blockId: selected.blockId,
-      expectedInstanceId: currentWorkspace?.instanceId,
-      focus: true,
-      layerState: 'toggle' as const,
-      mode,
-    };
-    let result = client.attach(attachInput);
-    if (
-      result.isErr() &&
-      anchors.usedEnvAnchor &&
-      result.error.message.includes('anchor_not_placed')
-    ) {
-      result = client.attach({
-        ...attachInput,
-        anchorBlockId: anchors.fallbackAnchor,
-      });
-    }
-    if (result.isOk() && result.value.action !== 'minimized') {
-      currentState = markAgentSeen(currentState, selected.id);
-      options.onAgentFocused?.(selected.id);
-    }
-    const statusMessage = result.isErr()
-      ? `Surface failed: ${result.error.message}`
-      : `${result.value.action} ${selected.label} (${result.value.blockId})`;
-    currentState = setDashboardStatusMessage(currentState, statusMessage);
-    emitOsc7501();
-    onStateChange?.();
-=======
     if (
       currentState.orderedAgents.some((agent) => agent.id === selected.agentId)
     ) {
@@ -469,7 +428,6 @@ export const createDashboardSession = (
       return;
     }
     attachBlock('float', selected.blockId, selected.agentLabel);
->>>>>>> ae0dc5b (feat(tui): add one-hotkey Attention Queue triage with digest-pinned approvals and completion confirmation)
   };
 
   const refresh = (): void => {

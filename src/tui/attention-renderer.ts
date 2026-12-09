@@ -126,8 +126,32 @@ const drawAttentionBannerBar = (
   );
 };
 
+const wrapLine = (line: string, maxWidth: number): string[] => {
+  const width = Math.max(1, maxWidth);
+  if (line.length <= width) {
+    return [line];
+  }
+  const wrapped: string[] = [];
+  let remaining = line;
+  while (remaining.length > width) {
+    let splitAt = remaining.lastIndexOf(' ', width);
+    if (splitAt <= 0) {
+      splitAt = width;
+    }
+    wrapped.push(remaining.slice(0, splitAt));
+    remaining =
+      remaining[splitAt] === ' '
+        ? remaining.slice(splitAt + 1)
+        : remaining.slice(splitAt);
+  }
+  if (remaining.length > 0) {
+    wrapped.push(remaining);
+  }
+  return wrapped;
+};
+
 const buildAttentionDetailLines = (item: AttentionQueueItem): string[] => {
-  const lines: string[] = [];
+  const lines: string[] = ['Summary:', ...item.summary.split('\n'), ''];
   const contextLines =
     item.context.trim().length > 0
       ? item.context.split('\n')
@@ -321,7 +345,8 @@ const drawAttentionDetailPane = (
   frame: Frame,
   rect: Rect,
   state: DashboardState,
-  compact: boolean
+  compact: boolean,
+  onRegisterDetailScroll?: (handler: (key: Key) => boolean) => void
 ): void => {
   const selected = getSelectedAttentionItem(state);
   const selectedIndex =
@@ -418,8 +443,9 @@ const drawAttentionDetailPane = (
     summaryRect
   );
 
-  const detailLines = buildAttentionDetailLines(selected).map((line) =>
-    truncate(line, Math.max(1, bodyRect.columns - 1))
+  const wrapWidth = Math.max(1, bodyRect.columns - 1);
+  const detailLines = buildAttentionDetailLines(selected).flatMap((line) =>
+    wrapLine(line, wrapWidth)
   );
 
   ScrollArea.Root(
@@ -433,6 +459,7 @@ const drawAttentionDetailPane = (
       tabIndex: -1,
     },
     (scrollRoot) => {
+      onRegisterDetailScroll?.((key) => scrollRoot.api.scroll(key));
       ScrollArea.Viewport(scrollRoot, bodyRect);
     }
   );
@@ -443,12 +470,12 @@ const attentionFooterHints = (selected: AttentionQueueItem | null): string => {
     return 'Esc/t:overview  r:refresh  q:quit';
   }
   if (selected.kind === 'approval') {
-    return 'a:approve  f/Enter:float  s:skip  j/k:move  Esc/t:overview  q:quit';
+    return 'a:approve  [/]:scroll  f/Enter:float  s:skip  j/k:move  Esc/t:overview  q:quit';
   }
   if (selected.kind === 'question') {
-    return '1-9:answer  f/Enter:float  s:skip  j/k:move  Esc/t:overview  q:quit';
+    return '1-9:answer  [/]:scroll  f/Enter:float  s:skip  j/k:move  Esc/t:overview  q:quit';
   }
-  return 'c:confirm  f/Enter:float  s:skip  j/k:move  Esc/t:overview  q:quit';
+  return 'c:confirm  [/]:scroll  f/Enter:float  s:skip  j/k:move  Esc/t:overview  q:quit';
 };
 
 const drawAttentionFooterBar = (
@@ -476,7 +503,8 @@ export const drawAttentionView = (
   frame: Frame,
   state: DashboardState,
   layout: DashboardLayoutInfo,
-  callbacks: AttentionViewCallbacks
+  callbacks: AttentionViewCallbacks,
+  onRegisterDetailScroll?: (handler: (key: Key) => boolean) => void
 ): void => {
   const rowSizes = state.attentionBanner === null ? [1, -1, 1] : [1, 1, -1, 1];
   const [headerRect, secondRect, thirdRect, fourthRect] = split(
@@ -504,105 +532,128 @@ export const drawAttentionView = (
   }
 
   if (layout.singlePane) {
-    drawAttentionDetailPane(frame, bodyRect, state, true);
+    drawAttentionDetailPane(
+      frame,
+      bodyRect,
+      state,
+      true,
+      onRegisterDetailScroll
+    );
   } else {
     const proportions = layout.size === 'wide' ? [-4, -6] : [-1, -1];
     const [listRect, detailRect] = split(bodyRect, 'columns', proportions, 1);
     if (listRect !== undefined && detailRect !== undefined) {
       drawAttentionListPane(frame, listRect, state, callbacks);
-      drawAttentionDetailPane(frame, detailRect, state, false);
+      drawAttentionDetailPane(
+        frame,
+        detailRect,
+        state,
+        false,
+        onRegisterDetailScroll
+      );
     }
   }
 
   drawAttentionFooterBar(frame, footerRect, state);
 };
 
+const syntheticScrollKey = (
+  name: 'down' | 'end' | 'home' | 'pagedown' | 'pageup' | 'up'
+): Key => ({
+  alone: true,
+  alt: false,
+  base: name,
+  ctrl: false,
+  event: 'press',
+  name,
+  shift: false,
+  text: '',
+});
+
+const SCROLL_CHAR_MAP: Readonly<
+  Record<string, 'down' | 'end' | 'home' | 'pagedown' | 'pageup' | 'up'>
+> = {
+  G: 'end',
+  '[': 'up',
+  ']': 'down',
+  d: 'pagedown',
+  g: 'home',
+  u: 'pageup',
+};
+
+const SCROLL_KEY_NAMES = new Set(['end', 'home', 'pagedown', 'pageup']);
+
 const handleAttentionCharKey = (
   char: string,
   frame: Frame,
-  callbacks: AttentionViewCallbacks
+  callbacks: AttentionViewCallbacks,
+  scrollDetail?: (key: Key) => boolean
 ): boolean => {
   if (char >= '1' && char <= '9') {
     callbacks.onAnswerAttention(Number.parseInt(char, 10));
     return true;
   }
-  switch (char) {
-    case 'q':
-    case 'Q': {
-      callbacks.onQuit();
-      return true;
-    }
-    case 't':
-    case 'T':
-    case '!': {
-      callbacks.onCloseAttention();
-      frame.focus('agents-roster');
-      return true;
-    }
-    case 'j': {
-      callbacks.onMoveAttention(1);
-      return true;
-    }
-    case 'k': {
-      callbacks.onMoveAttention(-1);
-      return true;
-    }
-    case 'a':
-    case 'A': {
-      callbacks.onApproveAttention();
-      return true;
-    }
-    case 'c':
-    case 'C': {
-      callbacks.onConfirmAttention();
-      return true;
-    }
-    case 's':
-    case 'S': {
-      callbacks.onSkipAttention();
-      return true;
-    }
-    case 'f':
-    case 'F': {
-      callbacks.onSurfaceAttentionWorker();
-      return true;
-    }
-    case 'r':
-    case 'R': {
-      callbacks.onRefresh();
-      return true;
-    }
-    default: {
-      return false;
-    }
+  const scrollTarget = SCROLL_CHAR_MAP[char];
+  if (scrollTarget !== undefined) {
+    return scrollDetail?.(syntheticScrollKey(scrollTarget)) ?? false;
   }
+  const lower = char.toLowerCase();
+  if (lower === 'q') {
+    callbacks.onQuit();
+    return true;
+  }
+  if (lower === 't' || char === '!') {
+    callbacks.onCloseAttention();
+    frame.focus('agents-roster');
+    return true;
+  }
+  if (char === 'j' || char === 'k') {
+    callbacks.onMoveAttention(char === 'j' ? 1 : -1);
+    return true;
+  }
+  const actionMap: Readonly<Record<string, () => void>> = {
+    a: callbacks.onApproveAttention,
+    c: callbacks.onConfirmAttention,
+    f: callbacks.onSurfaceAttentionWorker,
+    r: callbacks.onRefresh,
+    s: callbacks.onSkipAttention,
+  };
+  const handler = actionMap[lower];
+  if (handler !== undefined) {
+    handler();
+    return true;
+  }
+  return false;
 };
 
 /** Handles single-keystroke triage inputs when Attention Queue view is active. */
 export const handleAttentionKey = (
   key: Key,
   frame: Frame,
-  callbacks: AttentionViewCallbacks
+  callbacks: AttentionViewCallbacks,
+  scrollDetail?: (key: Key) => boolean
 ): boolean => {
   if (key.name === 'escape') {
     callbacks.onCloseAttention();
     frame.focus('agents-roster');
     return true;
   }
-  if (key.name === 'enter' && !key.ctrl && !key.alt) {
+  if (SCROLL_KEY_NAMES.has(key.name)) {
+    return scrollDetail?.(key) ?? false;
+  }
+  if (key.ctrl || key.alt) {
+    return false;
+  }
+  if (key.name === 'enter') {
     callbacks.onSurfaceAttentionWorker();
     return true;
   }
-  if (key.name === 'down' && !key.ctrl && !key.alt) {
-    callbacks.onMoveAttention(1);
+  if (key.name === 'down' || key.name === 'up') {
+    callbacks.onMoveAttention(key.name === 'down' ? 1 : -1);
     return true;
   }
-  if (key.name === 'up' && !key.ctrl && !key.alt) {
-    callbacks.onMoveAttention(-1);
-    return true;
-  }
-  if (key.name === 'char' && !key.ctrl && !key.alt && key.alone) {
-    return handleAttentionCharKey(key.text, frame, callbacks);
+  if (key.name === 'char' && key.alone) {
+    return handleAttentionCharKey(key.text, frame, callbacks, scrollDetail);
   }
   return false;
 };
