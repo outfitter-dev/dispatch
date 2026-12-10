@@ -22,6 +22,7 @@ export const directorySnapshotSchema = z.strictObject({
   hostId: identifier,
   incarnation: identifier,
   sequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  tenantId: identifier,
 });
 export type DirectorySnapshot = z.infer<typeof directorySnapshotSchema>;
 export interface DirectoryAuthority {
@@ -42,7 +43,8 @@ export interface DirectoryPublication {
 }
 const enrolled = (snapshot: DirectorySnapshot, authority: DirectoryAuthority) =>
   snapshot.hostId === authority.hostId &&
-  snapshot.incarnation === authority.incarnation;
+  snapshot.incarnation === authority.incarnation &&
+  snapshot.tenantId === authority.tenantId;
 const granted = (scope: DirectoryScope, authority: DirectoryAuthority) =>
   scope.tenantId === authority.tenantId &&
   authority.grants.some(
@@ -92,6 +94,7 @@ const latestPublications = (publications: readonly DirectoryPublication[]) => {
   for (const publication of publications) {
     const station = JSON.stringify([
       publication.snapshot.hostId,
+      publication.snapshot.tenantId,
       publication.snapshot.incarnation,
     ]);
     const prior = latest.get(station);

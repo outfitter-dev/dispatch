@@ -29,6 +29,7 @@ const snapshot = (sequence = 1) => ({
   hostId: 'studio',
   incarnation: 'boot-1',
   sequence,
+  tenantId: scope.tenantId,
 });
 
 describe('hosted station directory', () => {
@@ -260,4 +261,62 @@ test('latest complete snapshot supersedes retained earlier publications', () => 
       5000
     )
   ).toThrow('directory_target_unavailable');
+});
+
+test('one station keeps independent tenant snapshot streams including empty snapshots', () => {
+  const tenantA = { ...snapshot(), tenantId: 'tenant' };
+  const otherScope = { ...scope, tenantId: 'other-tenant' };
+  const otherAuthority = { ...authority, tenantId: 'other-tenant' };
+  const tenantB = {
+    ...snapshot(2),
+    entries: [{ ...snapshot().entries[0], tenantId: 'other-tenant' }],
+    tenantId: 'other-tenant',
+  };
+  const first = acceptDirectorySnapshot(null, tenantA, authority, 1000);
+  const second = acceptDirectorySnapshot(null, tenantB, otherAuthority, 1000);
+  expect(
+    readDirectoryRows(
+      [first, second],
+      [otherAuthority, authority],
+      scope,
+      1000,
+      5000
+    )
+  ).toHaveLength(1);
+  expect(
+    readDirectoryRows(
+      [first, second],
+      [authority, otherAuthority],
+      otherScope,
+      1000,
+      5000
+    )
+  ).toHaveLength(1);
+  const removed = acceptDirectorySnapshot(
+    first,
+    { ...tenantA, entries: [], sequence: 3 },
+    authority,
+    2000
+  );
+  expect(
+    readDirectoryRows(
+      [first, second, removed],
+      [authority, otherAuthority],
+      scope,
+      2000,
+      5000
+    )
+  ).toEqual([]);
+  expect(
+    readDirectoryRows(
+      [first, second, removed],
+      [authority, otherAuthority],
+      otherScope,
+      2000,
+      5000
+    )
+  ).toHaveLength(1);
+  expect(() =>
+    acceptDirectorySnapshot(null, tenantA, otherAuthority, 1000)
+  ).toThrow('directory_station_unavailable');
 });

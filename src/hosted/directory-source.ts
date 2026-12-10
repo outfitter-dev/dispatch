@@ -264,6 +264,7 @@ export const createStudioDirectorySource = (
           hostId: config.hostId,
           incarnation: config.incarnation,
           sequence,
+          tenantId: config.tenantId,
         });
       })
       .immediate();
