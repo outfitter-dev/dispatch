@@ -225,6 +225,31 @@ test('coordinator changes require explicit relink without rewriting the old mess
   expect(
     f.inbox.getMessage(f.message.id).unwrap().recipientNativeConversationId
   ).toBe(native);
+  const nextMessage = f.inbox
+    .send({
+      activation: 'request_delivery',
+      body: 'replacement body',
+      hostId: f.host.id,
+      idempotencyKey: 'new-after-relink',
+      recipientReference: f.target.conversationId,
+      senderActorId: f.message.senderActorId,
+    })
+    .unwrap();
+  expect(nextMessage.recipientNativeConversationId).toBe(next);
+  expect(nextMessage.recipientBindingGeneration).toBe(relink.bindingGeneration);
+  const delivered = await deliverClaudeProjectMessage({
+    ...input,
+    idempotencyKey: 'new-delivery',
+    messageId: nextMessage.id,
+    submit: () =>
+      Promise.resolve(
+        Result.ok({
+          nativeSessionId: next,
+          status: 'accepted_pending' as const,
+        })
+      ),
+  });
+  expect(delivered.unwrap().status).toBe('accepted_pending');
 });
 
 test('unavailable current coordinator resolver persists a relink hold', async () => {
