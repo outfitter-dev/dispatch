@@ -60,6 +60,7 @@ export type CodexQueueRunRequest = Readonly<{
   argv: readonly string[];
   deadlineMs: number;
   outputLimitBytes: number;
+  stdin?: string;
 }>;
 
 export type CodexQueueRunResult = Readonly<{
@@ -148,7 +149,7 @@ export const runCodexQueueCommand: CodexQueueCommandRunner = async (
 ) => {
   const child = Bun.spawn([...request.argv], {
     stderr: 'pipe',
-    stdin: 'ignore',
+    stdin: request.stdin === undefined ? 'ignore' : new Blob([request.stdin]),
     stdout: 'pipe',
   });
   const operationAbort = new AbortController();

@@ -3,6 +3,8 @@ import type { TrailContext, TrailsError } from '@ontrails/core';
 import { z } from 'zod';
 
 import { deliverAntigravityMessage } from '../delivery/antigravity.js';
+import { deliverClaudeProjectMessage } from '../delivery/claude-project.js';
+import { CLAUDE_PROJECT_PROFILE } from '../delivery/claude-project-targets.js';
 import { deliverClaudeMessage } from '../delivery/claude.js';
 import { deliverCodexMessage } from '../delivery/codex.js';
 import { showMessage } from '../messaging/actions.js';
@@ -55,6 +57,20 @@ const deliver = async (
       inbox: services.inboxStore,
       localHostId: input.localHostId,
       message: owned.value.message,
+    });
+  }
+  if (
+    owned.value.message.recipientProvider === 'claude' &&
+    owned.value.message.recipientProfileKey === CLAUDE_PROJECT_PROFILE
+  ) {
+    return deliverClaudeProjectMessage({
+      claudePath:
+        context.env?.DISPATCH_CLAUDE_PATH ?? Bun.which('claude') ?? '',
+      idempotencyKey: input.idempotencyKey,
+      identity: services.identityStore,
+      inbox: services.inboxStore,
+      localHostId: input.localHostId,
+      messageId: input.messageId,
     });
   }
   const delivered =
