@@ -321,3 +321,81 @@ test('holds interrupted delivery after restart until an explicit operator dispos
   ).toBe('not_submitted');
   database.close();
 });
+
+test('expired capability permits fresh proof without reviving the old credential', async () => {
+  const database = new Database(':memory:');
+  let now = 1000;
+  const codes: string[] = [];
+  const links = createHostedSessionLinks(database, {
+    clock: () => now,
+    deliverChallenge: (_target, code) => {
+      codes.push(code);
+      return Promise.resolve();
+    },
+    resolveTarget: () => route,
+  });
+  try {
+    const original = await links.begin(principal, 'hint', route.conversationId);
+    const originalCode = codes[0] ?? '';
+    const first = links.confirm(principal, 'hint', originalCode);
+    await expect(
+      links.begin(principal, 'hint', route.conversationId)
+    ).rejects.toThrow('existing_link');
+    now = first.expiresAt;
+    const fresh = await links.begin(principal, 'hint', route.conversationId);
+    expect(fresh.id).not.toBe(original.id);
+    expect(codes).toHaveLength(2);
+    expect(() => links.authorize(principal, 'hint', first.capability)).toThrow(
+      'unlinked_session'
+    );
+    expect(() => links.confirm(principal, 'hint', originalCode)).toThrow(
+      'challenge_consumed'
+    );
+    expect(() => links.confirm(principal, 'sibling', codes[1] ?? '')).toThrow(
+      'wrong_caller'
+    );
+    const second = links.confirm(principal, 'hint', codes[1] ?? '');
+    expect(
+      links.authorize(principal, 'hint', second.capability).conversationId
+    ).toBe(route.conversationId);
+    expect(() => links.authorize(principal, 'hint', first.capability)).toThrow(
+      'unlinked_session'
+    );
+  } finally {
+    database.close();
+  }
+});
+
+test('expired capability does not release an unresolved replacement challenge', async () => {
+  const database = new Database(':memory:');
+  let now = 1000;
+  const codes: string[] = [];
+  const links = createHostedSessionLinks(database, {
+    clock: () => now,
+    deliverChallenge: (_target, code) => {
+      codes.push(code);
+      return Promise.reject(new Error('unknown submission'));
+    },
+    resolveTarget: () => route,
+  });
+  try {
+    await links.begin(principal, 'hint', route.conversationId);
+    const first = links.confirm(principal, 'hint', codes[0] ?? '');
+    const replacement = await links.begin(
+      principal,
+      'hint',
+      route.conversationId,
+      first.capability
+    );
+    now = first.expiresAt;
+    const held = await links.begin(principal, 'hint', route.conversationId);
+    expect(held).toEqual(replacement);
+    expect(held.delivery).toBe('unknown');
+    expect(codes).toHaveLength(2);
+    expect(() => links.confirm(principal, 'hint', codes[1] ?? '')).toThrow(
+      'challenge_expired'
+    );
+  } finally {
+    database.close();
+  }
+});
