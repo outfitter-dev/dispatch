@@ -1,4 +1,4 @@
-import type { Database } from 'bun:sqlite';
+import type { HostedSqlDatabase } from './sql.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -44,7 +44,7 @@ const terminal = (receipt: HostedCorrespondenceReceipt) =>
 
 /** Persistence is supplied by the host; callers must secure the database and authenticate every request. */
 export const createHostedCorrespondence = (options: {
-  database: Database;
+  database: HostedSqlDatabase;
   now?: () => number;
   resolveSender: (
     caller: HostedCorrespondenceCaller,
