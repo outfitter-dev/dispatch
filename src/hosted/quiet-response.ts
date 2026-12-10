@@ -12,7 +12,8 @@ export const quietResponseAuthorized = async (
   authorization: string | null,
   initial: HostedPrincipal,
   dedicated: DedicatedSessionResolver | undefined,
-  conversationId: string | undefined
+  conversationId: string | undefined,
+  sessionChecks: readonly (() => unknown)[]
 ): Promise<boolean> => {
   const current = await authenticate(authorization);
   if (
@@ -22,6 +23,13 @@ export const quietResponseAuthorized = async (
     current.actorId !== initial.actorId ||
     initial.scopes.some((scope) => !current.scopes.includes(scope))
   ) {
+    return false;
+  }
+  try {
+    for (const check of sessionChecks) {
+      check();
+    }
+  } catch {
     return false;
   }
   if (dedicated && conversationId) {

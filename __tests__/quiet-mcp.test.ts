@@ -173,12 +173,11 @@ describe('quiet authenticated MCP', () => {
         await f.mcp.fetch(post('hosted.message.inspect', { id: receipt.id }))
       );
       expect(copiedMarker.result.isError).toBe(true);
-      const other = await parse(
-        await f.mcp.fetch(
-          post('hosted.message.inspect', { id: receipt.id }, 'B', capability)
-        )
+      const other = await f.mcp.fetch(
+        post('hosted.message.inspect', { id: receipt.id }, 'B', capability)
       );
-      expect(other.result.isError).toBe(true);
+      const wrongSession = await parse(other);
+      expect(wrongSession.result.isError).toBe(true);
       const host = {
         hostId: 'host',
         incarnation: 'incarnation',
@@ -453,17 +452,22 @@ test('send requires receipt-read scope because an idempotent retry may return a 
       Promise.resolve({ ...principal, scopes: ['dispatch:message:send'] }),
   });
   try {
-    const sent = await parse(
-      await mcp.fetch(
-        post('hosted.message.send', {
-          body: 'SYNTHETIC',
-          expiresAt: new Date(Date.now() + 30_000).toISOString(),
-          operationKey: 'scope',
-          targetId: 'destination',
-        })
-      )
+    const sent = await mcp.fetch(
+      post('hosted.message.send', {
+        body: 'SYNTHETIC',
+        expiresAt: new Date(Date.now() + 30_000).toISOString(),
+        operationKey: 'scope',
+        targetId: 'destination',
+      })
     );
-    expect(sent.result.isError).toBe(true);
+    expect(sent.status).toBe(403);
+    expect(sent.headers.get('www-authenticate')).toContain(
+      'insufficient_scope'
+    );
+    expect(sent.headers.get('www-authenticate')).toContain(
+      'dispatch:message:read'
+    );
+    await sent.text();
     expect(admissions).toBe(0);
   } finally {
     await mcp.close();

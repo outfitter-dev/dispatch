@@ -1,17 +1,13 @@
 import { createHash } from 'node:crypto';
 
-import { AuthError, Result, topo } from '@ontrails/core';
+import { AuthError, PermissionError, Result, topo } from '@ontrails/core';
 import type { BasePermit } from '@ontrails/core';
 import { deriveMcpTools } from '@ontrails/mcp';
 import { createFetchHandler } from '@ontrails/mcp/fetch';
 
 import { createHostedAuthentication } from './auth.js';
 import type { HostedAuthenticationOptions } from './auth.js';
-import {
-  createHostedInventory,
-  hostedPrincipalPermit,
-  HOSTED_INVENTORY_SCOPE,
-} from './inventory.js';
+import { createHostedInventory, hostedPrincipalPermit } from './inventory.js';
 import type { HostedInventoryReader } from './inventory.js';
 import { createQuietLinkTrails } from './quiet-links.js';
 import type { QuietLinkService } from './quiet-links.js';
@@ -20,8 +16,6 @@ import type { QuietMailboxService } from './quiet-mailbox.js';
 import {
   QUIET_CAPABILITY_HEADER,
   QUIET_CAPABILITY_META,
-  QUIET_LINK_SCOPE,
-  quietScopes,
   quietSessionMarker,
 } from './quiet-context.js';
 import type { QuietInvocation } from './quiet-context.js';
@@ -43,21 +37,28 @@ interface QuietMcpOptions extends HostedAuthenticationOptions {
 
 const createGraph = (
   options: QuietMcpOptions,
-  lookup: (permit: BasePermit | undefined) => QuietInvocation
+  lookup: (permit: BasePermit | undefined) => Promise<QuietInvocation>
 ) =>
   topo('dispatch-hosted', {
-    ...Object.fromEntries(createHostedInventory(options.inventory).trails),
-    ...createQuietLinkTrails(options.links, lookup),
+    ...(options.resolveDedicatedSession
+      ? {}
+      : {
+          ...Object.fromEntries(
+            createHostedInventory(options.inventory).trails
+          ),
+          ...createQuietLinkTrails(options.links, lookup),
+        }),
     ...createQuietMailboxTrails(options.mailbox, lookup),
   });
 
 /** Portable public actor boundary. Database-backed services are injected by the runtime. */
 export const createQuietMcp = (options: QuietMcpOptions) => {
   const auth = createHostedAuthentication(options);
+  let closed = false;
   const calls = new WeakMap<BasePermit, QuietInvocation>();
-  const graph = createGraph(options, (permit) => {
+  const graph = createGraph(options, async (permit) => {
     const call = permit && calls.get(permit);
-    if (!call) {
+    if (!call || closed || !(await call.validateGrant()) || closed) {
       throw new AuthError('An authenticated request context is required');
     }
     return call;
@@ -97,8 +98,15 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
     ).href,
   ]);
   const active = new Set<ReturnType<typeof createFetchHandler>>();
-  const scopes = [HOSTED_INVENTORY_SCOPE, ...quietScopes];
-  let closed = false;
+  const scopes = [
+    ...new Set(
+      graph
+        .list()
+        .flatMap(({ permit }) =>
+          permit && permit !== 'public' ? permit.scopes : []
+        )
+    ),
+  ].toSorted();
   return {
     async close() {
       closed = true;
@@ -128,6 +136,9 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
       const principal = await auth.authenticate(
         request.headers.get('authorization')
       );
+      if (closed) {
+        return new Response(null, { status: 503 });
+      }
       if (!principal) {
         return Response.json(
           { error: 'unauthorized' },
@@ -140,18 +151,14 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
           }
         );
       }
-      if (!principal.scopes.some((scope) => scopes.includes(scope))) {
-        return new Response(null, {
-          headers: { 'cache-control': 'no-store' },
-          status: 403,
-        });
-      }
       let capability: string | undefined;
       let capabilityReserved = false;
       let dedicatedConversationId: string | undefined;
+      const sessionChecks: (() => unknown)[] = [];
       const handler = createFetchHandler(graph, {
         allowedHosts: [resource.hostname],
         mcpResources: false,
+        oauth: { issuer: auth.issuer, resource: auth.audience },
         resolvePermit: async ({ authorization, _meta }) => {
           const current = await auth.authenticate(authorization ?? null);
           if (!current) {
@@ -165,7 +172,7 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
               (await options.resolveDedicatedSession?.(current)) ?? null;
           } catch {
             return Result.err(
-              new AuthError('Current mailbox grant is unavailable')
+              new PermissionError('Current mailbox grant is unavailable')
             );
           }
           if (options.resolveDedicatedSession) {
@@ -175,25 +182,14 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
                 dedicatedConversationId !== dedicated.conversationId)
             ) {
               return Result.err(
-                new AuthError('An active exclusive mailbox grant is required')
+                new PermissionError(
+                  'An active exclusive mailbox grant is required'
+                )
               );
             }
             dedicatedConversationId = dedicated.conversationId;
           }
-          // An exclusive mailbox grant has no directory or route-enrollment authority.
-          const permit = hostedPrincipalPermit(
-            dedicated
-              ? {
-                  ...current,
-                  scopes: current.scopes.filter(
-                    (scope) =>
-                      ![HOSTED_INVENTORY_SCOPE, QUIET_LINK_SCOPE].includes(
-                        scope
-                      )
-                  ),
-                }
-              : current
-          );
+          const permit = hostedPrincipalPermit(current);
           const marker =
             quietSessionMarker(_meta) ?? (dedicated ? 'dedicated-mailbox' : '');
           const credential = _meta?.[QUIET_CAPABILITY_META];
@@ -210,6 +206,14 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
                 : '',
             dedicatedConversationId: dedicated?.conversationId ?? null,
             principal: current,
+            requireSession() {
+              if (typeof credential === 'string' && credential) {
+                const check = () =>
+                  options.links.authorize(current, marker, credential);
+                check();
+                sessionChecks.push(check);
+              }
+            },
             reserveCapability() {
               if (capabilityReserved) {
                 throw new AuthError(
@@ -220,7 +224,19 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
             },
             setCapability(value) {
               capability = value;
+              sessionChecks.push(() =>
+                options.links.authorize(current, marker, value)
+              );
             },
+            validateGrant: () =>
+              quietResponseAuthorized(
+                auth.authenticate,
+                authorization ?? null,
+                current,
+                options.resolveDedicatedSession,
+                dedicated?.conversationId,
+                []
+              ),
           });
           return Result.ok(permit);
         },
@@ -236,6 +252,9 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
           // Narrow tools have bounded results. Finish dispatch before returning the
           // credential header, because the SDK starts an SSE response before execution.
           const body = await response.arrayBuffer();
+          if (closed) {
+            return new Response(null, { status: 503 });
+          }
           await handler.close();
           active.delete(handler);
           if (
@@ -244,7 +263,8 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
               request.headers.get('authorization'),
               principal,
               options.resolveDedicatedSession,
-              dedicatedConversationId
+              dedicatedConversationId,
+              sessionChecks
             ))
           ) {
             return new Response(null, {

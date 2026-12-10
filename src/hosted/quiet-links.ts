@@ -17,6 +17,11 @@ interface LinkTarget {
   readonly state: 'active' | 'relink_required';
 }
 export interface QuietLinkService {
+  authorize: (
+    principal: HostedPrincipal,
+    marker: string,
+    capability: string
+  ) => LinkTarget;
   begin: (
     principal: HostedPrincipal,
     marker: string,
@@ -37,7 +42,7 @@ export interface QuietLinkService {
 
 export type QuietInvocationLookup = (
   permit: BasePermit | undefined
-) => QuietInvocation;
+) => Promise<QuietInvocation>;
 
 /** All link credentials travel in protected HTTP metadata rather than tool content. */
 export const createQuietLinkTrails = (
@@ -51,8 +56,8 @@ export const createQuietLinkTrails = (
       const outcome: Result<
         { expiresAt: number; target: z.infer<typeof targetSchema> },
         AuthError
-      > = await quietResult(() => {
-        const call = lookup(context.permit);
+      > = await quietResult(async () => {
+        const call = await lookup(context.permit);
         call.reserveCapability();
         const result = service.confirm(
           call.principal,
@@ -84,8 +89,8 @@ export const createQuietLinkTrails = (
       'Verify a route by sending one enrollment challenge to the selected enrolled conversation',
     async implementation(input, context) {
       const outcome: Result<{ delivery: string; id: string }, AuthError> =
-        await quietResult(() => {
-          const call = lookup(context.permit);
+        await quietResult(async () => {
+          const call = await lookup(context.permit);
           return service.begin(
             call.principal,
             call.caller.sessionMarker,
@@ -108,11 +113,12 @@ export const createQuietLinkTrails = (
       'Renew a verified session credential on its unchanged current route without another conversation turn',
     async implementation(_input, context) {
       const outcome: Result<{ expiresAt: number }, AuthError> =
-        await quietResult(() => {
-          const call = lookup(context.permit);
+        await quietResult(async () => {
+          const call = await lookup(context.permit);
           if (!call.capability) {
             throw new AuthError('A protected session credential is required');
           }
+          call.requireSession();
           return service.renew(
             call.principal,
             call.caller.sessionMarker,

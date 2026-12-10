@@ -43,16 +43,17 @@ const messageId = z.string().min(1).max(256);
 const receiptOutput = z.strictObject({
   receipt: hostedCorrespondenceReceiptSchema,
 });
-const authorized = (
+const authorized = async (
   lookup: QuietInvocationLookup,
   permit: Parameters<QuietInvocationLookup>[0]
 ) => {
-  const call = lookup(permit);
+  const call = await lookup(permit);
   if (!call.capability && !call.dedicatedConversationId) {
     throw new AuthError(
       'A protected session credential or exclusive mailbox grant is required'
     );
   }
+  call.requireSession();
   return call;
 };
 
@@ -81,8 +82,8 @@ export const createQuietMailboxTrails = (
       const outcome: Result<
         { receipt: HostedCorrespondenceReceipt },
         AuthError
-      > = await quietResult(() => {
-        const call = authorized(lookup, context.permit);
+      > = await quietResult(async () => {
+        const call = await authorized(lookup, context.permit);
         return {
           receipt: privateReceipt(
             call,
@@ -104,8 +105,8 @@ export const createQuietMailboxTrails = (
       const outcome: Result<
         { receipt: HostedCorrespondenceReceipt },
         AuthError
-      > = await quietResult(() => {
-        const call = authorized(lookup, context.permit);
+      > = await quietResult(async () => {
+        const call = await authorized(lookup, context.permit);
         return {
           receipt: privateReceipt(
             call,
@@ -128,7 +129,7 @@ export const createQuietMailboxTrails = (
         { receipt: HostedCorrespondenceReceipt; timedOut: boolean },
         AuthError
       > = await quietResult(async () => {
-        const call = authorized(lookup, context.permit);
+        const call = await authorized(lookup, context.permit);
         const result = await service.wait(
           call.caller,
           call.capability,
