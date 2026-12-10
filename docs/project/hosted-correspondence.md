@@ -14,6 +14,8 @@ Admission commits before returning. Its idempotency key is scoped to tenant, gra
 
 `pending(host, limit, after?)` returns a bounded page for the authenticated host's exact tenant and incarnation. Cursor IDs must belong to that host. Expired, unreserved requests are omitted. Reserved requests without a receipt remain available for reconciliation. The internal host envelope includes sender grant identifiers so the host can apply final local authority checks.
 
+`reject` records a typed final local denial before reservation, without inventing a local inbox message ID. A rejected operation leaves the pending queue and remains inspectable. Once reserved, the host must reconcile its local admission and attempts instead of reporting a pre-admission rejection.
+
 The host validates the envelope's current contract and target binding, rechecks grant authority and expiry, then calls `reserve` with the locally resolved target. A changed generation fails. Reservation by itself does not authorize another provider submission. The host must atomically map the operation ID to an existing durable local inbox admission using its local idempotency key before provider I/O. After a lost response, reconcile that local mapping and delivery attempt. Do not submit the provider turn again merely because a gateway receipt is missing.
 
 `recordReceipt` commits the local inbox message ID and provider outcome independently. Repeating an identical receipt returns it. Changed receipts fail, and one local message cannot be attached to multiple operations in the same host incarnation. An unknown outcome remains held for explicit reconciliation. The service does not retry provider work.
@@ -22,7 +24,7 @@ The host validates the envelope's current contract and target binding, rechecks 
 
 The authenticated host uploads a reply with the exact original local message ID and durable local reply ID. The service derives the origin mailbox from the original admitted operation. A different `replyToLocalMessageId` fails. An identical reply upload returns the original reply. Changed reply content fails. A reply can be recorded after an unknown provider outcome because it independently proves a recipient response. Provider rejection cannot acquire a reply.
 
-`inspect` and `wait` recheck ownership and capability. A bounded wait checks persisted state immediately and after every sleep, avoiding a missed fast reply. Timeout returns the same durable operation ID and current receipt. Receipt lookup, host recovery and retries therefore need no status messages in provider conversations.
+`inspect` and `wait` recheck ownership and capability. A bounded wait checks persisted state immediately and after every sleep, avoiding a missed fast reply. Timeout returns the same durable operation ID and current receipt. Rejection returns promptly as a terminal result. Request cancellation rejects the wait while preserving admission. Receipt lookup, host recovery and retries therefore need no status messages in provider conversations.
 
 ## Verified boundary
 

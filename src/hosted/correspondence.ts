@@ -8,12 +8,14 @@ import type {
   HostedCorrespondenceEnvelope,
   HostedCorrespondenceReceipt,
   HostedCorrespondenceReply,
+  HostedCorrespondenceRejectionReason,
   HostedCorrespondenceRequest,
   HostedCorrespondenceTarget,
   HostedProviderReceipt,
 } from './correspondence-types.js';
 import {
   hostedCorrespondenceReceiptSchema,
+  hostedCorrespondenceRejectionReasonSchema,
   hostedCorrespondenceReplySchema,
   hostedCorrespondenceRequestSchema,
   hostedCorrespondenceTargetSchema,
@@ -34,6 +36,11 @@ const fail = (reason: string): never => {
 };
 const parseReceipt = (row: OperationRow): HostedCorrespondenceReceipt =>
   hostedCorrespondenceReceiptSchema.parse(JSON.parse(row.receipt));
+
+const terminal = (receipt: HostedCorrespondenceReceipt) =>
+  receipt.reply !== null ||
+  receipt.rejection !== null ||
+  receipt.providerReceipt?.state === 'rejected';
 
 /** Persistence is supplied by the host; callers must secure the database and authenticate every request. */
 export const createHostedCorrespondence = (options: {
@@ -74,7 +81,7 @@ export const createHostedCorrespondence = (options: {
     OperationRow,
     [string, string, string, number, string, number]
   >(
-    "SELECT * FROM hosted_correspondence WHERE tenant_id = ? AND json_extract(receipt, '$.target.hostId') = ? AND json_extract(receipt, '$.target.hostIncarnation') = ? AND json_extract(receipt, '$.providerReceipt') IS NULL AND rowid > ? AND (json_extract(receipt, '$.reservedAt') IS NOT NULL OR json_extract(receipt, '$.expiresAt') > ?) ORDER BY rowid LIMIT ?"
+    "SELECT * FROM hosted_correspondence WHERE tenant_id = ? AND json_extract(receipt, '$.target.hostId') = ? AND json_extract(receipt, '$.target.hostIncarnation') = ? AND json_extract(receipt, '$.providerReceipt') IS NULL AND json_extract(receipt, '$.rejection') IS NULL AND rowid > ? AND (json_extract(receipt, '$.reservedAt') IS NOT NULL OR json_extract(receipt, '$.expiresAt') > ?) ORDER BY rowid LIMIT ?"
   );
   const rowOrder = database.query<{ ordinal: number }, [string]>(
     'SELECT rowid AS ordinal FROM hosted_correspondence WHERE id = ?'
@@ -176,6 +183,7 @@ export const createHostedCorrespondence = (options: {
         id: randomUUID(),
         originConversationId: origin.conversationId,
         providerReceipt: null,
+        rejection: null,
         reply: null,
         reservedAt: null,
         target,
@@ -205,6 +213,9 @@ export const createHostedCorrespondence = (options: {
         digest(hostedCorrespondenceTargetSchema.parse(currentTarget))
       ) {
         return fail('target_changed');
+      }
+      if (receipt.rejection !== null) {
+        return fail('operation_rejected');
       }
       if (receipt.reservedAt !== null) {
         return receipt;
@@ -277,6 +288,28 @@ export const createHostedCorrespondence = (options: {
       return save({ ...receipt, reply });
     }
   );
+  const reject = database.transaction(
+    (
+      host: HostedCorrespondenceHost,
+      id: string,
+      input: HostedCorrespondenceRejectionReason
+    ) => {
+      const receipt = hostOwned(host, id);
+      const reason = hostedCorrespondenceRejectionReasonSchema.parse(input);
+      if (receipt.rejection !== null) {
+        return receipt.rejection.reason === reason
+          ? receipt
+          : fail('rejection_conflict');
+      }
+      if (receipt.reservedAt !== null) {
+        return fail('operation_reserved');
+      }
+      return save({
+        ...receipt,
+        rejection: { reason, recordedAt: new Date(now()).toISOString() },
+      });
+    }
+  );
   return {
     admit: admit.immediate,
     inspect: owned,
@@ -312,6 +345,7 @@ export const createHostedCorrespondence = (options: {
     },
     recordReceipt: recordReceipt.immediate,
     recordReply: recordReply.immediate,
+    reject: reject.immediate,
     reserve: reserve.immediate,
     async wait(
       caller: HostedCorrespondenceCaller,
@@ -326,13 +360,13 @@ export const createHostedCorrespondence = (options: {
       signal?.throwIfAborted();
       const deadline = Date.now() + timeoutMs;
       let receipt = owned(caller, capability, id);
-      while (receipt.reply === null && Date.now() < deadline) {
+      while (!terminal(receipt) && Date.now() < deadline) {
         signal?.throwIfAborted();
         await delay(Math.max(0, Math.min(25, deadline - Date.now())));
         signal?.throwIfAborted();
         receipt = owned(caller, capability, id);
       }
-      return { receipt, timedOut: receipt.reply === null };
+      return { receipt, timedOut: !terminal(receipt) };
     },
   };
 };

@@ -334,3 +334,35 @@ test('an aborted wait preserves admission and reports cancellation', async () =>
     database.close();
   }
 });
+
+test('records final local denial before reservation without inventing a local message', async () => {
+  const { service, database } = setup();
+  try {
+    const a = service.admit(principal, 'secret-a', request);
+    const rejected = service.reject(host, a.id, 'authority_denied');
+    expect(service.reject(host, a.id, 'authority_denied')).toEqual(rejected);
+    expect(service.pending(host, 10)).toEqual([]);
+    expect(() => service.reserve(host, a.id, target)).toThrow(
+      'operation_rejected'
+    );
+    expect(await service.wait(principal, 'secret-a', a.id, 1000)).toMatchObject(
+      {
+        receipt: {
+          providerReceipt: null,
+          rejection: { reason: 'authority_denied' },
+        },
+        timedOut: false,
+      }
+    );
+    const b = service.admit(principal, 'secret-a', {
+      ...request,
+      operationKey: 'work-b',
+    });
+    service.reserve(host, b.id, target);
+    expect(() => service.reject(host, b.id, 'authority_denied')).toThrow(
+      'operation_reserved'
+    );
+  } finally {
+    database.close();
+  }
+});

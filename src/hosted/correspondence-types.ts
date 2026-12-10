@@ -24,6 +24,16 @@ export const hostedCorrespondenceReplySchema = z.strictObject({
   localReplyId: boundedId,
   replyToLocalMessageId: boundedId,
 });
+export const hostedCorrespondenceRejectionReasonSchema = z.enum([
+  'authority_denied',
+  'target_changed',
+  'expired',
+  'contract_mismatch',
+  'provider_unavailable',
+]);
+export type HostedCorrespondenceRejectionReason = z.infer<
+  typeof hostedCorrespondenceRejectionReasonSchema
+>;
 export const hostedCorrespondenceReceiptSchema = z.strictObject({
   body: z.string().min(1).max(16_384),
   createdAt: z.iso.datetime(),
@@ -31,6 +41,13 @@ export const hostedCorrespondenceReceiptSchema = z.strictObject({
   id: boundedId,
   originConversationId: boundedId,
   providerReceipt: hostedProviderReceiptSchema.nullable(),
+  rejection: z
+    .strictObject({
+      reason: hostedCorrespondenceRejectionReasonSchema,
+      recordedAt: z.iso.datetime(),
+    })
+    .nullable()
+    .default(null),
   reply: hostedCorrespondenceReplySchema.nullable(),
   reservedAt: z.iso.datetime().nullable(),
   target: hostedCorrespondenceTargetSchema,
@@ -61,9 +78,12 @@ export type HostedCorrespondenceReply = z.infer<
 export type HostedProviderReceipt = z.infer<typeof hostedProviderReceiptSchema>;
 
 /** Delivered only to an authenticated enrolled host for a final local authority check. */
-export type HostedCorrespondenceEnvelope = Readonly<{
-  actorId: string;
-  grantId: string;
-  receipt: HostedCorrespondenceReceipt;
-  tenantId: string;
-}>;
+export const hostedCorrespondenceEnvelopeSchema = z.strictObject({
+  actorId: boundedId,
+  grantId: boundedId,
+  receipt: hostedCorrespondenceReceiptSchema,
+  tenantId: boundedId,
+});
+export type HostedCorrespondenceEnvelope = z.infer<
+  typeof hostedCorrespondenceEnvelopeSchema
+>;
