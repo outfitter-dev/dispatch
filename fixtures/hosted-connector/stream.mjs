@@ -35,7 +35,7 @@ export class StreamMailbox {
       }
       let input;
       try {
-        input = JSON.parse(body);
+        input = JSON.parse(body) ?? {};
       } catch {
         return new Response(null, { status: 400 });
       }
@@ -122,7 +122,7 @@ export class StreamMailbox {
     }
     const cursor = (await this.ctx.storage.get('ack')) ?? 0;
     const frame = await this.ctx.storage.get(`frame:${cursor + 1}`);
-    if (frame) {
+    if (frame && socket.readyState === 1) {
       socket.send(
         JSON.stringify({
           ...frame,
