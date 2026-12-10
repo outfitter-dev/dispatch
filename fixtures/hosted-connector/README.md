@@ -1,5 +1,11 @@
 # Hosted Dispatch connector spike
 
+## SQLite adapter and service regression proof
+
+Run `MINIFLARE_MODULE=/absolute/path/to/miniflare/dist/src/index.js node fixtures/hosted-connector/sql-probe.mjs` from the repository root with Bun and Node on PATH. The DIS-186 proof was qualified with Wrangler 4.166.0's bundled Miniflare 5.20261119.0-beta. The harness bundles the actual `src/hosted/sql.ts`, session-link service and correspondence service into a SQLite-backed Durable Object. It checks positional reads and writes, transaction arguments and return values, atomic rollback after a uniqueness failure, and persisted rows after disposing and recreating workerd with the same storage. It also verifies two linked sessions, challenge replay denial, sibling isolation, correspondence admission deduplication and persisted replies across that restart. Fixture challenge delivery and host receipts are synthetic. No Cloudflare account, OAuth client or provider session is used.
+
+The harness creates private temporary storage and removes it on exit. It prints only check names and counts. Challenges and capabilities remain inside the local fixture requests.
+
 [DIS-119](https://linear.app/outfitter/issue/DIS-119) tracks the hosted and local split. A Cloudflare Worker and SQLite-backed Durable Object hold one synthetic `transport_probe` invocation. The Dispatch server polls outbound and records the invocation as pending in a private SQLite ledger. A local operator approves the exact ID over a Unix socket. That approval writes the fixed probe result atomically, and the server acknowledges it to the gateway from the durable result.
 
 ## Run the Dispatch server
