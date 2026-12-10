@@ -93,6 +93,7 @@ try {
         'atomic-rollback',
         'worker-restart-persistence',
         'service-link-confirm-replay-denial',
+        'service-confirm-rollback',
         'service-correspondence-reply-persistence',
         'service-sibling-isolation',
         'service-admission-deduplication',

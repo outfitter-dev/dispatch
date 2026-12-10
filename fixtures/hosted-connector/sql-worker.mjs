@@ -116,11 +116,55 @@ export class SqlFixture extends DurableObject {
         () => this.links.confirm(principal, `${marker}-other`, code),
         'wrong_caller'
       );
-      const { capability } = this.links.confirm(principal, marker, code);
+      let { capability } = this.links.confirm(principal, marker, code);
       assertThrows(
         () => this.links.confirm(principal, marker, code),
         'challenge_consumed'
       );
+      if (marker === 'A') {
+        const previousCapability = capability;
+        const pending = await this.links.begin(
+          principal,
+          marker,
+          `cloud-${marker}`,
+          capability
+        );
+        const nextCode = this.challenges.get(`cloud-${marker}`);
+        // Fail the second write only after confirmation cleared the old capability.
+        this.database.run(`CREATE TRIGGER fixture_fail_link_confirmation
+          BEFORE UPDATE OF consumed ON hosted_session_links
+          WHEN NEW.consumed = 1 AND NOT EXISTS (
+            SELECT 1 FROM hosted_session_links
+            WHERE caller = NEW.caller AND conversation = NEW.conversation
+              AND capability IS NOT NULL
+          )
+          BEGIN SELECT RAISE(ABORT, 'fixture_confirmation_failure'); END`);
+        try {
+          const failure = assertThrows(() =>
+            this.links.confirm(principal, marker, nextCode)
+          );
+          assertEqual(
+            failure.message.includes('fixture_confirmation_failure'),
+            true
+          );
+          assertEqual(
+            this.links.authorize(principal, marker, previousCapability)
+              .conversationId,
+            `cloud-${marker}`
+          );
+          assertEqual(
+            this.database
+              .query(
+                'SELECT capability,consumed FROM hosted_session_links WHERE id = ?'
+              )
+              .get(pending.id),
+            { capability: null, consumed: 0 }
+          );
+        } finally {
+          this.database.run('DROP TRIGGER fixture_fail_link_confirmation');
+        }
+        ({ capability } = this.links.confirm(principal, marker, nextCode));
+      }
       const request = {
         body: `synthetic-${marker}`,
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
