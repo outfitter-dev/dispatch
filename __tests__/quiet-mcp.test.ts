@@ -32,6 +32,7 @@ const destination = {
   hostId: 'host',
   hostIncarnation: 'incarnation',
   id: 'destination',
+  routeFingerprint: 'a'.repeat(64),
 };
 const parse = async (response: Response) => {
   const text = await response.text();
