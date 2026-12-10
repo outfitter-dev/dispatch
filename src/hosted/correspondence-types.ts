@@ -7,6 +7,7 @@ export const hostedCorrespondenceTargetSchema = z.strictObject({
   hostId: boundedId,
   hostIncarnation: boundedId,
   id: boundedId,
+  routeFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
 });
 export const hostedCorrespondenceRequestSchema = z.strictObject({
   body: z.string().min(1).max(16_384),

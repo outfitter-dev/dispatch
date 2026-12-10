@@ -24,6 +24,7 @@ const target = {
   hostId: 'studio',
   hostIncarnation: 'incarnation-a',
   id: 'target-a',
+  routeFingerprint: 'a'.repeat(64),
 };
 const request = {
   body: 'synthetic work',
@@ -105,6 +106,12 @@ test('host receipt freezes local lineage and derives the original return mailbox
     expect(() =>
       service.reserve({ ...host, incarnation: 'old' }, admitted.id, target)
     ).toThrow('operation_unavailable');
+    expect(() =>
+      service.reserve(host, admitted.id, {
+        ...target,
+        routeFingerprint: 'b'.repeat(64),
+      })
+    ).toThrow('target_changed');
     service.reserve(host, admitted.id, target);
     const receipt = {
       localMessageId: 'local-a',

@@ -6,7 +6,7 @@
 
 `createHostedCorrespondence` receives an already authenticated caller from its integration layer. Every public operation resolves the caller's independent session capability through `resolveSender`. The resolver must recheck the current OAuth grant and enrollment, including explicit relink state. A provider session marker supplies correlation only. A dedicated grant constrained to one mailbox can supply an explicitly configured resolver instead.
 
-The caller cannot select its tenant, grant, actor, or origin mailbox through tool arguments. `resolveTarget` checks the effective caller's current grant and returns an enrolled target. Admission freezes its logical target, host, host incarnation, binding generation, contract hash and expiry. The public schemas omit native provider IDs and credentials. Bodies and replies have bounded lengths.
+The caller cannot select its tenant, grant, actor, or origin mailbox through tool arguments. `resolveTarget` checks the effective caller's current grant and returns an enrolled target. Admission freezes its logical target, host, host incarnation, binding generation, route fingerprint, contract hash and expiry. The public schemas omit native provider IDs and credentials. Bodies and replies have bounded lengths.
 
 Admission commits before returning. Its idempotency key is scoped to tenant, grant, actor and originating conversation. An exact retry returns the original operation, including after restart or expiry. Changing the request under that key fails with `operation_conflict`. A revoked or changed origin cannot use direct operation IDs to read the old mailbox.
 
