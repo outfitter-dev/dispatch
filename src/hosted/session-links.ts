@@ -1,4 +1,4 @@
-import type { Database } from 'bun:sqlite';
+import type { HostedSqlDatabase } from './sql.js';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 
 export interface HostedLinkPrincipal {
@@ -46,7 +46,7 @@ const capabilityLifetime = 3_600_000;
 
 /** Uses the caller's private database. Authenticate and check grant revocation before every call. */
 export const createHostedSessionLinks = (
-  database: Database,
+  database: HostedSqlDatabase,
   dependencies: LinkDependencies
 ) => {
   database.run(
