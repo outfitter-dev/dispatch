@@ -1,0 +1,114 @@
+import { expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createStudioDirectorySource } from '../src/hosted/directory-source.js';
+import { openIdentityStore } from '../src/store/identity/store.js';
+
+test('source exports only explicitly granted current managed routes and persists sequence across restart', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dispatch-directory-'));
+  const path = join(root, 'identity.sqlite');
+  let identity = openIdentityStore(path).unwrap();
+  try {
+    const host = identity.ensureHost({ name: 'Studio' }).unwrap();
+    const nativeKey = {
+      hostId: host.id,
+      nativeConversationId: 'native-private',
+      profileKey: 'default',
+      provider: 'codex' as const,
+    };
+    const { conversation } = identity.registerConversation(nativeKey).unwrap();
+    identity
+      .bindRuntime({
+        ...nativeKey,
+        authority: 'observe',
+        conversationId: conversation.id,
+        expectedGeneration: 0,
+      })
+      .unwrap();
+    const config = {
+      contractHash: 'b'.repeat(64),
+      hostId: host.id,
+      incarnation: 'boot',
+      tenantId: 'tenant',
+    };
+    let source = createStudioDirectorySource(identity, config);
+    const grant = {
+      actorId: 'actor',
+      conversationId: conversation.id,
+      expectedGeneration: 1,
+      grantId: 'grant',
+      label: 'Selected worker',
+      operatorReference: 'approved-test',
+    };
+    expect(() => source.enroll(grant)).toThrow('directory_target_unavailable');
+    identity
+      .bindRuntime({
+        ...nativeKey,
+        authority: 'manage',
+        conversationId: conversation.id,
+        expectedGeneration: 1,
+      })
+      .unwrap();
+    source.enroll({ ...grant, expectedGeneration: 2 });
+    const first = source.publish(1000);
+    expect(first.entries).toHaveLength(1);
+    expect(JSON.stringify(first)).not.toContain('native-private');
+    const [route] = first.entries;
+    if (!route) {
+      throw new Error('Expected enrolled route');
+    }
+    expect(
+      source.resolveLocalTarget(
+        { actorId: 'actor', grantId: 'grant', tenantId: 'tenant' },
+        conversation.id,
+        2,
+        route.routeFingerprint
+      ).nativeConversationId
+    ).toBe('native-private');
+    expect(() =>
+      source.resolveLocalTarget(
+        { actorId: 'other', grantId: 'grant', tenantId: 'tenant' },
+        conversation.id,
+        2,
+        route.routeFingerprint
+      )
+    ).toThrow('directory_target_unavailable');
+    identity.close();
+    identity = openIdentityStore(path).unwrap();
+    source = createStudioDirectorySource(identity, config);
+    const second = source.publish(2000);
+    expect(second.sequence).toBe(first.sequence + 1);
+    expect(second.entries[0]?.routeFingerprint).toBe(route.routeFingerprint);
+    identity
+      .bindRuntime({
+        ...nativeKey,
+        authority: 'manage',
+        conversationId: conversation.id,
+        expectedGeneration: 2,
+        renewGeneration: true,
+      })
+      .unwrap();
+    expect(source.publish(3000).entries).toEqual([]);
+    expect(() =>
+      source.resolveLocalTarget(
+        { actorId: 'actor', grantId: 'grant', tenantId: 'tenant' },
+        conversation.id,
+        2,
+        route.routeFingerprint
+      )
+    ).toThrow('directory_target_unavailable');
+    source.enroll({ ...grant, expectedGeneration: 3 });
+    expect(source.publish(4000).entries).toHaveLength(1);
+    source.revoke({
+      actorId: 'actor',
+      conversationId: conversation.id,
+      grantId: 'grant',
+      operatorReference: 'revoke-test',
+    });
+    expect(source.publish(5000).entries).toEqual([]);
+  } finally {
+    identity.close();
+    rmSync(root, { force: true, recursive: true });
+  }
+});

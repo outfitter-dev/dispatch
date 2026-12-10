@@ -31,6 +31,7 @@ Start with [Project status](status.md), then use:
   state semantics, and recovery behavior.
 - [Read-only inspection](inspection.md) for the shared agent inventory/detail
   and fixed-snapshot event contracts, cursor bounds, and CLI/MCP boundary.
+- [Studio directory publication](hosted-directory.md) for bounded grant-scoped station snapshots and receiver freshness.
 - [Explicit local enrollment](enrollment.md) for station bootstrap, observe-only
   registration, operator-confirmed authority, audit evidence, and CLI/MCP boundaries.
 - [Dispatch-owned Rex workspace](rex-workspace.md) for dedicated session setup,
