@@ -1,3 +1,10 @@
+const validInvocation = (input) =>
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(
+    input?.id
+  ) &&
+  typeof input?.payload === 'string' &&
+  input.payload.length <= 4096;
+
 // Durable Object transport proof. The outer gateway authenticates both roles before dispatch.
 export class StreamMailbox {
   constructor(ctx, env) {
@@ -39,13 +46,7 @@ export class StreamMailbox {
       } catch {
         return new Response(null, { status: 400 });
       }
-      if (
-        !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(
-          input.id
-        ) ||
-        typeof input.payload !== 'string' ||
-        input.payload.length > 4096
-      ) {
+      if (!validInvocation(input)) {
         return new Response(null, { status: 400 });
       }
       const admitted = await this.ctx.storage.transaction(async (storage) => {
