@@ -62,6 +62,10 @@ export const createHostedSessionLinks = (
     expires INTEGER NOT NULL, delivery TEXT NOT NULL, consumed INTEGER NOT NULL DEFAULT 0,
     capability TEXT UNIQUE, capability_expires INTEGER
   ) STRICT`);
+  database.run(`CREATE TABLE IF NOT EXISTS hosted_link_dispositions (
+    link_id TEXT NOT NULL, kind TEXT NOT NULL, outcome TEXT NOT NULL, operator_reference TEXT NOT NULL,
+    PRIMARY KEY (link_id, kind)
+  ) STRICT`);
   const settings = database
     .query<{ salt: string }, []>(
       'SELECT salt FROM hosted_link_settings WHERE id = 1'
@@ -103,8 +107,8 @@ export const createHostedSessionLinks = (
     }
     return target;
   };
-  const pending = database.query<LinkRow, [string, number]>(
-    'SELECT * FROM hosted_session_links WHERE caller = ? AND consumed = 0 AND expires > ? ORDER BY rowid DESC LIMIT 1'
+  const pending = database.query<LinkRow, [string, string, number]>(
+    "SELECT * FROM hosted_session_links WHERE caller = ? AND conversation = ? AND consumed = 0 AND delivery != 'not_submitted' AND (expires > ? OR delivery IN ('unknown', 'submitting')) ORDER BY rowid DESC LIMIT 1"
   );
   const getChallenge = database.query<LinkRow, [string]>(
     'SELECT * FROM hosted_session_links WHERE challenge = ?'
@@ -117,10 +121,25 @@ export const createHostedSessionLinks = (
       principal: HostedLinkPrincipal,
       marker: string,
       target: HostedLinkTarget,
-      code: string
+      code: string,
+      capability?: string
     ) => {
       const key = caller(principal, marker);
-      const existing = pending.get(key, clock());
+      const linked = database
+        .query<LinkRow, [string, string]>(
+          'SELECT * FROM hosted_session_links WHERE caller = ? AND conversation = ? AND capability IS NOT NULL ORDER BY rowid DESC LIMIT 1'
+        )
+        .get(key, target.conversationId);
+      if (
+        linked &&
+        (!capability ||
+          linked.capability !== digest(capability) ||
+          !linked.capability_expires ||
+          linked.capability_expires <= clock())
+      ) {
+        throw new Error('existing_link');
+      }
+      const existing = pending.get(key, target.conversationId, clock());
       if (existing) {
         if (existing.conversation !== target.conversationId) {
           throw new Error('link_pending');
@@ -150,6 +169,9 @@ export const createHostedSessionLinks = (
       if (!row || row.caller !== caller(principal, marker)) {
         throw new Error('wrong_caller');
       }
+      if (row.delivery === 'not_submitted') {
+        throw new Error('challenge_reconciled');
+      }
       if (row.consumed) {
         throw new Error('challenge_consumed');
       }
@@ -160,8 +182,8 @@ export const createHostedSessionLinks = (
       const capability = randomBytes(32).toString('base64url');
       // A new link invalidates prior capabilities for this caller atomically.
       database.run(
-        'UPDATE hosted_session_links SET capability = NULL WHERE caller = ?',
-        [row.caller]
+        'UPDATE hosted_session_links SET capability = NULL WHERE caller = ? AND conversation = ?',
+        [row.caller, row.conversation]
       );
       database.run(
         'UPDATE hosted_session_links SET consumed = 1, capability = ?, capability_expires = ? WHERE id = ?',
@@ -195,6 +217,65 @@ export const createHostedSessionLinks = (
       return { expiresAt };
     }
   );
+  const dispose = database.transaction(
+    (
+      id: string,
+      outcome: 'accepted' | 'not_submitted' | 'revoked',
+      operatorReference: string
+    ) => {
+      if (!operatorReference.trim() || operatorReference.length > 200) {
+        throw new Error('invalid_operator_reference');
+      }
+      const kind = outcome === 'revoked' ? 'revocation' : 'delivery';
+      const prior = database
+        .query<
+          { outcome: string; operator_reference: string },
+          [string, string]
+        >(
+          'SELECT outcome, operator_reference FROM hosted_link_dispositions WHERE link_id = ? AND kind = ?'
+        )
+        .get(id, kind);
+      if (prior) {
+        if (
+          prior.outcome !== outcome ||
+          prior.operator_reference !== operatorReference
+        ) {
+          throw new Error('conflicting_disposition');
+        }
+        return;
+      }
+      const row = database
+        .query<LinkRow, [string]>(
+          'SELECT * FROM hosted_session_links WHERE id = ?'
+        )
+        .get(id);
+      if (
+        !row ||
+        (outcome === 'revoked'
+          ? !row.capability
+          : row.consumed || !['unknown', 'submitting'].includes(row.delivery))
+      ) {
+        throw new Error('invalid_disposition');
+      }
+      database.run('INSERT INTO hosted_link_dispositions VALUES (?, ?, ?, ?)', [
+        id,
+        kind,
+        outcome,
+        operatorReference,
+      ]);
+      if (outcome === 'revoked') {
+        database.run(
+          'UPDATE hosted_session_links SET capability = NULL WHERE id = ?',
+          [id]
+        );
+      } else {
+        database.run(
+          'UPDATE hosted_session_links SET delivery = ? WHERE id = ?',
+          [outcome, id]
+        );
+      }
+    }
+  );
   return {
     authorize(
       principal: HostedLinkPrincipal,
@@ -206,7 +287,8 @@ export const createHostedSessionLinks = (
     async begin(
       principal: HostedLinkPrincipal,
       marker: string,
-      conversationId: string
+      conversationId: string,
+      capability?: string
     ) {
       const target = {
         ...dependencies.resolveTarget(principal, conversationId),
@@ -221,7 +303,13 @@ export const createHostedSessionLinks = (
         throw new Error('invalid_target');
       }
       const code = randomBytes(32).toString('base64url');
-      const entry = reserve.immediate(principal, marker, target, code);
+      const entry = reserve.immediate(
+        principal,
+        marker,
+        target,
+        code,
+        capability
+      );
       if (!entry.fresh) {
         return { delivery: entry.delivery, id: entry.id };
       }
@@ -232,12 +320,27 @@ export const createHostedSessionLinks = (
         delivery = 'unknown';
       }
       database.run(
-        'UPDATE hosted_session_links SET delivery = ? WHERE id = ?',
+        "UPDATE hosted_session_links SET delivery = ? WHERE id = ? AND delivery = 'submitting'",
         [delivery, entry.id]
       );
-      return { delivery, id: entry.id };
+      const stored = database
+        .query<{ delivery: string }, [string]>(
+          'SELECT delivery FROM hosted_session_links WHERE id = ?'
+        )
+        .get(entry.id);
+      return { delivery: stored?.delivery ?? delivery, id: entry.id };
     },
     confirm: confirm.immediate,
+    /** Trusted local operator surface. Never expose as an actor MCP tool. */
+    operator: {
+      reconcileDelivery: (
+        id: string,
+        outcome: 'accepted' | 'not_submitted',
+        reference: string
+      ) => dispose.immediate(id, outcome, reference),
+      revokeLink: (id: string, reference: string) =>
+        dispose.immediate(id, 'revoked', reference),
+    },
     renew: renew.immediate,
   };
 };

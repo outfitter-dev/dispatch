@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { HostedLinkTarget } from '../src/hosted/session-links.js';
 import { createHostedSessionLinks } from '../src/hosted/session-links.js';
 
 const principal = { actorId: 'owner', grantId: 'grant', tenantId: 'tenant' };
@@ -83,6 +84,13 @@ test('rejects expired challenges and changed enrollment and never blindly repeat
   expect(() => links.confirm(principal, 'hint-a', code)).toThrow(
     'challenge_expired'
   );
+  const held = await links.begin(principal, 'hint-a', route.conversationId);
+  expect(sends).toBe(1);
+  links.operator.reconcileDelivery(
+    held.id,
+    'not_submitted',
+    'operator-checked'
+  );
   await links.begin(principal, 'hint-a', route.conversationId);
   current = { ...route, bindingGeneration: 2 };
   expect(() => links.confirm(principal, 'hint-a', code)).toThrow(
@@ -117,7 +125,12 @@ test('checks current enrollment on every private call and expires capabilities',
   expect(() => links.authorize(principal, 'hint-a', first.capability)).toThrow(
     'relink_required'
   );
-  await links.begin(principal, 'hint-a', route.conversationId);
+  await links.begin(
+    principal,
+    'hint-a',
+    route.conversationId,
+    first.capability
+  );
   const second = links.confirm(principal, 'hint-a', code);
   expect(() => links.authorize(principal, 'hint-a', first.capability)).toThrow(
     'unlinked_session'
@@ -151,7 +164,7 @@ test('persists hashed proof across database restart without persisting credentia
   let database = new Database(path);
   let code = '';
   const dependencies = {
-    deliverChallenge: (_target: typeof route, value: string) => {
+    deliverChallenge: (_target: HostedLinkTarget, value: string) => {
       code = value;
       return Promise.resolve();
     },
@@ -224,5 +237,87 @@ test('renews an existing capability out of band while rechecking grant and route
     links.authorize(principal, 'hint-a', confirmed.capability).conversationId
   ).toBe(route.conversationId);
   expect(sends).toBe(1);
+  database.close();
+});
+
+test('a copied marker cannot replace a sibling link or revoke its capability', async () => {
+  const database = new Database(':memory:');
+  const codes = new Map<string, string>();
+  const links = createHostedSessionLinks(database, {
+    deliverChallenge: (target, code) => {
+      codes.set(target.conversationId, code);
+      return Promise.resolve();
+    },
+    resolveTarget: (_principal, conversationId) => ({
+      ...route,
+      conversationId,
+      nativeSessionId: conversationId,
+    }),
+  });
+  const victim = await links.begin(principal, 'copied-hint', 'victim');
+  const victimProof = links.confirm(
+    principal,
+    'copied-hint',
+    codes.get('victim') ?? ''
+  );
+  await expect(links.begin(principal, 'copied-hint', 'victim')).rejects.toThrow(
+    'existing_link'
+  );
+  await links.begin(principal, 'copied-hint', 'attacker');
+  const attackerProof = links.confirm(
+    principal,
+    'copied-hint',
+    codes.get('attacker') ?? ''
+  );
+  expect(
+    links.authorize(principal, 'copied-hint', victimProof.capability)
+      .conversationId
+  ).toBe('victim');
+  expect(
+    links.authorize(principal, 'copied-hint', attackerProof.capability)
+      .conversationId
+  ).toBe('attacker');
+  links.operator.revokeLink(victim.id, 'operator-relink');
+  expect(() =>
+    links.authorize(principal, 'copied-hint', victimProof.capability)
+  ).toThrow('unlinked_session');
+  await links.begin(principal, 'copied-hint', 'victim');
+  database.close();
+});
+
+test('holds interrupted delivery after restart until an explicit operator disposition', async () => {
+  const database = new Database(':memory:');
+  let now = 1000;
+  let sends = 0;
+  const deferred = Promise.withResolvers<null>();
+  const dependencies = {
+    clock: () => now,
+    deliverChallenge: async (_target: HostedLinkTarget, _code: string) => {
+      sends += 1;
+      await deferred.promise;
+    },
+    resolveTarget: () => route,
+  };
+  const first = createHostedSessionLinks(database, dependencies);
+  const delivery = first.begin(principal, 'hint', route.conversationId);
+  now += 300_001;
+  const restarted = createHostedSessionLinks(database, dependencies);
+  const held = await restarted.begin(principal, 'hint', route.conversationId);
+  expect(held.delivery).toBe('submitting');
+  expect(sends).toBe(1);
+  restarted.operator.reconcileDelivery(
+    held.id,
+    'not_submitted',
+    'operator-reconcile'
+  );
+  deferred.resolve(null);
+  await delivery;
+  expect(
+    database
+      .query<{ delivery: string }, [string]>(
+        'SELECT delivery FROM hosted_session_links WHERE id = ?'
+      )
+      .get(held.id)?.delivery
+  ).toBe('not_submitted');
   database.close();
 });
