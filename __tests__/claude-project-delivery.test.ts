@@ -72,14 +72,15 @@ const fixture = (
 
 test('native cloud receipt must name the frozen session and never means ACK', async () => {
   let argv: readonly string[] = [];
+  let stdin: string | undefined;
   const result = await submitClaudeProject(
     {
       claudePath: '/usr/bin/true',
-      message: 'synthetic body',
+      message: '--version\n--mcp-config synthetic',
       nativeSessionId: native,
     },
     (request) => {
-      ({ argv } = request);
+      ({ argv, stdin } = request);
       return Promise.resolve({
         exitCode: 0,
         stderr: '',
@@ -101,12 +102,12 @@ test('native cloud receipt must name the frozen session and never means ACK', as
   expect(argv).toEqual([
     '/usr/bin/true',
     '-p',
-    'synthetic body',
     '--cloud',
     native,
     '--output-format',
     'json',
   ]);
+  expect(stdin).toBe('--version\n--mcp-config synthetic');
   const wrong = await submitClaudeProject(
     { claudePath: '/usr/bin/true', message: 'body', nativeSessionId: native },
     () =>

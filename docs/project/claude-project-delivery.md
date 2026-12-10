@@ -1,6 +1,6 @@
 # Claude Project delivery
 
-December 10, 2026. DIS-177 adds explicit local operator enrollment and native cloud delivery for Claude Project threads. The CLI submits through `claude -p BODY --cloud SESSION --output-format json`. This path uses the host's existing Claude sign-in. Hosted OAuth and per-caller linking are separate integration layers.
+December 10, 2026. DIS-177 adds explicit local operator enrollment and native cloud delivery for Claude Project threads. The CLI submits through `claude -p --cloud SESSION --output-format json`, with the body piped on stdin. This documented input path keeps bodies out of process arguments and prevents message text from being parsed as options. [Native follow-up documentation](https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli). This path uses the host's existing Claude sign-in. Hosted OAuth and per-caller linking are separate integration layers.
 
 ## Enrollment and delivery
 

@@ -51,7 +51,6 @@ export const submitClaudeProject = async (
       argv: [
         input.claudePath,
         '-p',
-        input.message,
         '--cloud',
         input.nativeSessionId,
         '--output-format',
@@ -59,6 +58,7 @@ export const submitClaudeProject = async (
       ],
       deadlineMs: 15_000,
       outputLimitBytes: 65_536,
+      stdin: input.message,
     });
     if (outcome.timedOut || outcome.stdoutTruncated || outcome.exitCode !== 0) {
       return Result.ok({ status: 'unknown' });

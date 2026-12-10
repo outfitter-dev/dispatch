@@ -71,7 +71,7 @@ const validateTarget = (
   ) {
     return Result.err(
       new ConflictError(
-        'Claude project route requires explicit relinking or attempt newly addressed message'
+        'Claude project route requires explicit relinking or a newly addressed message'
       )
     );
   }
