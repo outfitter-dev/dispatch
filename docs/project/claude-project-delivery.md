@@ -27,3 +27,5 @@ Route holds and enrollment generations use the same private identity database as
 ## Verification boundary
 
 Regression tests exercise the real message-delivery trail with a synthetic executable, durable attempt ordering and replay, unknown-result holds, thread freeze, coordinator replacement, failed resolver holds, resolver races, and refusal of enrollment over MCP. These checks establish the local adapter contract. Native Claude acceptance and end-to-end hosted return delivery require the ascent's separately recorded synthetic live acceptance run.
+
+The [live native submission proof](proofs/2026-12-10-claude-project-native.md) records exact-session provider acceptance and duplicate suppression from the source adapter. Provider transcript arrival remained unverified while the machine was locked.
