@@ -11,6 +11,7 @@ const route = {
   bindingGeneration: 1,
   conversationId: 'conversation-a',
   nativeSessionId: 'session-a',
+  state: 'active' as const,
 };
 
 test('requires an independent capability across reconnect and scopes it to the grant', async () => {
@@ -95,6 +96,7 @@ test('checks current enrollment on every private call and expires capabilities',
   let now = 1000;
   let enrolled = true;
   let generation = 1;
+  let state: 'active' | 'relink_required' = 'active';
   let code = '';
   const links = createHostedSessionLinks(database, {
     clock: () => now,
@@ -106,7 +108,7 @@ test('checks current enrollment on every private call and expires capabilities',
       if (!enrolled) {
         throw new Error('target_forbidden');
       }
-      return { ...route, bindingGeneration: generation };
+      return { ...route, bindingGeneration: generation, state };
     },
   });
   await links.begin(principal, 'hint-a', route.conversationId);
@@ -123,6 +125,14 @@ test('checks current enrollment on every private call and expires capabilities',
   expect(
     links.authorize(principal, 'hint-a', second.capability).bindingGeneration
   ).toBe(2);
+  state = 'relink_required';
+  expect(() => links.authorize(principal, 'hint-a', second.capability)).toThrow(
+    'relink_required'
+  );
+  expect(() => links.renew(principal, 'hint-a', second.capability)).toThrow(
+    'relink_required'
+  );
+  state = 'active';
   enrolled = false;
   expect(() => links.authorize(principal, 'hint-a', second.capability)).toThrow(
     'target_forbidden'

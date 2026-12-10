@@ -8,6 +8,7 @@ export interface HostedLinkPrincipal {
 }
 
 export interface HostedLinkTarget {
+  state: 'active' | 'relink_required';
   conversationId: string;
   nativeSessionId: string;
   bindingGeneration: number;
@@ -93,6 +94,7 @@ export const createHostedSessionLinks = (
   const currentTarget = (principal: HostedLinkPrincipal, row: LinkRow) => {
     const target = dependencies.resolveTarget(principal, row.conversation);
     if (
+      target.state !== 'active' ||
       target.conversationId !== row.conversation ||
       target.nativeSessionId !== row.native ||
       target.bindingGeneration !== row.generation
@@ -210,6 +212,7 @@ export const createHostedSessionLinks = (
         ...dependencies.resolveTarget(principal, conversationId),
       };
       if (
+        target.state !== 'active' ||
         target.conversationId !== conversationId ||
         !target.nativeSessionId ||
         !Number.isSafeInteger(target.bindingGeneration) ||
