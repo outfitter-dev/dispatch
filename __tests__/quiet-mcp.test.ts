@@ -289,6 +289,16 @@ test('dedicated grant is restricted to its explicit current mailbox without a cl
     );
     expect(forged.result.isError).toBe(true);
     enrolled = false;
+    for (const [operation, args] of [
+      ['hosted.inventory.list', {}],
+      ['hosted.inventory.get', { id: 'sibling' }],
+      ['hosted.session.link', { conversationId: 'sibling' }],
+    ] as const) {
+      const denied = await parse(await mcp.fetch(post(operation, args)));
+      expect(denied.result.isError).toBe(true);
+      expect(JSON.stringify(denied)).not.toContain('sibling');
+    }
+
     const removed = await parse(
       await mcp.fetch(post('hosted.message.inspect', { id: receipt.id }))
     );

@@ -6,7 +6,7 @@ import { deriveMcpTools } from '@ontrails/mcp';
 import { createFetchHandler } from '@ontrails/mcp/fetch';
 
 import { createHostedAuthentication } from './auth.js';
-import type { HostedAuthenticationOptions, HostedPrincipal } from './auth.js';
+import type { HostedAuthenticationOptions } from './auth.js';
 import {
   createHostedInventory,
   hostedPrincipalPermit,
@@ -26,14 +26,19 @@ import {
 } from './quiet-context.js';
 import type { QuietInvocation } from './quiet-context.js';
 
+import {
+  quietResponseAuthorized,
+  quietStreamResponse,
+} from './quiet-response.js';
+import type { DedicatedSessionResolver } from './quiet-response.js';
+
 interface QuietMcpOptions extends HostedAuthenticationOptions {
   readonly inventory: HostedInventoryReader;
   readonly links: QuietLinkService;
   readonly mailbox: QuietMailboxService;
-  /** Must verify the current grant is explicitly exclusive to exactly this enrolled mailbox. */
-  readonly resolveDedicatedSession?: (
-    principal: HostedPrincipal
-  ) => Promise<{ conversationId: string } | null>;
+  /** When configured, every caller must have an explicit current exclusive mailbox.
+   * Null means unavailable or revoked, never a fallback to a shared grant. */
+  readonly resolveDedicatedSession?: DedicatedSessionResolver;
 }
 
 const createGraph = (
@@ -143,6 +148,7 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
       }
       let capability: string | undefined;
       let capabilityReserved = false;
+      let dedicatedConversationId: string | undefined;
       const handler = createFetchHandler(graph, {
         allowedHosts: [resource.hostname],
         mcpResources: false,
@@ -161,6 +167,18 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
             return Result.err(
               new AuthError('Current mailbox grant is unavailable')
             );
+          }
+          if (options.resolveDedicatedSession) {
+            if (
+              !dedicated ||
+              (dedicatedConversationId &&
+                dedicatedConversationId !== dedicated.conversationId)
+            ) {
+              return Result.err(
+                new AuthError('An active exclusive mailbox grant is required')
+              );
+            }
+            dedicatedConversationId = dedicated.conversationId;
           }
           // An exclusive mailbox grant has no directory or route-enrollment authority.
           const permit = hostedPrincipalPermit(
@@ -220,17 +238,14 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
           const body = await response.arrayBuffer();
           await handler.close();
           active.delete(handler);
-          const finalPrincipal = await auth.authenticate(
-            request.headers.get('authorization')
-          );
           if (
-            !finalPrincipal ||
-            finalPrincipal.tenantId !== principal.tenantId ||
-            finalPrincipal.grantId !== principal.grantId ||
-            finalPrincipal.actorId !== principal.actorId ||
-            principal.scopes.some(
-              (scope) => !finalPrincipal.scopes.includes(scope)
-            )
+            !(await quietResponseAuthorized(
+              auth.authenticate,
+              request.headers.get('authorization'),
+              principal,
+              options.resolveDedicatedSession,
+              dedicatedConversationId
+            ))
           ) {
             return new Response(null, {
               headers: { 'cache-control': 'no-store' },
@@ -246,43 +261,10 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
             statusText: response.statusText,
           });
         }
-        if (!response.body) {
-          await handler.close();
-          active.delete(handler);
-          return new Response(null, {
-            headers,
-            status: response.status,
-            statusText: response.statusText,
-          });
-        }
-        const reader = response.body.getReader();
-        const finish = async () => {
+        return quietStreamResponse(response, headers, async () => {
           active.delete(handler);
           await handler.close();
-        };
-        return new Response(
-          new ReadableStream({
-            async cancel(reason) {
-              await reader.cancel(reason);
-              await finish();
-            },
-            async pull(controller) {
-              try {
-                const next = await reader.read();
-                if (next.done) {
-                  controller.close();
-                  await finish();
-                } else {
-                  controller.enqueue(next.value);
-                }
-              } catch (error) {
-                controller.error(error);
-                await finish();
-              }
-            },
-          }),
-          { headers, status: response.status, statusText: response.statusText }
-        );
+        });
       } catch (error) {
         active.delete(handler);
         await handler.close();
