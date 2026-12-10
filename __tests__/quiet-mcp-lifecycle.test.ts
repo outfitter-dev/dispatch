@@ -317,7 +317,9 @@ test('an expired credential requires fresh native proof and can recover through 
     );
     const old = confirmed.headers.get(QUIET_CAPABILITY_HEADER);
     await confirmed.text();
-    if (!old) {throw new Error('credential missing');}
+    if (!old) {
+      throw new Error('credential missing');
+    }
     now += 3_600_001;
     const renewal = await parse(
       await mcp.fetch(post('hosted.session.renew', {}, old))
