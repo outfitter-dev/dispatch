@@ -132,10 +132,9 @@ export const createHostedSessionLinks = (
         .get(key, target.conversationId);
       if (
         linked &&
-        (!capability ||
-          linked.capability !== digest(capability) ||
-          !linked.capability_expires ||
-          linked.capability_expires <= clock())
+        (!linked.capability_expires ||
+          (linked.capability_expires > clock() &&
+            (!capability || linked.capability !== digest(capability))))
       ) {
         throw new Error('existing_link');
       }
