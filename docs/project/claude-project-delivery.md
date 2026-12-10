@@ -22,7 +22,7 @@ A changed, unavailable, or failing resolver persists the same hold. Inspect it w
 
 The adapter reserves and claims a durable attempt before provider I/O. Repeating an attempt key returns the stored result even if the executable later becomes unavailable. The inbox store blocks a fresh key while an unresolved submission exists. A timed-out process, interrupted invocation, nonzero exit, malformed or truncated output, wrong-session receipt, or exception produces `unknown`. These outcomes require the existing reconciliation workflow before any retry. A definite local executable or input validation failure records rejection before any provider submission.
 
-Route holds and enrollment generations use the same private identity database as messages. Transactional checks reject stale operator generations and overlapping native ownership. An explicit replacement never rewrites a frozen attempt. A single host/project/role/thread tuple has one enrolled target. Generation-specific enrollment evidence preserves the operator reference.
+Route holds and enrollment generations use the same private identity database as messages. The active-route check and submission claim share one immediate SQLite transaction, so a hold committed before the claim prevents provider I/O. Transactional checks reject stale operator generations and overlapping native ownership. An explicit replacement never rewrites a frozen attempt. A single host/project/role/thread tuple has one enrolled target. Generation-specific enrollment evidence preserves the operator reference.
 
 ## Verification boundary
 

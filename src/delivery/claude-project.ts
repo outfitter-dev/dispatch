@@ -8,6 +8,8 @@ import type {
   ClaudeProjectSubmission,
   ClaudeProjectSubmitInput,
 } from '../providers/claude-project.js';
+import { internalError } from '../store/identity/errors.js';
+import { transactionResult } from '../store/identity/transaction.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import type { InboxStore } from '../store/inbox/store.js';
 import type {
@@ -145,6 +147,57 @@ const submitAttempt = async (
   }
 };
 
+type SubmissionClaim = Readonly<{ attempt: DeliveryAttempt; claimed: boolean }>;
+
+/** A committed hold and a submission claim share one SQLite write fence. */
+const claimAttempt = (
+  input: DeliverClaudeProjectInput,
+  message: AddressedMessage,
+  existing: DeliveryAttempt | undefined
+): Result<SubmissionClaim, TrailsError> => {
+  try {
+    return transactionResult<SubmissionClaim, TrailsError>(
+      input.identity.databaseConnection(),
+      () => {
+        const reserved =
+          existing === undefined
+            ? input.inbox.reserveAttempt({
+                idempotencyKey: input.idempotencyKey,
+                messageId: message.id,
+                scope: CLAUDE_PROJECT_ATTEMPT_SCOPE,
+              })
+            : input.inbox.getAttempt(existing.id);
+        if (reserved.isErr()) {
+          return reserved;
+        }
+        if (reserved.value.status !== 'reserved') {
+          return Result.ok({ attempt: reserved.value, claimed: false });
+        }
+        const target = getClaudeProjectTarget(
+          input.identity,
+          message.recipientActorId
+        );
+        if (target.isErr()) {
+          return target;
+        }
+        const valid = validateTarget(target.value, message, input.localHostId);
+        if (valid.isErr()) {
+          return valid;
+        }
+        const begun = input.inbox.beginSubmission(reserved.value.id);
+        if (begun.isErr()) {
+          return begun;
+        }
+        return Result.ok({ attempt: begun.value, claimed: true });
+      }
+    );
+  } catch (error) {
+    return Result.err(
+      internalError('Could not claim Claude project submission', error)
+    );
+  }
+};
+
 export const deliverClaudeProjectMessage = async (
   input: DeliverClaudeProjectInput
 ): Promise<Result<DeliveryAttempt, TrailsError>> => {
@@ -189,38 +242,12 @@ export const deliverClaudeProjectMessage = async (
   if (resolved.isErr()) {
     return resolved;
   }
-  const latest = getClaudeProjectTarget(
-    input.identity,
-    enrolledTarget.conversationId
-  );
-  if (latest.isErr()) {
-    return latest;
+  const claim = claimAttempt(input, addressedMessage, existing);
+  if (claim.isErr()) {
+    return claim;
   }
-  const fresh = validateTarget(
-    latest.value,
-    addressedMessage,
-    input.localHostId
-  );
-  if (fresh.isErr()) {
-    return fresh;
+  if (!claim.value.claimed) {
+    return Result.ok(claim.value.attempt);
   }
-  const reserved =
-    existing === undefined
-      ? input.inbox.reserveAttempt({
-          idempotencyKey: input.idempotencyKey,
-          messageId: addressedMessage.id,
-          scope: CLAUDE_PROJECT_ATTEMPT_SCOPE,
-        })
-      : Result.ok(existing);
-  if (reserved.isErr()) {
-    return reserved;
-  }
-  const begun = input.inbox.beginSubmission(reserved.value.id);
-  if (begun.isErr()) {
-    const current = input.inbox.getAttempt(reserved.value.id);
-    return current.isOk() && current.value.status !== 'reserved'
-      ? current
-      : begun;
-  }
-  return submitAttempt(input, begun.value, addressedMessage.body);
+  return submitAttempt(input, claim.value.attempt, addressedMessage.body);
 };

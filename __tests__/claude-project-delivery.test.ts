@@ -419,3 +419,45 @@ test('unknown receipts and enrolled routes survive database reopen', async () =>
   });
   expect(replay.unwrap()).toEqual(first.unwrap());
 });
+
+test('route hold and submission claim serialize across database connections', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dispatch-cloud-claim-'));
+  directories.push(directory);
+  const path = join(directory, 'dispatch.sqlite');
+  const f = fixture('coordinator', path);
+  const other = openIdentityStore(path).unwrap();
+  stores.push(other);
+  other.databaseConnection().exec('PRAGMA busy_timeout=1');
+  const begin = f.inbox.beginSubmission.bind(f.inbox);
+  let concurrentHoldBlocked = false;
+  let calls = 0;
+  f.inbox.beginSubmission = (id) => {
+    concurrentHoldBlocked = holdClaudeProjectTarget(other, f.target).isErr();
+    return begin(id);
+  };
+  const result = await deliverClaudeProjectMessage({
+    claudePath: '/usr/bin/true',
+    idempotencyKey: 'atomic-claim',
+    identity: f.identity,
+    inbox: f.inbox,
+    localHostId: f.host.id,
+    messageId: f.message.id,
+    resolveCoordinator: () => Promise.resolve(native),
+    submit: () => {
+      calls += 1;
+      return Promise.resolve(
+        Result.ok({
+          nativeSessionId: native,
+          status: 'accepted_pending' as const,
+        })
+      );
+    },
+  });
+  expect(concurrentHoldBlocked).toBe(true);
+  expect(result.unwrap().status).toBe('accepted_pending');
+  expect(calls).toBe(1);
+  holdClaudeProjectTarget(other, f.target).unwrap();
+  expect(
+    getClaudeProjectTarget(f.identity, f.target.conversationId).unwrap().state
+  ).toBe('relink_required');
+});
