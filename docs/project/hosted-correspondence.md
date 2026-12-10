@@ -1,0 +1,31 @@
+# Hosted correspondence service
+
+[DIS-91](https://linear.app/outfitter/issue/DIS-91) and [DIS-180](https://linear.app/outfitter/issue/DIS-180) own this service's admission and return path. The December 10, 2026 implementation supplies a durable local SQLite service and portable schemas for the authenticated hosted surface. Real OAuth clients and Cloudflare transport composition still require their recorded acceptance tests.
+
+## Admission and ownership
+
+`createHostedCorrespondence` receives an already authenticated caller from its integration layer. Every public operation resolves the caller's independent session capability through `resolveSender`. The resolver must recheck the current OAuth grant and enrollment, including explicit relink state. A provider session marker supplies correlation only. A dedicated grant constrained to one mailbox can supply an explicitly configured resolver instead.
+
+The caller cannot select its tenant, grant, actor, or origin mailbox through tool arguments. `resolveTarget` checks the effective caller's current grant and returns an enrolled target. Admission freezes its logical target, host, host incarnation, binding generation, route fingerprint, contract hash and expiry. The public schemas omit native provider IDs and credentials. Bodies and replies have bounded lengths.
+
+Admission commits before returning. Its idempotency key is scoped to tenant, grant, actor and originating conversation. An exact retry returns the original operation, including after restart or expiry. Changing the request under that key fails with `operation_conflict`. A revoked or changed origin cannot use direct operation IDs to read the old mailbox.
+
+## Host collection and execution
+
+`pending(host, limit, after?)` returns a bounded page for the authenticated host's exact tenant and incarnation. Cursor IDs must belong to that host. Expired, unreserved requests are omitted. Reserved requests without a receipt remain available for reconciliation. The internal host envelope includes sender grant identifiers so the host can apply final local authority checks.
+
+`reject` records a typed final local denial before reservation, without inventing a local inbox message ID. A rejected operation leaves the pending queue and remains inspectable. Once reserved, the host must reconcile its local admission and attempts instead of reporting a pre-admission rejection.
+
+The host validates the envelope's current contract and target binding, rechecks grant authority and expiry, then calls `reserve` with the locally resolved target. A changed generation fails. Reservation by itself does not authorize another provider submission. The host must atomically map the operation ID to an existing durable local inbox admission using its local idempotency key before provider I/O. After a lost response, reconcile that local mapping and delivery attempt. Do not submit the provider turn again merely because a gateway receipt is missing.
+
+`recordReceipt` commits the local inbox message ID and provider outcome independently. Repeating an identical receipt returns it. Changed receipts fail, and one local message cannot be attached to multiple operations in the same host incarnation. An unknown outcome remains held for explicit reconciliation. The service does not retry provider work.
+
+## Replies and quiet inspection
+
+The authenticated host uploads a reply with the exact original local message ID and durable local reply ID. The service derives the origin mailbox from the original admitted operation. A different `replyToLocalMessageId` fails. An identical reply upload returns the original reply. Changed reply content fails. A reply can be recorded after an unknown provider outcome because it independently proves a recipient response. Provider rejection cannot acquire a reply.
+
+`inspect` and `wait` recheck ownership and capability. A bounded wait checks persisted state immediately and after every sleep, avoiding a missed fast reply. Timeout returns the same durable operation ID and current receipt. Rejection returns promptly as a terminal result. Request cancellation rejects the wait while preserving admission. Receipt lookup, host recovery and retries therefore need no status messages in provider conversations.
+
+## Verified boundary
+
+The service tests cover restart and lost-response retries, wrong-owner direct ID reads, revocation during waiting, frozen generation, host incarnation, bounded host pagination, local receipt collision, reply lineage and conflict, held unknown outcome, and fast-reply waiting. These are deterministic service checks. The local inbox commit, final local authority, authenticated HTTP/host entrypoints and actual cloud-client execution remain integration requirements.
