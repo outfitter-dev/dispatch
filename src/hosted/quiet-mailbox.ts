@@ -118,7 +118,7 @@ export const createQuietMailboxTrails = (
     input: hostedCorrespondenceRequestSchema,
     intent: 'write',
     output: receiptOutput,
-    permit: { scopes: [QUIET_SEND_SCOPE] },
+    permit: { scopes: [QUIET_SEND_SCOPE, QUIET_READ_SCOPE] },
   }),
   wait: trail('hosted.message.wait', {
     description:

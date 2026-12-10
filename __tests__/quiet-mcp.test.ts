@@ -431,3 +431,43 @@ test('a batch reserves one credential header before consuming any second proof',
     f.db.close();
   }
 });
+
+test('send requires receipt-read scope because an idempotent retry may return a stored reply', async () => {
+  const f = fixture();
+  let admissions = 0;
+  const mcp = createQuietMcp({
+    audience: principal.audience,
+    inventory: () => [],
+    issuer: principal.issuer,
+    links: f.links,
+    mailbox: {
+      ...f.mailbox,
+      admit(...args) {
+        admissions += 1;
+        return f.mailbox.admit(...args);
+      },
+    },
+    resolveDedicatedSession: () =>
+      Promise.resolve({ conversationId: 'origin' }),
+    verifyAccessToken: () =>
+      Promise.resolve({ ...principal, scopes: ['dispatch:message:send'] }),
+  });
+  try {
+    const sent = await parse(
+      await mcp.fetch(
+        post('hosted.message.send', {
+          body: 'SYNTHETIC',
+          expiresAt: new Date(Date.now() + 30_000).toISOString(),
+          operationKey: 'scope',
+          targetId: 'destination',
+        })
+      )
+    );
+    expect(sent.result.isError).toBe(true);
+    expect(admissions).toBe(0);
+  } finally {
+    await mcp.close();
+    await f.mcp.close();
+    f.db.close();
+  }
+});

@@ -14,7 +14,7 @@ The alternative is an OAuth grant explicitly restricted out of band to one curre
 
 ## Receipt behavior
 
-Admission returns the durable operation ID. A timed-out bounded wait returns that same receipt with `timedOut: true`. The caller can inspect or wait again after reconnect without another provider turn. Retrying admission with the same key and request returns the same receipt. Result inspection derives the origin from the verified caller and independent capability or exclusive grant policy. The public surface exposes no host reply-ingestion tool.
+Admission returns the durable operation ID. A timed-out bounded wait returns that same receipt with `timedOut: true`. The caller can inspect or wait again after reconnect without another provider turn. Retrying admission with the same key and request returns the same receipt. Send requires both message-send and message-read scopes because this retry can include a stored reply. Result inspection derives the origin from the verified caller and independent capability or exclusive grant policy. The public surface exposes no host reply-ingestion tool.
 
 A current grant is verified before dispatch, before each tool implementation, and before returning a POST result. Revocation or loss of any initially granted scope during a bounded wait refuses the buffered result. Backend failure details are redacted from tool content. Shutdown closes active SDK handlers and refuses new fetches.
 
