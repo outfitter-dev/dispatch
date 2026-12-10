@@ -51,7 +51,7 @@ export const createHostedMcp = (
     .digest('hex');
   const resource = new URL(auth.audience);
   const metadataUrl = new URL(
-    `/.well-known/oauth-protected-resource${resource.pathname}`,
+    `/.well-known/oauth-protected-resource${resource.pathname === '/' ? '' : resource.pathname}`,
     resource.origin
   ).href;
   const handler = createFetchHandler(graph, {
@@ -81,7 +81,7 @@ export const createHostedMcp = (
           { headers: { 'cache-control': 'no-store' } }
         );
       }
-      if (request.url !== auth.audience) {
+      if (request.url !== resource.href) {
         return new Response(null, { status: 404 });
       }
       const principal = await auth.authenticate(

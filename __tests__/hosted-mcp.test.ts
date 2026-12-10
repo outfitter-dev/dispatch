@@ -169,4 +169,45 @@ describe('hosted inventory MCP', () => {
       await mcp.close();
     }
   });
+  test('routes serialized HTTPS URLs while preserving exact OAuth audience identifiers', async () => {
+    for (const audience of [
+      'https://DISPATCH.example:443/mcp',
+      'https://dispatch.example',
+    ]) {
+      const grant = { ...principal, audience };
+      const mcp = createHostedMcp({
+        audience,
+        inventory: () => rows,
+        issuer: principal.issuer,
+        verifyAccessToken: () => Promise.resolve(grant),
+      });
+      try {
+        const refused = await mcp.fetch(new Request(audience));
+        expect(refused.status).toBe(401);
+        const resource = new URL(audience);
+        const suffix = resource.pathname === '/' ? '' : resource.pathname;
+        const metadata = await mcp.fetch(
+          new Request(
+            `https://dispatch.example/.well-known/oauth-protected-resource${suffix}`
+          )
+        );
+        expect(metadata.status).toBe(200);
+        const document = await metadata.json();
+        expect(document.resource).toBe(audience);
+        const list = new Request(audience, {
+          body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list' }),
+          headers: {
+            accept: 'application/json, text/event-stream',
+            authorization: 'Bearer token',
+            'content-type': 'application/json',
+          },
+          method: 'POST',
+        });
+        const listed = await parse(await mcp.fetch(list));
+        expect(listed.result.tools).toHaveLength(2);
+      } finally {
+        await mcp.close();
+      }
+    }
+  });
 });
