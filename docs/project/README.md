@@ -71,3 +71,11 @@ Confirm the intended server, session, block, native conversation, and process
 generation before sending. Use disposable test resources inside that boundary.
 Never rely on the active/default session and never interrupt existing user
 sessions or work.
+
+## Hosted session linking
+
+The bounded linking service in `src/hosted/session-links.ts` is an internal integration primitive for DIS-179. Its caller supplies a private SQLite database, an authenticated OAuth principal, a resolver enforcing the current grant against active operator-enrolled targets, and native challenge delivery. The transport authenticates and checks revocation on every invocation before entering this service.
+
+A link reservation freezes the native route and enrollment generation before delivery. An uncertain submission retains its receipt and requires operator reconciliation before another submission. Challenges expire after five minutes. Confirmation atomically consumes the challenge and returns a random capability that expires after one hour. The database retains only capability and challenge hashes and a salted fingerprint of the principal and provider session hint. Private operations require the capability, the same authenticated principal and session hint, and the current enrolled route generation. Changing the coordinator route therefore requires explicit relinking. A new successful link invalidates the caller's prior capability. Before expiry, an authenticated caller may renew its existing capability out of band. Renewal rechecks the grant and current route and keeps the same credential, so retrying a lost renewal response stays recoverable without another conversation turn.
+
+The provider session hint establishes correlation within a grant. An arbitrary bearer holder supplying a copied hint cannot authorize a private call without the independent capability. Integration must treat the returned capability as a credential and redact it from logs and durable diagnostic evidence. The service has synthetic behavior coverage; live OAuth connector qualification remains tracked separately in DIS-179.
