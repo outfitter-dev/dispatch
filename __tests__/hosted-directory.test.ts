@@ -208,3 +208,33 @@ test('dedicated mailbox fallback requires explicit current exclusivity evidence'
     )
   ).toBeNull();
 });
+
+test('dedicated mailbox evidence cannot migrate to a different station', () => {
+  const dedicated = {
+    ...authority,
+    dedicatedSessions: [
+      {
+        actorId: 'actor',
+        conversationId: 'conversation',
+        grantId: 'grant',
+        operatorReference: 'dedicated-client-grant',
+      },
+    ],
+  };
+  const other = { ...authority, hostId: 'other-host' };
+  const publication = acceptDirectorySnapshot(
+    null,
+    { ...snapshot(), hostId: 'other-host' },
+    other,
+    1000
+  );
+  expect(
+    resolveDedicatedDirectorySession(
+      [publication],
+      [dedicated, other],
+      scope,
+      1000,
+      5000
+    )
+  ).toBeNull();
+});

@@ -194,12 +194,14 @@ export const resolveDedicatedDirectorySession = (
 ): { conversationId: string } | null => {
   const sessions = authorities.flatMap((authority) =>
     authority.tenantId === principal.tenantId
-      ? (authority.dedicatedSessions ?? []).filter(
-          (session) =>
-            session.actorId === principal.actorId &&
-            session.grantId === principal.grantId &&
-            session.operatorReference.trim()
-        )
+      ? (authority.dedicatedSessions ?? [])
+          .filter(
+            (session) =>
+              session.actorId === principal.actorId &&
+              session.grantId === principal.grantId &&
+              session.operatorReference.trim()
+          )
+          .map((session) => ({ ...session, authority }))
       : []
   );
   const [session] = sessions;
@@ -209,7 +211,7 @@ export const resolveDedicatedDirectorySession = (
   try {
     resolveDirectoryTarget(
       publications,
-      authorities,
+      [session.authority],
       principal,
       session.conversationId,
       now,
