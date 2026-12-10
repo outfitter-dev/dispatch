@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { StreamMailbox } from './stream.mjs';
 
 const hostPath = (env) => `/hosts/${env.PROBE_HOST_ID ?? 'probe'}`;
 const invocationId = /^[a-f0-9-]{36}$/;
@@ -22,9 +23,19 @@ const authorized = (header, token) => {
 };
 
 export class ProbeMailbox extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.stream = new StreamMailbox(ctx, env);
+  }
+  webSocketMessage(socket, message) {
+    return this.stream.webSocketMessage(socket, message);
+  }
   async fetch(request) {
     const path = new URL(request.url).pathname;
     const host = hostPath(this.env);
+    if (path === `${host}/connect` || path === `${host}/stream`) {
+      return this.stream.fetch(request);
+    }
     const producer = request.method === 'POST' && path === host;
     const pull = request.method === 'GET' && path === host;
     const ack = request.method === 'POST' && path.startsWith(`${host}/ack/`);
@@ -74,7 +85,9 @@ export class ProbeMailbox extends DurableObject {
 export default {
   fetch(request, env) {
     const path = new URL(request.url).pathname;
-    const producer = request.method === 'POST' && path === hostPath(env);
+    const producer =
+      request.method === 'POST' &&
+      (path === hostPath(env) || path === `${hostPath(env)}/stream`);
     const token = producer ? env.PRODUCER_TOKEN : env.HOST_TOKEN;
     if (!authorized(request.headers.get('authorization'), token)) {
       return response(401, { error: 'Unauthorized' });

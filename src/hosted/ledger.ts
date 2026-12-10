@@ -1,6 +1,8 @@
 import { Database } from 'bun:sqlite';
 import { closeSync, constants, fstatSync, openSync } from 'node:fs';
 
+import { createStreamLedger } from './stream-ledger.js';
+
 interface ProbeRow {
   acknowledged: number;
   id: string;
@@ -59,6 +61,8 @@ export const openInvocationLedger = (path: string, gateway: string) => {
     throw error;
   }
 
+  const stream = createStreamLedger(database, gateway);
+
   const admit = database.query(
     'INSERT OR IGNORE INTO hosted_probes (gateway, id) VALUES (?, ?)'
   );
@@ -95,10 +99,12 @@ export const openInvocationLedger = (path: string, gateway: string) => {
     approve: approve.immediate,
     close: () => database.close(),
     pendingAck: () => pendingAck.get(gateway)?.id,
+    receiveStream: stream.receive,
     status: () => ({
       executions: counts.get(gateway)?.executions ?? 0,
       invocation: latest.get(gateway),
     }),
+    streamIdentity: stream.identity,
     wasExecuted: (id: string) =>
       typeof get.get(gateway, id)?.result === 'string',
   };
