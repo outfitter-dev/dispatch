@@ -27,7 +27,7 @@ const assertThrows = (work, expected) => {
     if (expected && error.message !== expected) {
       throw error;
     }
-    return;
+    return error;
   }
   throw new Error('fixture_expected_failure');
 };
@@ -94,9 +94,14 @@ export class SqlFixture extends DurableObject {
     assertEqual(commit.immediate('one', 3), 3);
     const rollback = database.transaction((scope) => {
       insert.run(scope, 'rolled-back', 4);
+      assertEqual(select.get(scope, 'rolled-back'), {
+        name: 'rolled-back',
+        value: 4,
+      });
       insert.run(scope, 'alpha', 5);
     });
-    assertThrows(() => rollback.immediate('one'));
+    const failure = assertThrows(() => rollback.immediate('one'));
+    assertEqual(failure.message.includes('UNIQUE constraint failed'), true);
     assertEqual(select.get('one', 'rolled-back'), null);
     return this.snapshot();
   }
