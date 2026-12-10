@@ -2,9 +2,16 @@ import * as Trails from '@ontrails/core';
 import { z } from 'zod';
 
 import { ACTOR_MCP_CONTEXT_KEY } from './messaging/context.js';
-import { resolveActorByLaunchToken } from './runtime/codex-start.js';
+import {
+  resolveActorByLaunchToken,
+  waitWithPolling,
+} from './runtime/codex-start.js';
 import type { BoundActor } from './services/actor.js';
-import { identityStoreResource } from './services/identity.js';
+import {
+  identityStoreResource,
+  resolveIdentityStorePath,
+} from './services/identity.js';
+import { openIdentityStore } from './store/identity/store.js';
 import type { IdentityStore } from './store/identity/store.js';
 import { createActorInboxList } from './trails/inbox-list.js';
 import {
@@ -109,3 +116,30 @@ export const createActorMcpBoundary = (
     include: ackMessage === undefined ? ACTOR_MCP_TRAIL_IDS : ['message.ack'],
   });
 };
+
+// MCP discovery precedes SessionStart, so a managed actor binds at tool-call time.
+export const createManagedActorMcpBoundary = (
+  env: Record<string, string | undefined>,
+  identity: IdentityStore | undefined = undefined,
+  readinessWaitMs = 5000
+): Readonly<{
+  createContext: () => Promise<Trails.TrailContext>;
+  include: readonly string[];
+}> => ({
+  createContext: async () => {
+    const store =
+      identity ?? openIdentityStore(resolveIdentityStorePath(env)).unwrap();
+    try {
+      const boundary = await waitWithPolling(() => {
+        const resolved = createActorMcpBoundary(env, { identity: store });
+        return resolved.isOk() ? resolved.value : null;
+      }, readinessWaitMs);
+      return boundary?.createContext() ?? Trails.createTrailContext({ env });
+    } finally {
+      if (identity === undefined) {
+        store.close();
+      }
+    }
+  },
+  include: ACTOR_MCP_TRAIL_IDS,
+});
