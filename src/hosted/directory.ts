@@ -87,6 +87,20 @@ export const acceptDirectorySnapshot = (
   return { receivedAt, snapshot };
 };
 
+const latestPublications = (publications: readonly DirectoryPublication[]) => {
+  const latest = new Map<string, DirectoryPublication>();
+  for (const publication of publications) {
+    const station = JSON.stringify([
+      publication.snapshot.hostId,
+      publication.snapshot.incarnation,
+    ]);
+    const prior = latest.get(station);
+    if (!prior || publication.snapshot.sequence > prior.snapshot.sequence)
+      {latest.set(station, publication);}
+  }
+  return [...latest.values()];
+};
+
 const scopedTargets = (
   publications: readonly DirectoryPublication[],
   authorities: readonly DirectoryAuthority[],
@@ -104,7 +118,7 @@ const scopedTargets = (
   ) {
     throw new Error('directory_invalid_clock');
   }
-  return publications.flatMap((publication) => {
+  return latestPublications(publications).flatMap((publication) => {
     const authority = authorities.find((candidate) =>
       enrolled(publication.snapshot, candidate)
     );

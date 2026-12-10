@@ -238,3 +238,26 @@ test('dedicated mailbox evidence cannot migrate to a different station', () => {
     )
   ).toBeNull();
 });
+
+test('latest complete snapshot supersedes retained earlier publications', () => {
+  const first = acceptDirectorySnapshot(null, snapshot(), authority, 1000);
+  const removed = acceptDirectorySnapshot(
+    first,
+    { ...snapshot(2), entries: [] },
+    authority,
+    2000
+  );
+  expect(
+    readDirectoryRows([first, removed], [authority], scope, 2000, 5000)
+  ).toEqual([]);
+  expect(() =>
+    resolveDirectoryTarget(
+      [first, removed],
+      [authority],
+      scope,
+      'conversation',
+      2000,
+      5000
+    )
+  ).toThrow('directory_target_unavailable');
+});
