@@ -1,0 +1,259 @@
+import { Database } from 'bun:sqlite';
+import { expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { createHostedCorrespondence } from '../src/hosted/correspondence.js';
+
+const principal = {
+  actorId: 'actor-a',
+  grantId: 'grant-a',
+  sessionMarker: 'marker-a',
+  tenantId: 'tenant-a',
+};
+const sender = { conversationId: 'origin-a' };
+const host = {
+  hostId: 'studio',
+  incarnation: 'incarnation-a',
+  tenantId: 'tenant-a',
+};
+const target = {
+  bindingGeneration: 1,
+  contractHash: 'contract-v1',
+  hostId: 'studio',
+  hostIncarnation: 'incarnation-a',
+  id: 'target-a',
+};
+const request = {
+  body: 'synthetic work',
+  expiresAt: '2026-12-11T00:00:00.000Z',
+  operationKey: 'work-a',
+  targetId: 'target-a',
+};
+const setup = (database = new Database(':memory:')) => {
+  let active = true;
+  let currentTarget = target;
+  const service = createHostedCorrespondence({
+    database,
+    now: () => Date.parse('2026-12-10T23:00:00.000Z'),
+    resolveSender: (caller: typeof principal, capability: string) =>
+      active &&
+      caller.grantId === principal.grantId &&
+      capability === 'secret-a'
+        ? sender
+        : null,
+    resolveTarget: () => currentTarget,
+  });
+  return {
+    changeTarget: () => {
+      currentTarget = { ...target, bindingGeneration: 2 };
+    },
+    database,
+    revoke: () => {
+      active = false;
+    },
+    service,
+  };
+};
+
+test('admission survives restart, retries preserve identity, and sibling direct IDs stay private', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dispatch-correspondence-'));
+  const path = join(directory, 'test.sqlite');
+  try {
+    let fixture = setup(new Database(path));
+    const admitted = fixture.service.admit(principal, 'secret-a', request);
+    expect(fixture.service.admit(principal, 'secret-a', request)).toEqual(
+      admitted
+    );
+    expect(() =>
+      fixture.service.admit(principal, 'secret-a', {
+        ...request,
+        body: 'changed',
+      })
+    ).toThrow('operation_conflict');
+    fixture.database.close();
+    fixture = setup(new Database(path));
+    expect(fixture.service.inspect(principal, 'secret-a', admitted.id)).toEqual(
+      admitted
+    );
+    expect(() =>
+      fixture.service.inspect(
+        { ...principal, actorId: 'actor-b' },
+        'secret-a',
+        admitted.id
+      )
+    ).toThrow('operation_unavailable');
+    fixture.revoke();
+    expect(() =>
+      fixture.service.inspect(principal, 'secret-a', admitted.id)
+    ).toThrow('sender_unavailable');
+    fixture.database.close();
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+test('host receipt freezes local lineage and derives the original return mailbox', () => {
+  const { service, database } = setup();
+  try {
+    const admitted = service.admit(principal, 'secret-a', request);
+    expect(() =>
+      service.reserve({ ...host, incarnation: 'old' }, admitted.id, target)
+    ).toThrow('operation_unavailable');
+    service.reserve(host, admitted.id, target);
+    const receipt = {
+      localMessageId: 'local-a',
+      receiptReference: 'native-accepted-a',
+      state: 'accepted' as const,
+    };
+    service.recordReceipt(host, admitted.id, receipt);
+    service.recordReceipt(host, admitted.id, receipt);
+    expect(() =>
+      service.recordReceipt(host, admitted.id, {
+        ...receipt,
+        localMessageId: 'other',
+      })
+    ).toThrow('receipt_conflict');
+    expect(() =>
+      service.recordReply(host, admitted.id, {
+        body: 'reply',
+        localReplyId: 'reply-a',
+        replyToLocalMessageId: 'wrong',
+      })
+    ).toThrow('reply_lineage_mismatch');
+    const reply = {
+      body: 'reply',
+      localReplyId: 'reply-a',
+      replyToLocalMessageId: 'local-a',
+    };
+    service.recordReply(host, admitted.id, reply);
+    service.recordReply(host, admitted.id, reply);
+    expect(service.inspect(principal, 'secret-a', admitted.id)).toMatchObject({
+      originConversationId: 'origin-a',
+      providerReceipt: receipt,
+      reply,
+    });
+    expect(() =>
+      service.recordReply(host, admitted.id, { ...reply, body: 'changed' })
+    ).toThrow('reply_conflict');
+  } finally {
+    database.close();
+  }
+});
+
+test('unknown submission stays held and a changed target cannot reserve a frozen operation', () => {
+  const { service, database, changeTarget } = setup();
+  try {
+    const admitted = service.admit(principal, 'secret-a', request);
+    changeTarget();
+    expect(() =>
+      service.reserve(host, admitted.id, { ...target, bindingGeneration: 2 })
+    ).toThrow('target_changed');
+    service.reserve(host, admitted.id, target);
+    service.recordReceipt(host, admitted.id, {
+      localMessageId: 'local-a',
+      receiptReference: 'connection-lost',
+      state: 'unknown',
+    });
+    expect(
+      service.reserve(host, admitted.id, target).providerReceipt?.state
+    ).toBe('unknown');
+    expect(() =>
+      service.recordReceipt(host, admitted.id, {
+        localMessageId: 'local-a',
+        receiptReference: 'resubmitted',
+        state: 'accepted',
+      })
+    ).toThrow('receipt_conflict');
+  } finally {
+    database.close();
+  }
+});
+
+test('bounded wait sees a fast committed reply and times out with the same durable receipt', async () => {
+  const { service, database } = setup();
+  try {
+    const admitted = service.admit(principal, 'secret-a', request);
+    const wait = service.wait(principal, 'secret-a', admitted.id, 1000);
+    service.reserve(host, admitted.id, target);
+    service.recordReceipt(host, admitted.id, {
+      localMessageId: 'local-a',
+      receiptReference: 'accepted',
+      state: 'accepted',
+    });
+    service.recordReply(host, admitted.id, {
+      body: 'reply',
+      localReplyId: 'reply-a',
+      replyToLocalMessageId: 'local-a',
+    });
+    expect(await wait).toMatchObject({
+      receipt: { id: admitted.id, reply: { body: 'reply' } },
+      timedOut: false,
+    });
+    const second = service.admit(principal, 'secret-a', {
+      ...request,
+      operationKey: 'work-b',
+    });
+    expect(await service.wait(principal, 'secret-a', second.id, 0)).toEqual({
+      receipt: second,
+      timedOut: true,
+    });
+  } finally {
+    database.close();
+  }
+});
+
+test('host catch-up is bounded and scopes cursors and local receipt IDs', () => {
+  const { service, database } = setup();
+  try {
+    const a = service.admit(principal, 'secret-a', request);
+    const b = service.admit(principal, 'secret-a', {
+      ...request,
+      operationKey: 'work-b',
+    });
+    expect(service.pending(host, 1).map((entry) => entry.receipt.id)).toEqual([
+      a.id,
+    ]);
+    expect(
+      service.pending(host, 1, a.id).map((entry) => entry.receipt.id)
+    ).toEqual([b.id]);
+    expect(service.pending({ ...host, tenantId: 'other' }, 10)).toEqual([]);
+    expect(() =>
+      service.pending({ ...host, hostId: 'other' }, 10, a.id)
+    ).toThrow('operation_unavailable');
+    service.reserve(host, a.id, target);
+    service.reserve(host, b.id, target);
+    const receipt = {
+      localMessageId: 'local-a',
+      receiptReference: 'accepted',
+      state: 'accepted' as const,
+    };
+    service.recordReceipt(host, a.id, receipt);
+    expect(() => service.recordReceipt(host, b.id, receipt)).toThrow(
+      'receipt_conflict'
+    );
+    expect(service.pending(host, 10).map((entry) => entry.receipt.id)).toEqual([
+      b.id,
+    ]);
+  } finally {
+    database.close();
+  }
+});
+
+test('every wait poll rechecks sender authority and rejects a revoked grant', async () => {
+  const fixture = setup();
+  try {
+    const admitted = fixture.service.admit(principal, 'secret-a', request);
+    const waiting = fixture.service.wait(
+      principal,
+      'secret-a',
+      admitted.id,
+      1000
+    );
+    fixture.revoke();
+    await expect(waiting).rejects.toThrow('sender_unavailable');
+  } finally {
+    fixture.database.close();
+  }
+});
