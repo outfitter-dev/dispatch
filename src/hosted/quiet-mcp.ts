@@ -20,6 +20,7 @@ import type { QuietMailboxService } from './quiet-mailbox.js';
 import {
   QUIET_CAPABILITY_HEADER,
   QUIET_CAPABILITY_META,
+  QUIET_LINK_SCOPE,
   quietScopes,
   quietSessionMarker,
 } from './quiet-context.js';
@@ -141,6 +142,7 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
         });
       }
       let capability: string | undefined;
+      let capabilityReserved = false;
       const handler = createFetchHandler(graph, {
         allowedHosts: [resource.hostname],
         mcpResources: false,
@@ -151,7 +153,6 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
               new AuthError('An active hosted grant is required')
             );
           }
-          const permit = hostedPrincipalPermit(current);
           let dedicated: { conversationId: string } | null;
           try {
             dedicated =
@@ -161,6 +162,20 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
               new AuthError('Current mailbox grant is unavailable')
             );
           }
+          // An exclusive mailbox grant has no directory or route-enrollment authority.
+          const permit = hostedPrincipalPermit(
+            dedicated
+              ? {
+                  ...current,
+                  scopes: current.scopes.filter(
+                    (scope) =>
+                      ![HOSTED_INVENTORY_SCOPE, QUIET_LINK_SCOPE].includes(
+                        scope
+                      )
+                  ),
+                }
+              : current
+          );
           const marker =
             quietSessionMarker(_meta) ?? (dedicated ? 'dedicated-mailbox' : '');
           const credential = _meta?.[QUIET_CAPABILITY_META];
@@ -177,12 +192,15 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
                 : '',
             dedicatedConversationId: dedicated?.conversationId ?? null,
             principal: current,
-            setCapability(value) {
-              if (capability) {
+            reserveCapability() {
+              if (capabilityReserved) {
                 throw new AuthError(
                   'Only one credential may be issued per request'
                 );
               }
+              capabilityReserved = true;
+            },
+            setCapability(value) {
               capability = value;
             },
           });

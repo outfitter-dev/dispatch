@@ -25,6 +25,7 @@ export interface QuietInvocation {
   readonly caller: QuietCaller;
   readonly capability: string;
   readonly dedicatedConversationId: string | null;
+  readonly reserveCapability: () => void;
   readonly setCapability: (value: string) => void;
 }
 

@@ -1,5 +1,5 @@
 import { AuthError, trail } from '@ontrails/core';
-import type { BasePermit } from '@ontrails/core';
+import type { BasePermit, Result } from '@ontrails/core';
 import { z } from 'zod';
 
 import { QUIET_LINK_SCOPE, quietResult } from './quiet-context.js';
@@ -47,9 +47,13 @@ export const createQuietLinkTrails = (
   confirm: trail('hosted.session.confirm', {
     description:
       'Confirm the single-use route challenge. The client receives its session credential only in the protected response header',
-    implementation(input, context) {
-      return quietResult(() => {
+    async implementation(input, context) {
+      const outcome: Result<
+        { expiresAt: number; target: z.infer<typeof targetSchema> },
+        AuthError
+      > = await quietResult(() => {
         const call = lookup(context.permit);
+        call.reserveCapability();
         const result = service.confirm(
           call.principal,
           call.caller.sessionMarker,
@@ -65,6 +69,7 @@ export const createQuietLinkTrails = (
           }),
         };
       });
+      return outcome;
     },
     input: z.strictObject({ code: z.string().min(1).max(256) }),
     intent: 'write',
@@ -77,16 +82,18 @@ export const createQuietLinkTrails = (
   link: trail('hosted.session.link', {
     description:
       'Verify a route by sending one enrollment challenge to the selected enrolled conversation',
-    implementation(input, context) {
-      return quietResult(() => {
-        const call = lookup(context.permit);
-        return service.begin(
-          call.principal,
-          call.caller.sessionMarker,
-          input.conversationId,
-          call.capability || undefined
-        );
-      });
+    async implementation(input, context) {
+      const outcome: Result<{ delivery: string; id: string }, AuthError> =
+        await quietResult(() => {
+          const call = lookup(context.permit);
+          return service.begin(
+            call.principal,
+            call.caller.sessionMarker,
+            input.conversationId,
+            call.capability || undefined
+          );
+        });
+      return outcome;
     },
     input: z.strictObject({ conversationId: z.string().min(1).max(256) }),
     intent: 'write',
@@ -99,18 +106,20 @@ export const createQuietLinkTrails = (
   renew: trail('hosted.session.renew', {
     description:
       'Renew a verified session credential on its unchanged current route without another conversation turn',
-    implementation(_input, context) {
-      return quietResult(() => {
-        const call = lookup(context.permit);
-        if (!call.capability) {
-          throw new AuthError('A protected session credential is required');
-        }
-        return service.renew(
-          call.principal,
-          call.caller.sessionMarker,
-          call.capability
-        );
-      });
+    async implementation(_input, context) {
+      const outcome: Result<{ expiresAt: number }, AuthError> =
+        await quietResult(() => {
+          const call = lookup(context.permit);
+          if (!call.capability) {
+            throw new AuthError('A protected session credential is required');
+          }
+          return service.renew(
+            call.principal,
+            call.caller.sessionMarker,
+            call.capability
+          );
+        });
+      return outcome;
     },
     input: z.strictObject({}),
     intent: 'write',

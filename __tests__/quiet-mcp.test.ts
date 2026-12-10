@@ -238,14 +238,35 @@ test('dedicated grant is restricted to its explicit current mailbox without a cl
   });
   const mcp = createQuietMcp({
     audience: principal.audience,
-    inventory: () => [],
+    inventory: () =>
+      ['origin', 'sibling'].map((id) => ({
+        actorId: principal.actorId,
+        grantId: principal.grantId,
+        id,
+        label: id,
+        state: 'available' as const,
+        tenantId: principal.tenantId,
+      })),
     issuer: principal.issuer,
     links,
     mailbox,
     resolveDedicatedSession: () => Promise.resolve(resolveDedicated()),
-    verifyAccessToken: () => Promise.resolve(principal),
+    verifyAccessToken: () =>
+      Promise.resolve({
+        ...principal,
+        scopes: [...quietScopes, 'dispatch:inventory:read'],
+      }),
   });
   try {
+    for (const [operation, args] of [
+      ['hosted.inventory.list', {}],
+      ['hosted.inventory.get', { id: 'sibling' }],
+      ['hosted.session.link', { conversationId: 'sibling' }],
+    ] as const) {
+      const denied = await parse(await mcp.fetch(post(operation, args)));
+      expect(denied.result.isError).toBe(true);
+      expect(JSON.stringify(denied)).not.toContain('sibling');
+    }
     const input = {
       body: 'DEDICATED',
       expiresAt: new Date(Date.now() + 30_000).toISOString(),
@@ -309,6 +330,16 @@ test('authored contract rejects injected identity and redacts internal errors', 
     expect(JSON.stringify(f.mcp.manifest)).not.toContain(
       'dispatch/sessionCapability'
     );
+    const waitDefinition = f.mcp.manifest.tools.find(
+      (tool) => tool.trailId === 'hosted.message.wait'
+    );
+    expect(JSON.stringify(waitDefinition?.inputSchema)).toContain('10000');
+    const tooLong = await parse(
+      await f.mcp.fetch(
+        post('hosted.message.wait', { id: 'receipt', timeoutMs: 10_001 })
+      )
+    );
+    expect(tooLong.result.isError).toBe(true);
     const origin = post('hosted.session.link', { conversationId: 'origin' });
     origin.headers.set('origin', 'https://other.example');
     const denied = await f.mcp.fetch(origin);
@@ -316,6 +347,76 @@ test('authored contract rejects injected identity and redacts internal errors', 
     await denied.text();
   } finally {
     await f.mcp.close();
+    f.db.close();
+  }
+});
+
+test('a batch reserves one credential header before consuming any second proof', async () => {
+  const f = fixture();
+  const db = new Database(':memory:');
+  const codes = new Map<string, string>();
+  const links = createHostedSessionLinks(db, {
+    deliverChallenge: (selected, code) => {
+      codes.set(selected.conversationId, code);
+      return Promise.resolve();
+    },
+    resolveTarget: (_principal, conversationId) => ({
+      ...target,
+      conversationId,
+      routeFingerprint: conversationId,
+    }),
+  });
+  const mcp = createQuietMcp({
+    audience: principal.audience,
+    inventory: () => [],
+    issuer: principal.issuer,
+    links,
+    mailbox: f.mailbox,
+    verifyAccessToken: () => Promise.resolve(principal),
+  });
+  try {
+    await links.begin(principal, 'A', 'first');
+    await links.begin(principal, 'A', 'second');
+    const first = post('hosted.session.confirm', { code: codes.get('first') });
+    const second = post('hosted.session.confirm', {
+      code: codes.get('second'),
+    });
+    const batch = new Request(principal.audience, {
+      body: JSON.stringify([
+        await first.json(),
+        { ...(await second.json()), id: 2 },
+      ]),
+      headers: first.headers,
+      method: 'POST',
+    });
+    const response = await mcp.fetch(batch);
+    const body = await response.text();
+    const events = body
+      .split('\n')
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => JSON.parse(line.slice(5)));
+    const results = events.length ? events.flat() : JSON.parse(body);
+    expect(response.headers.get(QUIET_CAPABILITY_HEADER)).toBeTruthy();
+    expect(
+      results.filter(
+        (item: { result: { isError?: boolean } }) => item.result.isError
+      ).length
+    ).toBe(1);
+    const consumed = db
+      .query<{ count: number }, []>(
+        'SELECT COUNT(*) AS count FROM hosted_session_links WHERE consumed=1'
+      )
+      .get();
+    expect(consumed?.count).toBe(1);
+    const retry = await mcp.fetch(
+      post('hosted.session.confirm', { code: codes.get('second') })
+    );
+    expect(retry.headers.get(QUIET_CAPABILITY_HEADER)).toBeTruthy();
+    await retry.text();
+  } finally {
+    await mcp.close();
+    await f.mcp.close();
+    db.close();
     f.db.close();
   }
 });

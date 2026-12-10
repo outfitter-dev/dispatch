@@ -1,3 +1,4 @@
+import type { Result } from '@ontrails/core';
 import { AuthError, trail } from '@ontrails/core';
 import { z } from 'zod';
 
@@ -76,8 +77,11 @@ export const createQuietMailboxTrails = (
   inspect: trail('hosted.message.inspect', {
     description:
       'Inspect one receipt and its authenticated reply without sending a conversation turn',
-    implementation(input, context) {
-      return quietResult(() => {
+    async implementation(input, context) {
+      const outcome: Result<
+        { receipt: HostedCorrespondenceReceipt },
+        AuthError
+      > = await quietResult(() => {
         const call = authorized(lookup, context.permit);
         return {
           receipt: privateReceipt(
@@ -86,6 +90,7 @@ export const createQuietMailboxTrails = (
           ),
         };
       });
+      return outcome;
     },
     input: z.strictObject({ id: messageId }),
     intent: 'read',
@@ -95,8 +100,11 @@ export const createQuietMailboxTrails = (
   send: trail('hosted.message.send', {
     description:
       'Admit one addressed message with a stable operation key and recoverable receipt',
-    implementation(input, context) {
-      return quietResult(() => {
+    async implementation(input, context) {
+      const outcome: Result<
+        { receipt: HostedCorrespondenceReceipt },
+        AuthError
+      > = await quietResult(() => {
         const call = authorized(lookup, context.permit);
         return {
           receipt: privateReceipt(
@@ -105,6 +113,7 @@ export const createQuietMailboxTrails = (
           ),
         };
       });
+      return outcome;
     },
     input: hostedCorrespondenceRequestSchema,
     intent: 'write',
@@ -114,8 +123,11 @@ export const createQuietMailboxTrails = (
   wait: trail('hosted.message.wait', {
     description:
       'Wait briefly for a reply. A timeout returns the same durable message receipt for later inspection',
-    implementation(input, context) {
-      return quietResult(async () => {
+    async implementation(input, context) {
+      const outcome: Result<
+        { receipt: HostedCorrespondenceReceipt; timedOut: boolean },
+        AuthError
+      > = await quietResult(async () => {
         const call = authorized(lookup, context.permit);
         const result = await service.wait(
           call.caller,
@@ -126,10 +138,11 @@ export const createQuietMailboxTrails = (
         );
         return { ...result, receipt: privateReceipt(call, result.receipt) };
       });
+      return outcome;
     },
     input: z.strictObject({
       id: messageId,
-      timeoutMs: z.number().int().min(0).max(25_000).default(10_000),
+      timeoutMs: z.number().int().min(0).max(10_000).default(10_000),
     }),
     intent: 'read',
     output: z.strictObject({
