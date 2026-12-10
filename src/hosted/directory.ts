@@ -95,8 +95,9 @@ const latestPublications = (publications: readonly DirectoryPublication[]) => {
       publication.snapshot.incarnation,
     ]);
     const prior = latest.get(station);
-    if (!prior || publication.snapshot.sequence > prior.snapshot.sequence)
-      {latest.set(station, publication);}
+    if (!prior || publication.snapshot.sequence > prior.snapshot.sequence) {
+      latest.set(station, publication);
+    }
   }
   return [...latest.values()];
 };
