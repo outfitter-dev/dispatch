@@ -53,10 +53,11 @@ const parse = async (response: Response) => {
   const data = body.split('\n').findLast((line) => line.startsWith('data:'));
   return JSON.parse(data ? data.slice(5) : body);
 };
-const services = () => {
+const services = (clock?: () => number) => {
   const db = new Database(':memory:');
   let code = '';
   const links = createHostedSessionLinks(db, {
+    clock,
     deliverChallenge: (_target, value) => {
       code = value;
       return Promise.resolve();
@@ -296,6 +297,51 @@ test('OAuth revocation after protocol admission is checked again before a write 
     expect(response.status).toBe(401);
     expect(admissions).toBe(0);
     await response.text();
+  } finally {
+    await mcp.close();
+    s.db.close();
+  }
+});
+
+test('an expired credential requires fresh native proof and can recover through the public tools', async () => {
+  let now = Date.now();
+  const s = services(() => now);
+  const mcp = createQuietMcp({ ...auth, links: s.links, mailbox: s.mailbox });
+  try {
+    const first = await parse(
+      await mcp.fetch(post('hosted.session.link', { conversationId: 'origin' }))
+    );
+    const spentCode = s.code();
+    const confirmed = await mcp.fetch(
+      post('hosted.session.confirm', { code: spentCode })
+    );
+    const old = confirmed.headers.get(QUIET_CAPABILITY_HEADER);
+    await confirmed.text();
+    if (!old) {throw new Error('credential missing');}
+    now += 3_600_001;
+    const renewal = await parse(
+      await mcp.fetch(post('hosted.session.renew', {}, old))
+    );
+    expect(renewal.result.isError).toBe(true);
+    const replay = await parse(
+      await mcp.fetch(post('hosted.session.confirm', { code: spentCode }))
+    );
+    expect(replay.result.isError).toBe(true);
+    const fresh = await parse(
+      await mcp.fetch(
+        post('hosted.session.link', { conversationId: 'origin' }, old)
+      )
+    );
+    expect(fresh.result.structuredContent.id).not.toBe(
+      first.result.structuredContent.id
+    );
+    const response = await mcp.fetch(
+      post('hosted.session.confirm', { code: s.code() }, old)
+    );
+    const capability = response.headers.get(QUIET_CAPABILITY_HEADER);
+    await response.text();
+    expect(capability).toBeTruthy();
+    expect(capability).not.toBe(old);
   } finally {
     await mcp.close();
     s.db.close();
