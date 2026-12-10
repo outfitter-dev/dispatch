@@ -8,6 +8,7 @@ const HostWebSocket = WebSocket as unknown as new (
   options: Bun.WebSocketOptions
 ) => WebSocket;
 
+// 4096 decoded characters can expand sixfold through JSON escaping, plus protocol fields.
 const generation = z.number().int().positive();
 const welcome = z.strictObject({
   generation,
@@ -85,7 +86,7 @@ export const startHostedStream = (options: {
         if (
           current !== socket ||
           typeof event.data !== 'string' ||
-          event.data.length > 8192
+          event.data.length > 32_768
         ) {
           throw new Error('Invalid stream frame');
         }

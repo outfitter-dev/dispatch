@@ -1,4 +1,5 @@
 const validInvocation = (input) =>
+  typeof input?.id === 'string' &&
   /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
     input?.id
   ) &&
@@ -137,7 +138,7 @@ export class StreamMailbox {
   }
   async webSocketMessage(socket, message) {
     try {
-      if (typeof message !== 'string' || message.length > 8192) {
+      if (typeof message !== 'string' || message.length > 32_768) {
         throw new Error('Invalid frame');
       }
       const frame = JSON.parse(message);

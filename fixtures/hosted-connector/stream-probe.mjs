@@ -114,6 +114,7 @@ try {
   for (const invalid of [
     null,
     { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', payload: 'invalid' },
+    { id: [randomUUID()], payload: 'invalid-array' },
   ]) {
     const response = await fetch(new URL('/hosts/probe/stream', origin), {
       body: JSON.stringify(invalid),
@@ -134,6 +135,17 @@ try {
   assert.ok(handover.every((value) => value.receipt));
   const firstReceipt = await post(queued, 'before-connect');
   assert.equal(firstReceipt.receipt.result, 'before-connect');
+  for (const payload of [
+    '"'.repeat(4000),
+    '"'.repeat(4050),
+    '\u0000'.repeat(1300),
+    'x'.repeat(4096),
+  ]) {
+    const boundary = await post(randomUUID(), payload);
+    assert.equal(boundary.receipt.result, payload);
+  }
+  const afterBoundary = await post(randomUUID(), 'after-boundary');
+  assert.equal(afterBoundary.receipt.result, 'after-boundary');
   const samples = [];
   const hostSamples = [];
   for (let index = 0; index < 40; index += 1) {
@@ -211,7 +223,7 @@ const first=await open();const closed=once(first.socket,'close');const second=aw
   );
   assert.equal(checked.status, 0);
   const reservationCount = JSON.parse(checked.stdout).count;
-  assert.equal(reservationCount, 64);
+  assert.equal(reservationCount, 69);
   samples.sort((a, b) => a - b);
   hostSamples.sort((a, b) => a - b);
   console.log(
@@ -239,6 +251,7 @@ const first=await open();const closed=once(first.socket,'close');const second=aw
         'concurrent-admission',
         'catchup-admission-race',
         'invalid-admission-rejected',
+        'escaped-wire-boundaries',
         'competing-connection-fenced',
         ...(staging ? [] : ['relay-restart']),
       ],
