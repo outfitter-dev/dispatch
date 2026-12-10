@@ -85,6 +85,12 @@ export const createHostedCorrespondence = (options: {
   >(
     "SELECT id FROM hosted_correspondence WHERE tenant_id = ? AND json_extract(receipt, '$.target.hostId') = ? AND json_extract(receipt, '$.target.hostIncarnation') = ? AND json_extract(receipt, '$.providerReceipt.localMessageId') = ?"
   );
+  const replyOwner = database.query<
+    { id: string },
+    [string, string, string, string]
+  >(
+    "SELECT id FROM hosted_correspondence WHERE tenant_id = ? AND json_extract(receipt, '$.target.hostId') = ? AND json_extract(receipt, '$.target.hostIncarnation') = ? AND json_extract(receipt, '$.reply.localReplyId') = ?"
+  );
   const insert = database.query(
     'INSERT INTO hosted_correspondence (id,tenant_id,grant_id,actor_id,origin_id,operation_key,digest,receipt) VALUES (?,?,?,?,?,?,?,?)'
   );
@@ -134,7 +140,11 @@ export const createHostedCorrespondence = (options: {
       capability: string,
       input: HostedCorrespondenceRequest
     ) => {
-      const request = hostedCorrespondenceRequestSchema.parse(input);
+      const parsed = hostedCorrespondenceRequestSchema.parse(input);
+      const request = {
+        ...parsed,
+        expiresAt: new Date(parsed.expiresAt).toISOString(),
+      };
       const origin = sender(caller, capability);
       const prior = findKey.get(
         caller.tenantId,
@@ -255,6 +265,15 @@ export const createHostedCorrespondence = (options: {
           ? receipt
           : fail('reply_conflict');
       }
+      const priorOwner = replyOwner.get(
+        host.tenantId,
+        host.hostId,
+        host.incarnation,
+        reply.localReplyId
+      );
+      if (priorOwner && priorOwner.id !== id) {
+        return fail('reply_conflict');
+      }
       return save({ ...receipt, reply });
     }
   );
@@ -304,13 +323,13 @@ export const createHostedCorrespondence = (options: {
       if (!Number.isInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > 10_000) {
         return fail('invalid_wait');
       }
+      signal?.throwIfAborted();
       const deadline = Date.now() + timeoutMs;
       let receipt = owned(caller, capability, id);
       while (receipt.reply === null && Date.now() < deadline) {
-        if (signal?.aborted) {
-          break;
-        }
+        signal?.throwIfAborted();
         await delay(Math.max(0, Math.min(25, deadline - Date.now())));
+        signal?.throwIfAborted();
         receipt = owned(caller, capability, id);
       }
       return { receipt, timedOut: receipt.reply === null };

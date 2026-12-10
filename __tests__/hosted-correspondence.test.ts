@@ -33,10 +33,11 @@ const request = {
 };
 const setup = (database = new Database(':memory:')) => {
   let active = true;
+  let clock = Date.parse('2026-12-10T23:00:00.000Z');
   let currentTarget = target;
   const service = createHostedCorrespondence({
     database,
-    now: () => Date.parse('2026-12-10T23:00:00.000Z'),
+    now: () => clock,
     resolveSender: (caller: typeof principal, capability: string) =>
       active &&
       caller.grantId === principal.grantId &&
@@ -46,6 +47,9 @@ const setup = (database = new Database(':memory:')) => {
     resolveTarget: () => currentTarget,
   });
   return {
+    advance: (value: number) => {
+      clock += value;
+    },
     changeTarget: () => {
       currentTarget = { ...target, bindingGeneration: 2 };
     },
@@ -255,5 +259,78 @@ test('every wait poll rechecks sender authority and rejects a revoked grant', as
     await expect(waiting).rejects.toThrow('sender_unavailable');
   } finally {
     fixture.database.close();
+  }
+});
+
+test('one durable local reply cannot be attached to two operations', () => {
+  const { service, database } = setup();
+  try {
+    const a = service.admit(principal, 'secret-a', request);
+    const b = service.admit(principal, 'secret-a', {
+      ...request,
+      operationKey: 'work-b',
+    });
+    for (const operation of [a, b]) {
+      service.reserve(host, operation.id, target);
+      service.recordReceipt(host, operation.id, {
+        localMessageId: operation.id,
+        receiptReference: 'accepted',
+        state: 'accepted',
+      });
+    }
+    service.recordReply(host, a.id, {
+      body: 'a',
+      localReplyId: 'one-reply',
+      replyToLocalMessageId: a.id,
+    });
+    expect(() =>
+      service.recordReply(host, b.id, {
+        body: 'b',
+        localReplyId: 'one-reply',
+        replyToLocalMessageId: b.id,
+      })
+    ).toThrow('reply_conflict');
+    expect(service.inspect(principal, 'secret-a', b.id).reply).toBeNull();
+  } finally {
+    database.close();
+  }
+});
+
+test('normalizes supported expiry timestamps before queue filtering and idempotency', () => {
+  const { service, database, advance } = setup();
+  try {
+    const input = { ...request, expiresAt: '2026-12-10T23:01:00Z' };
+    const operation = service.admit(principal, 'secret-a', input);
+    expect(operation.expiresAt).toBe('2026-12-10T23:01:00.000Z');
+    advance(60_500);
+    expect(service.pending(host, 10)).toEqual([]);
+    expect(
+      service.admit(principal, 'secret-a', {
+        ...input,
+        expiresAt: operation.expiresAt,
+      }).id
+    ).toBe(operation.id);
+    expect(() => service.reserve(host, operation.id, target)).toThrow(
+      'operation_expired'
+    );
+  } finally {
+    database.close();
+  }
+});
+
+test('an aborted wait preserves admission and reports cancellation', async () => {
+  const { service, database } = setup();
+  try {
+    const operation = service.admit(principal, 'secret-a', request);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      service.wait(principal, 'secret-a', operation.id, 1000, controller.signal)
+    ).rejects.toThrow();
+    expect(service.inspect(principal, 'secret-a', operation.id)).toEqual(
+      operation
+    );
+  } finally {
+    database.close();
   }
 });
