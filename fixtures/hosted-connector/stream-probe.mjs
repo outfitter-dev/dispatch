@@ -115,6 +115,7 @@ try {
     null,
     { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', payload: 'invalid' },
     { id: [randomUUID()], payload: 'invalid-array' },
+    { id: randomUUID(), payload: 'x'.repeat(4097) },
   ]) {
     const response = await fetch(new URL('/hosts/probe/stream', origin), {
       body: JSON.stringify(invalid),
@@ -136,9 +137,9 @@ try {
   const firstReceipt = await post(queued, 'before-connect');
   assert.equal(firstReceipt.receipt.result, 'before-connect');
   for (const payload of [
-    '"'.repeat(4000),
+    '"'.repeat(4096),
     '"'.repeat(4050),
-    '\u0000'.repeat(1300),
+    '\u0000'.repeat(4096),
     'x'.repeat(4096),
   ]) {
     const boundary = await post(randomUUID(), payload);

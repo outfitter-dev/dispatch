@@ -38,7 +38,7 @@ export class StreamMailbox {
     }
     if (request.method === 'POST' && url.pathname === `${path}/stream`) {
       const body = await request.text();
-      if (body.length > 8192) {
+      if (body.length > 32_768) {
         return Response.json({ error: 'Too large' }, { status: 413 });
       }
       let input;
