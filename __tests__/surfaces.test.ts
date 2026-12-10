@@ -1,22 +1,13 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 
 import { deriveToolName } from '@ontrails/mcp';
 import { createCliHarness } from '@ontrails/testing/cli';
 import { createMcpHarness } from '@ontrails/testing/mcp';
 
-import { identityStoreResource } from '../src/services/identity.js';
-import { openIdentityStore } from '../src/store/identity/store.js';
-import type { IdentityStore } from '../src/store/identity/store.js';
 import { app } from '../src/app.js';
+import { openIdentityStore } from '../src/store/identity/store.js';
 import { systemStatus } from '../src/trails/system-status.js';
 import { agentList } from '../src/trails/agent-read.js';
-
-const stores: IdentityStore[] = [];
-afterEach(() => {
-  for (const store of stores.splice(0)) {
-    store.close();
-  }
-});
 
 const expectedStatus = {
   implementationStatus: 'local-messaging',
@@ -50,21 +41,23 @@ describe('system.status surface parity', () => {
 describe('inspection surface parity', () => {
   test('returns the same empty bounded inventory through CLI and MCP', async () => {
     const identity = openIdentityStore(':memory:').unwrap();
-    stores.push(identity);
-    const resources = { [identityStoreResource.id]: identity };
-    const cli = createCliHarness({ graph: app, resources });
-    const mcp = createMcpHarness({ graph: app, resources });
+    const resources = { 'store.identity': identity };
+    try {
+      const cli = createCliHarness({ graph: app, resources });
+      const mcp = createMcpHarness({ graph: app, resources });
+      const cliResult = await cli.run('agent list --limit 5');
+      const mcpResult = await mcp.callTool(
+        deriveToolName(app.name, agentList.id),
+        { limit: 5 }
+      );
 
-    const cliResult = await cli.run('agent list --limit 5');
-    const mcpResult = await mcp.callTool(
-      deriveToolName(app.name, agentList.id),
-      { limit: 5 }
-    );
-
-    expect(cliResult.exitCode).toBe(0);
-    const expected = { agents: [], nextCursor: null };
-    expect(cliResult.json).toEqual(expected);
-    expect(mcpResult.isError).toBe(false);
-    expect(mcpResult.structuredContent).toEqual(expected);
+      expect(cliResult.exitCode).toBe(0);
+      const expected = { agents: [], nextCursor: null };
+      expect(cliResult.json).toEqual(expected);
+      expect(mcpResult.isError).toBe(false);
+      expect(mcpResult.structuredContent).toEqual(expected);
+    } finally {
+      identity.close();
+    }
   });
 });

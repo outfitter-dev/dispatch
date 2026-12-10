@@ -56,7 +56,10 @@ const startWorker = async (port = 0) => {
         durableObjects: {
           PROBE_MAILBOX: { className: 'ProbeMailbox', useSQLite: true },
         },
-        modules: true,
+        modules: ['gateway.mjs', 'stream.mjs'].map((name) => ({
+          path: fileURLToPath(new URL(name, import.meta.url)),
+          type: 'ESModule',
+        })),
         name: 'dispatch-cloud-probe',
         scriptPath: fileURLToPath(new URL('gateway.mjs', import.meta.url)),
       },
