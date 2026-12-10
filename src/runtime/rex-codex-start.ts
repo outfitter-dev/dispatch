@@ -246,6 +246,8 @@ export const buildActorMcpCodexArgs = (
     `mcp_servers.dispatch_next.command=${JSON.stringify(bunBin)}`,
     '-c',
     `mcp_servers.dispatch_next.args=${JSON.stringify([actorMcpBin])}`,
+    '-c',
+    'mcp_servers.dispatch_next.env_vars=["DISPATCH_NEXT_LAUNCH_TOKEN"]',
   ];
   if (databasePath && databasePath.length > 0) {
     args.push(
