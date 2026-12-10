@@ -1,5 +1,5 @@
 const validInvocation = (input) =>
-  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
     input?.id
   ) &&
   typeof input?.payload === 'string' &&
@@ -151,7 +151,7 @@ export class StreamMailbox {
       }
       if (frame.type === 'resume' && !attachment.incarnation) {
         if (
-          !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(
+          !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
             frame.incarnation
           ) ||
           !Number.isSafeInteger(frame.cursor) ||

@@ -29,6 +29,7 @@ export const openInvocationLedger = (path: string, gateway: string) => {
     closeSync(descriptor);
   }
   const database = new Database(path, { strict: true });
+  let stream: ReturnType<typeof createStreamLedger>;
   try {
     database.run(`
       CREATE TABLE IF NOT EXISTS hosted_probes (
@@ -56,12 +57,11 @@ export const openInvocationLedger = (path: string, gateway: string) => {
         })
         .immediate();
     }
+    stream = createStreamLedger(database, gateway);
   } catch (error) {
     database.close();
     throw error;
   }
-
-  const stream = createStreamLedger(database, gateway);
 
   const admit = database.query(
     'INSERT OR IGNORE INTO hosted_probes (gateway, id) VALUES (?, ?)'

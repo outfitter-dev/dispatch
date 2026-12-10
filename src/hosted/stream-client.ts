@@ -113,6 +113,7 @@ export const startHostedStream = (options: {
             ...receipt,
             generation: activeGeneration,
             host: options.host,
+            hostCommittedAt: Date.now(),
             incarnation: ledger.streamIdentity().incarnation,
             type: 'receipt',
             version: 1,
@@ -125,7 +126,11 @@ export const startHostedStream = (options: {
     current.addEventListener('error', () => {
       state = 'unavailable';
     });
-    current.addEventListener('close', () => {
+    current.addEventListener('close', (event) => {
+      if (event.code === 1008) {
+        state = 'held';
+        return;
+      }
       state = 'unavailable';
       if (!stopped) {
         timer = setTimeout(connect, 250);

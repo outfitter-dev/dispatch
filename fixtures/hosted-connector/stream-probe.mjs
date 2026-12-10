@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
+import { StreamMailbox } from './stream.mjs';
+
 const scratch = await mkdtemp(join(tmpdir(), 'dispatch-stream-proof-'));
 const producerToken = process.env.PRODUCER_TOKEN ?? randomUUID();
 const hostToken = process.env.HOST_TOKEN ?? randomUUID();
@@ -42,7 +44,7 @@ const startWorker = async (port) => {
   worker = new Miniflare(config);
   origin = String(await worker.ready);
 };
-const runHost = async () => {
+const runHost = async (settle = 300) => {
   const client = fileURLToPath(
     new URL('../../src/hosted/stream-client.ts', import.meta.url)
   );
@@ -59,7 +61,7 @@ const runHost = async () => {
     },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
-  await delay(300);
+  await delay(settle);
   assert.equal(child.exitCode, null);
 };
 const stopHost = async () => {
@@ -85,6 +87,22 @@ const post = async (id, payload, wait = 1000, fault = '') => {
   return response.json();
 };
 try {
+  const fastReceipt = { id: randomUUID(), result: 'fast', sequence: 1 };
+  const fastMailbox = new StreamMailbox(
+    {
+      storage: {
+        get() {
+          for (const waiter of fastMailbox.waiters.values()) {
+            waiter.resolve(fastReceipt);
+          }
+          return Promise.resolve();
+        },
+      },
+    },
+    {}
+  );
+  assert.deepEqual(await fastMailbox.wait(1, 1000), fastReceipt);
+  assert.equal(fastMailbox.waiters.size, 0);
   if (!staging) {
     await startWorker(0);
   }
@@ -93,10 +111,27 @@ try {
     headers: { authorization: `Bearer ${producerToken}` },
   });
   assert.equal(unauthorized.status, 401);
+  for (const invalid of [
+    null,
+    { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', payload: 'invalid' },
+  ]) {
+    const response = await fetch(new URL('/hosts/probe/stream', origin), {
+      body: JSON.stringify(invalid),
+      headers: { authorization: `Bearer ${producerToken}` },
+      method: 'POST',
+    });
+    assert.equal(response.status, 400);
+  }
   const queued = randomUUID();
   const admitted = await post(queued, 'before-connect', 10);
   assert.equal(admitted.receipt, null);
-  await runHost();
+  await runHost(0);
+  const handover = await Promise.all(
+    Array.from({ length: 8 }, (_, index) =>
+      post(randomUUID(), `handover-${index}`)
+    )
+  );
+  assert.ok(handover.every((value) => value.receipt));
   const firstReceipt = await post(queued, 'before-connect');
   assert.equal(firstReceipt.receipt.result, 'before-connect');
   const samples = [];
@@ -176,7 +211,7 @@ const first=await open();const closed=once(first.socket,'close');const second=aw
   );
   assert.equal(checked.status, 0);
   const reservationCount = JSON.parse(checked.stdout).count;
-  assert.equal(reservationCount, 56);
+  assert.equal(reservationCount, 64);
   samples.sort((a, b) => a - b);
   hostSamples.sort((a, b) => a - b);
   console.log(
@@ -195,12 +230,15 @@ const first=await open();const closed=once(first.socket,'close');const second=aw
         'commit-before-connect',
         'role-auth',
         'warm-echo',
+        'fast-waiter-during-durable-lookup',
         'offline-resume',
         'producer-replay',
         'host-restart',
         'commit-drop',
         'receipt-drop',
         'concurrent-admission',
+        'catchup-admission-race',
+        'invalid-admission-rejected',
         'competing-connection-fenced',
         ...(staging ? [] : ['relay-restart']),
       ],
