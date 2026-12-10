@@ -11,7 +11,7 @@ const principal = { actorId: 'owner', grantId: 'grant', tenantId: 'tenant' };
 const route = {
   bindingGeneration: 1,
   conversationId: 'conversation-a',
-  nativeSessionId: 'session-a',
+  routeFingerprint: 'opaque-route-a',
   state: 'active' as const,
 };
 
@@ -251,7 +251,7 @@ test('a copied marker cannot replace a sibling link or revoke its capability', a
     resolveTarget: (_principal, conversationId) => ({
       ...route,
       conversationId,
-      nativeSessionId: conversationId,
+      routeFingerprint: conversationId,
     }),
   });
   const victim = await links.begin(principal, 'copied-hint', 'victim');

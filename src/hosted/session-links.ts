@@ -10,7 +10,7 @@ export interface HostedLinkPrincipal {
 export interface HostedLinkTarget {
   state: 'active' | 'relink_required';
   conversationId: string;
-  nativeSessionId: string;
+  routeFingerprint: string;
   bindingGeneration: number;
 }
 
@@ -29,7 +29,7 @@ interface LinkRow {
   id: string;
   caller: string;
   conversation: string;
-  native: string;
+  route_fingerprint: string;
   generation: number;
   challenge: string;
   expires: number;
@@ -58,7 +58,7 @@ export const createHostedSessionLinks = (
   );
   database.run(`CREATE TABLE IF NOT EXISTS hosted_session_links (
     id TEXT PRIMARY KEY, caller TEXT NOT NULL, conversation TEXT NOT NULL,
-    native TEXT NOT NULL, generation INTEGER NOT NULL, challenge TEXT NOT NULL UNIQUE,
+    route_fingerprint TEXT NOT NULL, generation INTEGER NOT NULL, challenge TEXT NOT NULL UNIQUE,
     expires INTEGER NOT NULL, delivery TEXT NOT NULL, consumed INTEGER NOT NULL DEFAULT 0,
     capability TEXT UNIQUE, capability_expires INTEGER
   ) STRICT`);
@@ -100,7 +100,7 @@ export const createHostedSessionLinks = (
     if (
       target.state !== 'active' ||
       target.conversationId !== row.conversation ||
-      target.nativeSessionId !== row.native ||
+      target.routeFingerprint !== row.route_fingerprint ||
       target.bindingGeneration !== row.generation
     ) {
       throw new Error('relink_required');
@@ -148,12 +148,12 @@ export const createHostedSessionLinks = (
       }
       const id = randomUUID();
       database.run(
-        'INSERT INTO hosted_session_links (id, caller, conversation, native, generation, challenge, expires, delivery) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO hosted_session_links (id, caller, conversation, route_fingerprint, generation, challenge, expires, delivery) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         [
           id,
           key,
           target.conversationId,
-          target.nativeSessionId,
+          target.routeFingerprint,
           target.bindingGeneration,
           digest(code),
           clock() + challengeLifetime,
@@ -296,7 +296,7 @@ export const createHostedSessionLinks = (
       if (
         target.state !== 'active' ||
         target.conversationId !== conversationId ||
-        !target.nativeSessionId ||
+        !target.routeFingerprint ||
         !Number.isSafeInteger(target.bindingGeneration) ||
         target.bindingGeneration < 1
       ) {
