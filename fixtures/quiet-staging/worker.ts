@@ -11,7 +11,8 @@ import type {
 } from '../../src/hosted/directory.js';
 import type { HostCredential } from '../../src/hosted/host-auth.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { z } from 'zod';
+import { stagingGrantsSchema, resolveStagingGrant } from './grants.js';
+import type { StagingGrant } from './grants.js';
 import { createHostAuthenticator } from '../../src/hosted/host-auth.js';
 import { hostScope } from '../../src/hosted/host-auth.js';
 import { createHostRelay } from '../../src/hosted/host-relay.js';
@@ -22,16 +23,6 @@ import {
   resolveDedicatedDirectorySession,
 } from '../../src/hosted/directory.js';
 
-interface StagingGrant {
-  active: boolean;
-  subject: string;
-  clientId: string;
-  oauthGrantId?: string;
-  tenantId: string;
-  grantId: string;
-  actorId: string;
-  scopes: string[];
-}
 interface Env {
   QUIET: DurableObjectNamespace;
   AUTH_ISSUER: string;
@@ -74,19 +65,7 @@ export class QuietStaging extends DurableObject<Env> {
           .get()!.grants
       );
     this.replaceGrants = (input) => {
-      const grant = z.strictObject({
-        active: z.boolean(),
-        subject: z.string().min(1).max(256),
-        clientId: z.string().min(1).max(2048),
-        oauthGrantId: z.string().min(1).max(256).optional(),
-        tenantId: z.string().min(1).max(256),
-        grantId: z.string().min(1).max(256),
-        actorId: z.string().min(1).max(256),
-        scopes: z
-          .array(z.string().regex(/^dispatch:[a-z][a-z0-9:-]{0,127}$/))
-          .max(100),
-      });
-      const values = z.array(grant).max(100).parse(input);
+      const values = stagingGrantsSchema.parse(input);
       const keys = values.map((value) =>
         JSON.stringify([value.subject, value.clientId, value.oauthGrantId])
       );
@@ -240,19 +219,7 @@ export class QuietStaging extends DurableObject<Env> {
       issuer: env.AUTH_ISSUER,
       audience: env.MCP_AUDIENCE,
       jwksUrl: env.AUTH_JWKS_URL,
-      resolveGrant: async (identity) => {
-        const current = grants().filter(
-          (grant) =>
-            grant.active === true &&
-            grant.subject === identity.subject &&
-            grant.clientId === identity.clientId &&
-            (!grant.oauthGrantId ||
-              grant.oauthGrantId === identity.oauthGrantId)
-        );
-        if (current.length !== 1) return null;
-        const { tenantId, grantId, actorId, scopes } = current[0]!;
-        return { tenantId, grantId, actorId, scopes };
-      },
+      resolveGrant: async (identity) => resolveStagingGrant(grants(), identity),
     });
     this.service = createQuietMcp({
       issuer: env.AUTH_ISSUER,
