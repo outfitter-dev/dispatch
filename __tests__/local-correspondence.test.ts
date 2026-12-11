@@ -240,6 +240,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       remoteDatabase.close();
       rmSync(directory, { force: true, recursive: true });
     },
+    codexPath,
     controls,
     get database() {
       return identity.databaseConnection();
@@ -372,7 +373,7 @@ test('local grant denial rejects before reservation and revocation prevents nati
     await context.adapter.flush();
     expect(context.controls.nativeCalls).toBe(0);
     expect(context.inspect(queued.receipt.id).providerReceipt?.state).toBe(
-      'unknown'
+      'rejected'
     );
   } finally {
     context.close();
@@ -447,7 +448,14 @@ test('interrupted submitting state is reconciled without a fresh native call', a
   const context = setup();
   try {
     const envelope = context.request('A');
-    await context.adapter.admit(envelope);
+    const admission = await context.adapter.admit(envelope);
+    const [attempt] = context.inbox
+      .listAttempts(admission.localMessageId ?? '')
+      .unwrap();
+    if (!attempt) {
+      throw new Error('missing_test_attempt');
+    }
+    context.inbox.beginSubmission(attempt.id).unwrap();
     context.database.run(
       "UPDATE hosted_local_correspondence SET state='submitting' WHERE operation_id=?",
       [envelope.receipt.id]
@@ -457,6 +465,8 @@ test('interrupted submitting state is reconciled without a fresh native call', a
     expect(context.inspect(envelope.receipt.id).providerReceipt?.state).toBe(
       'unknown'
     );
+    const next = await context.adapter.admit(context.request('B'));
+    expect(next.state).toBe('held');
   } finally {
     context.close();
   }
@@ -756,6 +766,42 @@ test('unknown reconciliation and definitive sibling evidence do not clear a reci
     expect(context.inspect(original.receipt.id).providerReceipt?.state).toBe(
       'unknown'
     );
+  } finally {
+    context.close();
+  }
+});
+
+test('missing executable records no submission and releases later work without retrying the original', async () => {
+  const context = setup(true);
+  try {
+    const executable = readFileSync(context.codexPath, 'utf-8');
+    rmSync(context.codexPath);
+    const original = context.request('A');
+    const admitted = await context.adapter.admit(original);
+    await context.adapter.flush();
+    expect(context.actualNativeCalls()).toBe(0);
+    expect(context.inspect(original.receipt.id).providerReceipt?.state).toBe(
+      'rejected'
+    );
+    const [attempt] = context.inbox
+      .listAttempts(admitted.localMessageId ?? '')
+      .unwrap();
+    expect(attempt?.status).toBe('reserved');
+    writeFileSync(context.codexPath, executable, { mode: 0o700 });
+    const resumed = context.reopen();
+    const next = context.request('B');
+    const nextAdmission = await resumed.admit(next);
+    expect(nextAdmission.state).toBe('admitted');
+    await resumed.flush();
+    expect(context.actualNativeCalls()).toBe(1);
+    expect(context.inspect(original.receipt.id).providerReceipt?.state).toBe(
+      'rejected'
+    );
+    expect(context.inspect(next.receipt.id).providerReceipt?.state).toBe(
+      'accepted'
+    );
+    await context.reopen().flush();
+    expect(context.actualNativeCalls()).toBe(1);
   } finally {
     context.close();
   }
