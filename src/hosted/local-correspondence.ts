@@ -1,0 +1,378 @@
+import { createHash } from 'node:crypto';
+
+import type {
+  HostedCorrespondenceEnvelope,
+  HostedCorrespondenceRejectionReason,
+  HostedProviderReceipt,
+} from './correspondence-types.js';
+import {
+  hostedCorrespondenceEnvelopeSchema,
+  hostedCorrespondenceReplySchema,
+  hostedProviderReceiptSchema,
+} from './correspondence-types.js';
+import { hostScope } from './host-auth.js';
+import type { HostAdmission } from './host-queue.js';
+import {
+  createLocalCorrespondenceAuthority,
+  LocalCorrespondencePolicyError,
+} from './local-correspondence-authority.js';
+import {
+  createLocalCorrespondenceStore,
+  localIntentDigest,
+} from './local-correspondence-store.js';
+import type { LocalCorrespondenceRow } from './local-correspondence-store.js';
+import type { LocalCorrespondenceOptions } from './local-correspondence-types.js';
+
+export type {
+  LocalCorrespondenceOptions,
+  LocalCorrespondenceGateway,
+} from './local-correspondence-types.js';
+
+/** Local inbox admission commits before native work. The native adapter retains its own attempt ledger. */
+export const createLocalCorrespondenceHost = (
+  options: LocalCorrespondenceOptions
+) => {
+  const database = options.identity.databaseConnection();
+  const scope = hostScope(options.host);
+  const store = createLocalCorrespondenceStore(database, scope);
+  const authority = createLocalCorrespondenceAuthority(options);
+  const key = (id: string) =>
+    createHash('sha256')
+      .update(JSON.stringify([scope, id]))
+      .digest('hex');
+  const reference = (id: string) => `host-admission:${key(id)}`;
+  const operationKey = (id: string) => `hosted-delivery:${key(id)}`;
+  const prior = (envelope: HostedCorrespondenceEnvelope) => {
+    const row = store.find(envelope.receipt.id);
+    if (row && row.digest !== localIntentDigest(envelope)) {
+      throw new Error('operation_conflict');
+    }
+    return row;
+  };
+  const savedAdmission = (row: LocalCorrespondenceRow) =>
+    JSON.parse(row.admission) as HostAdmission;
+  const saveOutcome = database.transaction(
+    (
+      envelope: HostedCorrespondenceEnvelope,
+      state: 'held' | 'rejected',
+      reason: HostedCorrespondenceRejectionReason | null
+    ) => {
+      const existing = prior(envelope);
+      if (existing) {
+        return savedAdmission(existing);
+      }
+      const admission: HostAdmission = {
+        localMessageId: null,
+        reference: reference(envelope.receipt.id),
+        state,
+      };
+      store.insert(envelope, admission, null, null, reason);
+      return admission;
+    }
+  );
+  const admitLocal = database.transaction(
+    (envelope: HostedCorrespondenceEnvelope) => {
+      const existing = prior(envelope);
+      if (existing) {
+        return savedAdmission(existing);
+      }
+      const verified = authority(envelope);
+      if (store.hasEarlierUncertain(verified.binding.conversationId)) {
+        const held: HostAdmission = {
+          localMessageId: null,
+          reference: reference(envelope.receipt.id),
+          state: 'held',
+        };
+        store.insert(
+          envelope,
+          held,
+          verified.senderId,
+          verified.binding.conversationId,
+          null
+        );
+        store.noteError(envelope.receipt.id, 'conversation_held');
+        return held;
+      }
+      const message = options.inbox
+        .sendInCurrentTransaction({
+          activation: 'request_delivery',
+          body: envelope.receipt.body,
+          expectedRecipientBindingGeneration:
+            envelope.receipt.target.bindingGeneration,
+          hostId: options.host.hostId,
+          idempotencyKey: `hosted:${key(envelope.receipt.id)}`,
+          recipientProvider: verified.binding.provider,
+          recipientReference: verified.binding.conversationId,
+          senderActorId: verified.senderId,
+        })
+        .unwrap();
+      const attempt = options.inbox
+        .reserveAttempt({
+          idempotencyKey: operationKey(envelope.receipt.id),
+          messageId: message.id,
+          scope: verified.attemptScope,
+        })
+        .unwrap();
+      const admission: HostAdmission = {
+        localMessageId: message.id,
+        reference: reference(envelope.receipt.id),
+        state: 'admitted',
+      };
+      store.insert(
+        envelope,
+        admission,
+        verified.senderId,
+        verified.binding.conversationId,
+        null,
+        {
+          id: attempt.id,
+          key: attempt.idempotencyKey,
+          scope: attempt.attemptScope,
+        }
+      );
+      return admission;
+    }
+  );
+  const assertCurrent = async (
+    envelope: HostedCorrespondenceEnvelope,
+    row: LocalCorrespondenceRow
+  ) => {
+    await options.gateway.authorize(envelope.receipt.id);
+    const verified = authority(envelope);
+    if (
+      verified.senderId !== row.sender_id ||
+      verified.binding.conversationId !== row.recipient_id
+    ) {
+      throw new LocalCorrespondencePolicyError('authority_denied');
+    }
+  };
+  const recoveredReceipt = (
+    row: LocalCorrespondenceRow
+  ): HostedProviderReceipt => {
+    const admission = savedAdmission(row);
+    if (!admission.localMessageId) {
+      throw new Error('local_message_unavailable');
+    }
+    if (!row.attempt_id || !row.attempt_key || !row.attempt_scope) {
+      throw new Error('local_attempt_unavailable');
+    }
+    const attempt = options.inbox.getAttempt(row.attempt_id).unwrap();
+    if (
+      attempt.messageId !== admission.localMessageId ||
+      attempt.idempotencyKey !== row.attempt_key ||
+      attempt.attemptScope !== row.attempt_scope
+    ) {
+      throw new Error('local_attempt_conflict');
+    }
+    let state: HostedProviderReceipt['state'] = 'unknown';
+    if (attempt.status === 'accepted_pending') {
+      state = 'accepted';
+    }
+    if (attempt.status === 'rejected') {
+      state = 'rejected';
+    }
+    return {
+      localMessageId: admission.localMessageId,
+      receiptReference: attempt.id,
+      state,
+    };
+  };
+  const submit = async (
+    envelope: HostedCorrespondenceEnvelope,
+    row: LocalCorrespondenceRow
+  ) => {
+    const admission = savedAdmission(row);
+    if (!admission.localMessageId || !row.attempt_key || !row.attempt_scope) {
+      throw new Error('local_attempt_unavailable');
+    }
+    if (!store.start(row.operation_id)) {
+      return;
+    }
+    try {
+      await assertCurrent(envelope, row);
+      const receipt = hostedProviderReceiptSchema.parse(
+        await options.submit({
+          assertCurrent: () => assertCurrent(envelope, row),
+          attemptScope: row.attempt_scope,
+          idempotencyKey: row.attempt_key,
+          localMessageId: admission.localMessageId,
+        })
+      );
+      if (receipt.localMessageId !== admission.localMessageId) {
+        throw new Error('receipt_lineage_mismatch');
+      }
+    } catch {
+      store.noteError(row.operation_id, 'provider_reconciliation_pending');
+    }
+    store.receipt(row.operation_id, JSON.stringify(recoveredReceipt(row)));
+  };
+  const upload = async (row: LocalCorrespondenceRow) => {
+    if (row.rejection && row.rejection_uploaded === 0) {
+      await options.gateway.reject(
+        row.operation_id,
+        row.rejection as HostedCorrespondenceRejectionReason
+      );
+      store.rejectionUploaded(row.operation_id);
+      store.noteError(row.operation_id, null);
+    }
+    if (!row.receipt) {
+      return;
+    }
+    const receipt = hostedProviderReceiptSchema.parse(JSON.parse(row.receipt));
+    if (row.receipt_uploaded === 0) {
+      await options.gateway.recordReceipt(row.operation_id, receipt);
+      store.receiptUploaded(row.operation_id);
+      store.noteError(row.operation_id, null);
+    }
+    if (
+      receipt.state === 'rejected' ||
+      row.reply_uploaded === 1 ||
+      !row.sender_id
+    ) {
+      return;
+    }
+    let { reply } = row;
+    if (reply === null) {
+      const found = options.inbox
+        .listInbox(row.sender_id)
+        .unwrap()
+        .find(
+          (message) =>
+            message.replyTo === receipt.localMessageId &&
+            message.senderActorId === row.recipient_id &&
+            message.recipientActorId === row.sender_id &&
+            message.hostId === options.host.hostId
+        );
+      if (!found) {
+        return;
+      }
+      reply = JSON.stringify(
+        hostedCorrespondenceReplySchema.parse({
+          body: found.body,
+          localReplyId: found.id,
+          replyToLocalMessageId: found.replyTo,
+        })
+      );
+      store.reply(row.operation_id, reply);
+    }
+    await options.gateway.recordReply(
+      row.operation_id,
+      hostedCorrespondenceReplySchema.parse(JSON.parse(reply))
+    );
+    store.replyUploaded(row.operation_id);
+  };
+  let flushing: Promise<void> | null = null;
+  let cursor = 0;
+  const flush = async () => {
+    let rows = store.list(cursor);
+    if (rows.length === 0) {
+      cursor = 0;
+      rows = store.list(cursor);
+    }
+    for (const row of rows) {
+      cursor = row.ordinal;
+      try {
+        const envelope = hostedCorrespondenceEnvelopeSchema.parse(
+          JSON.parse(row.envelope)
+        );
+        if (row.state === 'admitted') {
+          await submit(envelope, row);
+        } else if (row.state === 'submitting' && row.receipt === null) {
+          store.receipt(
+            row.operation_id,
+            JSON.stringify(recoveredReceipt(row))
+          );
+        }
+        const current = store.find(row.operation_id);
+        if (current) {
+          await upload(current);
+        }
+      } catch {
+        store.noteError(row.operation_id, 'recovery_pending');
+      }
+    }
+  };
+  return {
+    async admit(input: HostedCorrespondenceEnvelope): Promise<HostAdmission> {
+      const envelope = hostedCorrespondenceEnvelopeSchema.parse(input);
+      const existing = prior(envelope);
+      if (existing) {
+        return savedAdmission(existing);
+      }
+      try {
+        authority(envelope);
+      } catch (error) {
+        if (!(error instanceof LocalCorrespondencePolicyError)) {
+          throw error;
+        }
+        let state: 'held' | 'rejected' = 'rejected';
+        try {
+          await options.gateway.reject(envelope.receipt.id, error.reason);
+        } catch {
+          state = 'held';
+        }
+        const outcome = saveOutcome.immediate(envelope, state, error.reason);
+        if (state === 'rejected') {
+          store.rejectionUploaded(envelope.receipt.id);
+        }
+        return outcome;
+      }
+      try {
+        await options.gateway.reserve(
+          envelope.receipt.id,
+          envelope.receipt.target
+        );
+      } catch (error) {
+        if (
+          !(error instanceof Error) ||
+          error.message !== 'host_request_rejected'
+        ) {
+          throw error;
+        }
+        const held = saveOutcome.immediate(envelope, 'held', null);
+        store.noteError(envelope.receipt.id, 'host_request_rejected');
+        return held;
+      }
+      try {
+        return admitLocal.immediate(envelope);
+      } catch (error) {
+        if (!(error instanceof LocalCorrespondencePolicyError)) {
+          throw error;
+        }
+        const held = saveOutcome.immediate(envelope, 'held', null);
+        store.noteError(envelope.receipt.id, error.reason);
+        return held;
+      }
+    },
+    async flush() {
+      if (flushing) {
+        await flushing;
+        return;
+      }
+      const running = flush();
+      flushing = running;
+      try {
+        await running;
+      } finally {
+        if (flushing === running) {
+          flushing = null;
+        }
+      }
+    },
+    inspect(id: string) {
+      const row = store.find(id);
+      return row
+        ? {
+            admission: savedAdmission(row),
+            lastError: row.last_error,
+            providerState: row.receipt
+              ? hostedProviderReceiptSchema.parse(JSON.parse(row.receipt)).state
+              : null,
+            receiptUploaded: row.receipt_uploaded === 1,
+            replyUploaded: row.reply_uploaded === 1,
+            state: row.state,
+          }
+        : null;
+    },
+  };
+};

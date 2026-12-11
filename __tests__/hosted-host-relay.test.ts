@@ -1,0 +1,183 @@
+import { Database } from 'bun:sqlite';
+import { expect, test } from 'bun:test';
+import { createHash, randomUUID } from 'node:crypto';
+
+import { createHostedCorrespondence } from '../src/hosted/correspondence.js';
+import { createHostAuthenticator } from '../src/hosted/host-auth.js';
+import { startCorrespondenceHost } from '../src/hosted/host-client.js';
+import { createHostGateway } from '../src/hosted/host-gateway.js';
+import { createHostRelay } from '../src/hosted/host-relay.js';
+import type { HostedCorrespondenceEnvelope } from '../src/hosted/correspondence-types.js';
+import type { HostSession } from '../src/hosted/host-auth.js';
+import type { HostAdmission } from '../src/hosted/host-queue.js';
+
+const wait = async (predicate: () => boolean) => {
+  const deadline = Date.now() + 5000;
+  while (!predicate() && Date.now() < deadline) {
+    await Bun.sleep(10);
+  }
+  expect(predicate()).toBe(true);
+};
+
+test('actual host socket recovers lost admission ACK and uploads scoped receipt/reply once', async () => {
+  const database = new Database(':memory:');
+  const host = { hostId: 'studio', incarnation: 'first', tenantId: 'tenant' };
+  const token = randomUUID();
+  const authenticate = createHostAuthenticator(() => [
+    {
+      expiresAt: Date.now() + 60_000,
+      host,
+      tokenHash: createHash('sha256').update(token).digest('hex'),
+    },
+  ]);
+  const caller = {
+    actorId: 'actor',
+    grantId: 'grant',
+    sessionMarker: 'marker',
+    tenantId: 'tenant',
+  };
+  const target = {
+    bindingGeneration: 1,
+    contractHash: 'contract',
+    hostId: host.hostId,
+    hostIncarnation: host.incarnation,
+    id: 'target',
+    routeFingerprint: 'a'.repeat(64),
+  };
+  let active = true;
+  const mailbox = createHostedCorrespondence({
+    database,
+    resolveSender: () => ({ conversationId: 'origin' }),
+    resolveTarget: () => target,
+  });
+  const receipt = mailbox.admit(caller, 'capability', {
+    body: 'bounded message',
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    operationKey: 'one',
+    targetId: target.id,
+  });
+  const relay = createHostRelay({
+    authenticate,
+    authorizeOperation: () => active,
+    database,
+    isHostCurrent: () => true,
+    mailbox,
+    publishDirectory: () => ({}),
+  });
+  interface SocketData {
+    connection: ReturnType<typeof relay.accept> | null;
+    session: HostSession;
+  }
+  let lost = false;
+  const server = Bun.serve<SocketData>({
+    fetch(request, instance) {
+      if (new URL(request.url).pathname === '/hosts/studio/connect') {
+        const session = authenticate(request);
+        if (!session) {
+          return new Response(null, { status: 401 });
+        }
+        if (
+          instance.upgrade(request, { data: { connection: null, session } })
+        ) {
+          return;
+        }
+        return new Response(null, { status: 400 });
+      }
+      return relay.fetch(request);
+    },
+    hostname: '127.0.0.1',
+    port: 0,
+    websocket: {
+      close(socket) {
+        socket.data.connection?.close();
+      },
+      message(socket, message) {
+        const text = String(message);
+        if (!lost && JSON.parse(text).type === 'admitted') {
+          lost = true;
+          socket.close(1012, 'Drop before commit');
+          return;
+        }
+        socket.data.connection?.receive(text);
+      },
+      open(socket) {
+        socket.data.connection = relay.accept(socket.data.session, socket);
+      },
+    },
+  });
+  const gateway = createHostGateway({
+    hostId: host.hostId,
+    origin: server.url.origin,
+    token,
+  });
+  const admissions = new Map<string, HostAdmission>();
+  let nativeSubmissions = 0;
+  let submitted = false;
+  let uploaded = false;
+  const local = {
+    async admit(envelope: HostedCorrespondenceEnvelope) {
+      const prior = admissions.get(envelope.receipt.id);
+      if (prior) {
+        return prior;
+      }
+      await gateway.reserve(envelope.receipt.id, envelope.receipt.target);
+      const admission: HostAdmission = {
+        localMessageId: 'local-original',
+        reference: 'local-map',
+        state: 'admitted',
+      };
+      admissions.set(envelope.receipt.id, admission);
+      return admission;
+    },
+    async flush() {
+      if (!admissions.size || uploaded) {
+        return;
+      }
+      try {
+        if (!submitted) {
+          await gateway.authorize(receipt.id);
+          nativeSubmissions += 1;
+          submitted = true;
+        }
+        await gateway.recordReceipt(receipt.id, {
+          localMessageId: 'local-original',
+          receiptReference: 'native-attempt',
+          state: 'accepted',
+        });
+        await gateway.recordReply(receipt.id, {
+          body: 'exact reply',
+          localReplyId: 'local-reply',
+          replyToLocalMessageId: 'local-original',
+        });
+        uploaded = true;
+      } catch {
+        // Retry only the upload with the same local evidence.
+      }
+    },
+  };
+  const client = startCorrespondenceHost({ gateway, local });
+  try {
+    await wait(() => uploaded);
+    expect(lost).toBe(true);
+    expect(admissions.size).toBe(1);
+    expect(nativeSubmissions).toBe(1);
+    expect(mailbox.inspect(caller, 'capability', receipt.id).reply?.body).toBe(
+      'exact reply'
+    );
+    await expect(
+      gateway.recordReply(receipt.id, {
+        body: 'wrong',
+        localReplyId: 'foreign',
+        replyToLocalMessageId: 'other',
+      })
+    ).rejects.toThrow('host_request_rejected');
+    active = false;
+    await expect(gateway.authorize(receipt.id)).rejects.toThrow(
+      'host_request_rejected'
+    );
+  } finally {
+    await client.stop();
+    await server.stop(true);
+    database.close();
+  }
+});
