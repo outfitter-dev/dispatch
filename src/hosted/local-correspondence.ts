@@ -168,7 +168,7 @@ export const createLocalCorrespondenceHost = (
     if (attempt.status === 'accepted_pending') {
       state = 'accepted';
     }
-    // A reserved attempt has not crossed the native claim boundary. Finalize
+    // A reserved attempt has never entered the native submission claim. Finalize
     // hosted work as no submission; never convert preclaim failure to ambiguity
     // or retry it after a later reconnect. The frozen reservation stays owned.
     if (attempt.status === 'rejected' || attempt.status === 'reserved') {
