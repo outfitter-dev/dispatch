@@ -1,0 +1,180 @@
+import { z } from 'zod';
+
+import {
+  getClaudeProjectTarget,
+  CLAUDE_PROJECT_PROFILE,
+} from '../delivery/claude-project-targets.js';
+import type { CoordinatorResolver } from '../delivery/claude-project.js';
+import type { IdentityStore } from '../store/identity/store.js';
+import type { RuntimeBinding } from '../store/identity/types.js';
+import { InboxStore } from '../store/inbox/store.js';
+import { createStudioDirectorySource } from './directory-source.js';
+import { hostIdentitySchema } from './host-auth.js';
+import { startCorrespondenceHost } from './host-client.js';
+import { createHostGateway } from './host-gateway.js';
+import { claimLocalHostOwner } from './host-owner.js';
+import { createLocalCorrespondenceHost } from './local-correspondence.js';
+import { createCorrespondenceNativeSubmit } from './native-correspondence-submit.js';
+
+const identifier = z.string().min(1).max(256);
+export const configuredHostSchema = z.strictObject({
+  claudePath: z.string().min(1),
+  codexPath: z.string().min(1).optional(),
+  expectedContractHash: z.string().regex(/^[a-f0-9]{64}$/),
+  gatewayOrigin: z.url(),
+  host: hostIdentitySchema,
+  senderMappings: z
+    .array(
+      z.strictObject({
+        actorId: identifier,
+        grantId: identifier,
+        originConversationId: identifier,
+        senderActorId: identifier,
+        tenantId: identifier,
+      })
+    )
+    .max(100),
+});
+const inspectThreadRoute = (
+  identity: IdentityStore,
+  binding: RuntimeBinding
+): 'active' | 'relink_required' => {
+  if (binding.provider === 'codex' && binding.profileKey === 'default') {
+    return 'active';
+  }
+  if (
+    binding.provider !== 'claude' ||
+    binding.profileKey !== CLAUDE_PROJECT_PROFILE
+  ) {
+    return 'relink_required';
+  }
+  const result = getClaudeProjectTarget(identity, binding.conversationId);
+  if (result.isErr()) {
+    return 'relink_required';
+  }
+  const target = result.value;
+  return target.state === 'active' &&
+    target.role === 'thread' &&
+    target.hostId === binding.hostId &&
+    target.bindingGeneration === binding.generation &&
+    target.nativeSessionId === binding.nativeConversationId
+    ? 'active'
+    : 'relink_required';
+};
+
+/** Studio and staging launch this same composition against explicit operator-owned enrollment. */
+export const startConfiguredCorrespondenceHost = async (options: {
+  configuration: z.infer<typeof configuredHostSchema>;
+  identity: IdentityStore;
+  token: string;
+  inspectRoute?: (binding: RuntimeBinding) => 'active' | 'relink_required';
+  resolveCoordinator?: CoordinatorResolver;
+}) => {
+  const configuration = configuredHostSchema.parse(options.configuration);
+  const { host } = configuration;
+  const { identity } = options;
+  const releaseOwner = claimLocalHostOwner(identity.databaseConnection(), host);
+  try {
+    const inbox = new InboxStore(identity);
+    const directory = createStudioDirectorySource(
+      identity,
+      { contractHash: configuration.expectedContractHash, ...host },
+      options.inspectRoute ??
+        ((binding) => inspectThreadRoute(identity, binding))
+    );
+    const gateway = createHostGateway({
+      hostId: host.hostId,
+      origin: configuration.gatewayOrigin,
+      token: options.token,
+    });
+    const submit = createCorrespondenceNativeSubmit({
+      claudePath: configuration.claudePath,
+      codexPath: configuration.codexPath,
+      hostId: host.hostId,
+      identity,
+      inbox,
+      resolveCoordinator: options.resolveCoordinator,
+    });
+    const local = createLocalCorrespondenceHost({
+      expectedContractHash: configuration.expectedContractHash,
+      gateway,
+      host,
+      identity,
+      inbox,
+      resolveSender(envelope) {
+        const mappings = configuration.senderMappings.filter(
+          (mapping) =>
+            mapping.tenantId === envelope.tenantId &&
+            mapping.grantId === envelope.grantId &&
+            mapping.actorId === envelope.actorId &&
+            mapping.originConversationId ===
+              envelope.receipt.originConversationId
+        );
+        return mappings.length === 1
+          ? (mappings[0]?.senderActorId ?? null)
+          : null;
+      },
+      resolveTarget(envelope) {
+        const { target } = envelope.receipt;
+        return directory.resolveLocalTarget(
+          {
+            actorId: envelope.actorId,
+            grantId: envelope.grantId,
+            tenantId: envelope.tenantId,
+          },
+          target.id,
+          target.bindingGeneration,
+          target.routeFingerprint
+        );
+      },
+      submit,
+    });
+    await gateway.publishDirectory(directory.publish(Date.now()));
+    const client = startCorrespondenceHost({ gateway, local });
+    let stopped = false;
+    let publication: Promise<void> | undefined;
+    let directoryState = 'current';
+    let publishing = false;
+    const publish = async () => {
+      publishing = true;
+      try {
+        await gateway.publishDirectory(directory.publish(Date.now()));
+        directoryState = 'current';
+      } catch {
+        directoryState = 'unavailable';
+      } finally {
+        publishing = false;
+      }
+    };
+    const timer = setInterval(() => {
+      if (!stopped && !publishing) {
+        publication = publish();
+      }
+    }, 60_000);
+    return {
+      directory,
+      inspect: local.inspect,
+      status: () => ({
+        ...client.status(),
+        directory: directoryState,
+        hostId: host.hostId,
+      }),
+      async stop() {
+        if (stopped) {
+          return;
+        }
+        stopped = true;
+        clearInterval(timer);
+        try {
+          await client.stop();
+          await publication;
+        } finally {
+          releaseOwner();
+        }
+      },
+    };
+  } catch (error) {
+    releaseOwner();
+    throw error;
+  }
+};

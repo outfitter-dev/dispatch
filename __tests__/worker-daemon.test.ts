@@ -345,6 +345,50 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
       expect(tick5.autoDelivered).toBe(0);
       expect(deliveredPrompts).toHaveLength(1);
 
+      // A rejected hosted attempt stays with the host's grant-aware recovery owner.
+      const hosted = inbox
+        .send({
+          activation: 'request_delivery',
+          body: 'Hosted request',
+          hostId: host.id,
+          idempotencyKey: 'hosted-message',
+          recipientReference: worker.canonicalConversationId,
+          senderActorId: coordinator.canonicalConversationId,
+        })
+        .unwrap();
+      const hostedAttempt = inbox
+        .reserveAttempt({
+          idempotencyKey: 'hosted-attempt',
+          messageId: hosted.id,
+          scope: 'codex-native-queue',
+        })
+        .unwrap();
+      inbox.beginSubmission(hostedAttempt.id).unwrap();
+      inbox
+        .recordRejected({
+          attemptId: hostedAttempt.id,
+          provenance: { kind: 'native_tool', reference: 'test:rejected' },
+        })
+        .unwrap();
+      const database = identity.databaseConnection();
+      database.run(
+        'CREATE TABLE hosted_local_correspondence(admission TEXT NOT NULL) STRICT'
+      );
+      database.run(
+        'INSERT INTO hosted_local_correspondence(admission) VALUES (?)',
+        [
+          JSON.stringify({
+            localMessageId: hosted.id,
+            reference: 'mapped',
+            state: 'admitted',
+          }),
+        ]
+      );
+      const hostedTick = await daemon.runTick();
+      expect(hostedTick.autoDelivered).toBe(0);
+      expect(deliveredPrompts).toHaveLength(1);
+      expect(inbox.listAttempts(hosted.id).unwrap()).toHaveLength(1);
+
       // Informational Claude notification (agent_completed) does NOT mark blocked.
       const claudeWorker = registerAgent(identity, {
         hostId: host.id,
