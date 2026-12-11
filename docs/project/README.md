@@ -49,6 +49,7 @@ Start with [Project status](status.md), then use:
 - [Stable identity store](identity-store.md) for DIS-99 schema, reference rules,
   resource path, and generation semantics.
 - [Hosted transport fixture](../../fixtures/hosted-connector/README.md) covers the outbound Dispatch server, local approval socket, and Cloudflare transport proof.
+- [Quiet correspondence staging](../../fixtures/quiet-staging/README.md) composes the authenticated MCP, persisted mailbox, scoped directory and real host relay for disposable acceptance runs.
 - [Architecture](architecture.md) for the proposed product, identity, storage,
   messaging, station, import, and delivery model.
 - [Hook capability map](hook-capability-map.md) for current Claude/Codex event
