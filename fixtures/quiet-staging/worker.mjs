@@ -4,17 +4,12 @@ import { createHostedSessionLinks } from '../../src/hosted/session-links.js';
 import { createHostedCorrespondence } from '../../src/hosted/correspondence.js';
 import { createHostedJwtVerifier } from '../../src/hosted/jwt.js';
 import { createQuietMcp } from '../../src/hosted/quiet-mcp.js';
-import type {
-  DirectoryAuthority,
-  DirectoryPublication,
-  DirectoryScope,
-} from '../../src/hosted/directory.js';
-import type { HostCredential } from '../../src/hosted/host-auth.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { stagingGrantsSchema, resolveStagingGrant } from './grants.js';
-import type { StagingGrant } from './grants.js';
-import { createHostAuthenticator } from '../../src/hosted/host-auth.js';
-import { hostScope } from '../../src/hosted/host-auth.js';
+import {
+  createHostAuthenticator,
+  hostScope,
+} from '../../src/hosted/host-auth.js';
 import { createHostRelay } from '../../src/hosted/host-relay.js';
 import {
   acceptDirectorySnapshot,
@@ -23,96 +18,86 @@ import {
   resolveDedicatedDirectorySession,
 } from '../../src/hosted/directory.js';
 
-interface Env {
-  QUIET: DurableObjectNamespace;
-  AUTH_ISSUER: string;
-  AUTH_JWKS_URL: string;
-  MCP_AUDIENCE: string;
-  GRANTS_JSON: string;
-  HOST_CREDENTIALS_JSON: string;
-  DIRECTORY_AUTHORITIES_JSON: string;
-  OPERATOR_TOKEN_HASH?: string;
-}
-
-export class QuietStaging extends DurableObject<Env> {
-  private service: ReturnType<typeof createQuietMcp>;
-  private relay: ReturnType<typeof createHostRelay>;
-  private replaceGrants: (input: unknown) => void;
-  private authenticateHost: ReturnType<typeof createHostAuthenticator>;
-  constructor(ctx: DurableObjectState, env: Env) {
+const read = (value) => JSON.parse(value || '[]');
+const scopeFor = ({ tenantId, grantId, actorId }) => ({
+  actorId,
+  grantId,
+  tenantId,
+});
+export class QuietStaging extends DurableObject {
+  service;
+  relay;
+  replaceGrants;
+  authenticateHost;
+  constructor(ctx, env) {
     super(ctx, env);
     const db = durableObjectDatabase(ctx.storage);
     db.run(
       'CREATE TABLE IF NOT EXISTS staging_directory (host TEXT PRIMARY KEY, publication TEXT NOT NULL) STRICT'
     );
-    const read = <T>(value: string | undefined): T[] =>
-      JSON.parse(value || '[]');
-    const authorities = () =>
-      read<DirectoryAuthority>(env.DIRECTORY_AUTHORITIES_JSON);
-    const credentials = () => read<HostCredential>(env.HOST_CREDENTIALS_JSON);
+    const authorities = () => read(env.DIRECTORY_AUTHORITIES_JSON);
+    const credentials = () => read(env.HOST_CREDENTIALS_JSON);
     db.run(
       'CREATE TABLE IF NOT EXISTS staging_grants (id INTEGER PRIMARY KEY CHECK(id = 1), grants TEXT NOT NULL) STRICT'
     );
     db.run('INSERT OR IGNORE INTO staging_grants(id, grants) VALUES (1, ?)', [
       env.GRANTS_JSON || '[]',
     ]);
-    const grants = (): StagingGrant[] =>
+    const grants = () =>
       JSON.parse(
-        db
-          .query<{ grants: string }>(
-            'SELECT grants FROM staging_grants WHERE id = 1'
-          )
-          .get()!.grants
+        db.query('SELECT grants FROM staging_grants WHERE id = 1').get().grants
       );
     this.replaceGrants = (input) => {
       const values = stagingGrantsSchema.parse(input);
       const keys = values.map((value) =>
         JSON.stringify([value.subject, value.clientId, value.oauthGrantId])
       );
-      if (new Set(keys).size !== keys.length)
+      if (new Set(keys).size !== keys.length) {
         throw new Error('duplicate_grant_identity');
+      }
       db.run('UPDATE staging_grants SET grants = ? WHERE id = 1', [
         JSON.stringify(values),
       ]);
     };
-    const publications = (): DirectoryPublication[] =>
+    const publications = () =>
       db
-        .query<{ publication: string }>(
-          'SELECT publication FROM staging_directory'
-        )
+        .query('SELECT publication FROM staging_directory')
         .all()
         .map((row) => JSON.parse(row.publication));
-    const scopeFor = ({
-      tenantId,
-      grantId,
-      actorId,
-    }: DirectoryScope): DirectoryScope => ({ tenantId, grantId, actorId });
-    const target = (principal: DirectoryScope, id: string) =>
+    const target = (principal, id) =>
       resolveDirectoryTarget(
         publications(),
         authorities(),
         scopeFor(principal),
         id,
         Date.now(),
-        300000
+        300_000
       );
-    const dedicated = (principal: DirectoryScope) =>
+    const dedicated = (principal) =>
       resolveDedicatedDirectorySession(
         publications(),
         authorities(),
         scopeFor(principal),
         Date.now(),
-        300000
+        300_000
       );
     const links = createHostedSessionLinks(db, {
+      deliverChallenge: () =>
+        Promise.reject(new Error('challenge_transport_unavailable')),
       resolveTarget: target,
-      // Shared connector linking requires an authenticated host challenge transport.
-      deliverChallenge: async () => {
-        throw new Error('challenge_transport_unavailable');
-      },
     });
     const mailbox = createHostedCorrespondence({
       database: db,
+      resolveSender: (caller, capability) => {
+        if (!capability) {
+          return dedicated(caller);
+        }
+        try {
+          return links.authorize(caller, caller.sessionMarker, capability);
+        } catch {
+          return null;
+        }
+      },
       resolveTarget: (caller, id) => {
         try {
           const {
@@ -135,19 +120,10 @@ export class QuietStaging extends DurableObject<Env> {
           return null;
         }
       },
-      resolveSender: (caller, capability) => {
-        if (!capability) return dedicated(caller);
-        try {
-          return links.authorize(caller, caller.sessionMarker, capability);
-        } catch {
-          return null;
-        }
-      },
     });
     this.authenticateHost = createHostAuthenticator(credentials);
     this.relay = createHostRelay({
-      database: db,
-      mailbox,
+      authenticate: this.authenticateHost,
       authorizeOperation: (host, envelope) => {
         const active = grants().some(
           (grant) =>
@@ -158,7 +134,9 @@ export class QuietStaging extends DurableObject<Env> {
             grant.scopes.includes('dispatch:message:send') &&
             grant.scopes.includes('dispatch:message:read')
         );
-        if (!active || host.tenantId !== envelope.tenantId) return false;
+        if (!active || host.tenantId !== envelope.tenantId) {
+          return false;
+        }
         try {
           const current = target(envelope, envelope.receipt.target.id);
           const frozen = envelope.receipt.target;
@@ -173,7 +151,7 @@ export class QuietStaging extends DurableObject<Env> {
           return false;
         }
       },
-      authenticate: this.authenticateHost,
+      database: db,
       isHostCurrent: (host) =>
         authorities().some(
           (value) =>
@@ -181,6 +159,7 @@ export class QuietStaging extends DurableObject<Env> {
             value.incarnation === host.incarnation &&
             value.tenantId === host.tenantId
         ),
+      mailbox,
       publishDirectory: (host, snapshot) => {
         const authority = authorities().find(
           (value) =>
@@ -188,13 +167,13 @@ export class QuietStaging extends DurableObject<Env> {
             value.incarnation === host.incarnation &&
             value.tenantId === host.tenantId
         );
-        if (!authority) throw new Error('host_unavailable');
+        if (!authority) {
+          throw new Error('host_unavailable');
+        }
         return db
           .transaction(() => {
             const old = db
-              .query<{ publication: string }, [string]>(
-                'SELECT publication FROM staging_directory WHERE host = ?'
-              )
+              .query('SELECT publication FROM staging_directory WHERE host = ?')
               .get(hostScope(host));
             const publication = acceptDirectorySnapshot(
               old ? JSON.parse(old.publication) : null,
@@ -216,17 +195,16 @@ export class QuietStaging extends DurableObject<Env> {
       },
     });
     const verifyAccessToken = createHostedJwtVerifier({
-      issuer: env.AUTH_ISSUER,
       audience: env.MCP_AUDIENCE,
+      issuer: env.AUTH_ISSUER,
       jwksUrl: env.AUTH_JWKS_URL,
-      resolveGrant: async (identity) => resolveStagingGrant(grants(), identity),
+      resolveGrant: (identity) =>
+        Promise.resolve(resolveStagingGrant(grants(), identity)),
     });
     this.service = createQuietMcp({
-      issuer: env.AUTH_ISSUER,
       audience: env.MCP_AUDIENCE,
-      verifyAccessToken,
       inventory: () => {
-        const scopes = new Map<string, DirectoryScope>();
+        const scopes = new Map();
         for (const authority of authorities()) {
           for (const grant of authority.grants) {
             const scope = { ...grant, tenantId: authority.tenantId };
@@ -239,27 +217,30 @@ export class QuietStaging extends DurableObject<Env> {
             authorities(),
             scope,
             Date.now(),
-            300000
+            300_000
           )
         );
       },
-      resolveDedicatedSession: async (principal) => dedicated(principal),
+      issuer: env.AUTH_ISSUER,
       links,
       mailbox: {
         ...mailbox,
         admit: (caller, capability, request) => {
           const receipt = mailbox.admit(caller, capability, request);
           this.relay.notify({
-            tenantId: caller.tenantId,
             hostId: receipt.target.hostId,
             incarnation: receipt.target.hostIncarnation,
+            tenantId: caller.tenantId,
           });
           return receipt;
         },
       },
+      resolveDedicatedSession: (principal) =>
+        Promise.resolve(dedicated(principal)),
+      verifyAccessToken,
     });
   }
-  async fetch(request: Request) {
+  async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === '/operator/grants') {
       const token = request.headers
@@ -274,11 +255,16 @@ export class QuietStaging extends DurableObject<Env> {
           createHash('sha256').update(token).digest(),
           Buffer.from(expected, 'hex')
         )
-      )
+      ) {
         return new Response(null, { status: 401 });
-      if (request.method !== 'PUT') return new Response(null, { status: 405 });
+      }
+      if (request.method !== 'PUT') {
+        return new Response(null, { status: 405 });
+      }
       const raw = await request.text();
-      if (raw.length > 65536) return new Response(null, { status: 413 });
+      if (raw.length > 65_536) {
+        return new Response(null, { status: 413 });
+      }
       try {
         this.replaceGrants(JSON.parse(raw));
         return Response.json({ updated: true });
@@ -291,28 +277,35 @@ export class QuietStaging extends DurableObject<Env> {
       request.headers.get('upgrade')?.toLowerCase() === 'websocket'
     ) {
       const session = this.authenticateHost(request);
-      if (!session || path.split('/')[2] !== session.host.hostId)
+      if (!session || path.split('/')[2] !== session.host.hostId) {
         return new Response(null, { status: 401 });
+      }
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       server.accept();
       const connection = this.relay.accept(session, server);
       server.addEventListener('message', (event) => {
-        if (typeof event.data === 'string') connection.receive(event.data);
-        else server.close(1008, 'Invalid frame');
+        if (typeof event.data === 'string') {
+          connection.receive(event.data);
+        } else {
+          server.close(1008, 'Invalid frame');
+        }
       });
       server.addEventListener('close', () => connection.close());
       server.addEventListener('error', () => connection.close());
       return new Response(null, { status: 101, webSocket: client });
     }
-    if (path.startsWith('/hosts/')) return this.relay.fetch(request);
+    if (path.startsWith('/hosts/')) {
+      return this.relay.fetch(request);
+    }
     return this.service.fetch(request);
   }
 }
 export default {
-  async fetch(request: Request, env: Env) {
-    if (!env.AUTH_ISSUER || !env.AUTH_JWKS_URL || !env.MCP_AUDIENCE)
+  fetch(request, env) {
+    if (!env.AUTH_ISSUER || !env.AUTH_JWKS_URL || !env.MCP_AUDIENCE) {
       return new Response('staging_not_configured', { status: 503 });
+    }
     const id = env.QUIET.idFromName('isolated-acceptance');
     return env.QUIET.get(id).fetch(request);
   },

@@ -1,6 +1,6 @@
 {
   "name": "dispatch-quiet-staging-fixture",
-  "main": "worker.ts",
+  "main": "worker.mjs",
   "compatibility_date": "2026-12-06",
   "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
   "workers_dev": true,

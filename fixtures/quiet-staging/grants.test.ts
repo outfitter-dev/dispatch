@@ -1,16 +1,17 @@
 import { describe, expect, test } from 'bun:test';
-import { resolveStagingGrant, type StagingGrant } from './grants.js';
+import { resolveStagingGrant } from './grants.js';
+import type { StagingGrant } from './grants.js';
 
 const machine: StagingGrant = {
   active: true,
-  subject: 'subject',
-  clientId: 'client',
-  tenantId: 'tenant',
-  grantId: 'local-grant',
   actorId: 'actor',
+  clientId: 'client',
+  grantId: 'local-grant',
   scopes: ['dispatch:message:read'],
+  subject: 'subject',
+  tenantId: 'tenant',
 };
-const identity = { subject: 'subject', clientId: 'client', tokenId: 'token' };
+const identity = { clientId: 'client', subject: 'subject', tokenId: 'token' };
 describe('staging issuer grant binding', () => {
   test('matches a dedicated machine client only when both issuer grant IDs are absent', () => {
     expect(resolveStagingGrant([machine], identity)?.grantId).toBe(

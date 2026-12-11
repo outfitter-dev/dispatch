@@ -6,15 +6,15 @@ export const stagingGrantsSchema = z
   .array(
     z.strictObject({
       active: z.boolean(),
-      subject: identifier,
-      clientId: z.string().min(1).max(2048),
-      oauthGrantId: identifier.optional(),
-      tenantId: identifier,
-      grantId: identifier,
       actorId: identifier,
+      clientId: z.string().min(1).max(2048),
+      grantId: identifier,
+      oauthGrantId: identifier.optional(),
       scopes: z
         .array(z.string().regex(/^dispatch:[a-z][a-z0-9:-]{0,127}$/))
         .max(100),
+      subject: identifier,
+      tenantId: identifier,
     })
   )
   .max(100);
@@ -32,7 +32,10 @@ export const resolveStagingGrant = (
       grant.clientId === identity.clientId &&
       grant.oauthGrantId === identity.oauthGrantId
   );
-  if (matches.length !== 1) return null;
-  const { tenantId, grantId, actorId, scopes } = matches[0]!;
-  return { tenantId, grantId, actorId, scopes };
+  const [match] = matches;
+  if (matches.length !== 1 || !match) {
+    return null;
+  }
+  const { tenantId, grantId, actorId, scopes } = match;
+  return { actorId, grantId, scopes, tenantId };
 };
