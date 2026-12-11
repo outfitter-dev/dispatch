@@ -61,7 +61,37 @@ export const createLocalCorrespondenceStore = (
     { operation_id: string },
     [string, string, number]
   >(
-    "SELECT operation_id FROM hosted_local_correspondence WHERE scope=? AND recipient_id=? AND rowid<? AND (state='submitting' OR json_extract(receipt,'$.state')='unknown') LIMIT 1"
+    // Resolve the conversation barrier from exact local evidence, never by
+    // rewriting the historical provider receipt or making its attempt retryable.
+    `SELECT h.operation_id FROM hosted_local_correspondence h
+     WHERE h.scope=? AND h.recipient_id=? AND h.rowid<?
+       AND (h.state='submitting' OR json_extract(h.receipt,'$.state')='unknown')
+       AND NOT EXISTS (
+         SELECT 1 FROM inbox_message_facts fact
+         JOIN inbox_messages message ON message.id=fact.message_id
+         WHERE fact.message_id=json_extract(h.admission,'$.localMessageId')
+           AND message.recipient_actor_id=h.recipient_id
+           AND fact.actor_id=h.recipient_id
+           AND fact.fact_type IN ('read','ack','reply')
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM inbox_delivery_attempts attempt
+         WHERE attempt.id=h.attempt_id
+           AND attempt.message_id=json_extract(h.admission,'$.localMessageId')
+           AND attempt.target_actor_id=h.recipient_id
+           AND attempt.attempt_scope=h.attempt_scope
+           AND attempt.idempotency_key=h.attempt_key
+           AND (
+             EXISTS (
+               SELECT 1 FROM inbox_attempt_reconciliations reconciliation
+               WHERE reconciliation.attempt_id=attempt.id
+                 AND reconciliation.result IN ('consumed','not_consumed')
+             ) OR EXISTS (
+               SELECT 1 FROM inbox_retry_dispositions disposition
+               WHERE disposition.attempt_id=attempt.id
+             )
+           )
+       ) LIMIT 1`
   );
   const hasEarlierUncertain = (
     recipientId: string,

@@ -625,3 +625,138 @@ test('unknown work holds later operations for its recipient while another recipi
     context.close();
   }
 });
+
+for (const resolution of [
+  'reply',
+  'read',
+  'consumed',
+  'not_consumed',
+  'operator',
+] as const) {
+  test(`definitive ${resolution} evidence releases later work across restart without retrying unknown work`, async () => {
+    const context = setup();
+    try {
+      const original = context.request('A');
+      const admitted = await context.adapter.admit(original);
+      context.controls.nativeThrowRemaining = 1;
+      await context.adapter.flush();
+      const messageId = admitted.localMessageId ?? '';
+      const [attempt] = context.inbox.listAttempts(messageId).unwrap();
+      if (!attempt) {
+        throw new Error('missing_test_attempt');
+      }
+      const provenance = {
+        kind: 'operator' as const,
+        reference: 'verified-test-resolution',
+      };
+      if (resolution === 'reply') {
+        context.inbox
+          .reply({
+            body: 'late exact reply',
+            idempotencyKey: 'resolution-reply',
+            messageId,
+            provenance,
+            recipientActorId: context.recipient.id,
+          })
+          .unwrap();
+      } else if (resolution === 'read') {
+        context.inbox
+          .recordRead({
+            messageId,
+            provenance,
+            recipientActorId: context.recipient.id,
+          })
+          .unwrap();
+      } else if (resolution === 'operator') {
+        context.inbox
+          .allowOperatorRetry({ attemptId: attempt.id, provenance })
+          .unwrap();
+      } else {
+        context.inbox
+          .reconcile({ attemptId: attempt.id, provenance, result: resolution })
+          .unwrap();
+      }
+      const resumed = context.reopen();
+      const next = context.request('B');
+      const nextAdmission = await resumed.admit(next);
+      expect(nextAdmission.state).toBe('admitted');
+      await resumed.flush();
+      expect(context.controls.nativeCalls).toBe(2);
+      expect(context.inspect(original.receipt.id).providerReceipt?.state).toBe(
+        'unknown'
+      );
+      expect(context.inspect(next.receipt.id).providerReceipt?.state).toBe(
+        'accepted'
+      );
+      await context.reopen().flush();
+      expect(context.controls.nativeCalls).toBe(2);
+      expect(context.inbox.listAttempts(messageId).unwrap()).toHaveLength(1);
+    } finally {
+      context.close();
+    }
+  });
+}
+
+test('unknown reconciliation and definitive sibling evidence do not clear a recipient barrier', async () => {
+  const context = setup();
+  try {
+    const original = context.request('A');
+    const first = await context.adapter.admit(original);
+    context.controls.nativeThrowRemaining = 1;
+    await context.adapter.flush();
+    const other = context.addRecipient();
+    const sibling = context.request(
+      'B',
+      'sibling',
+      other.id,
+      'sibling-operation'
+    );
+    const siblingAdmission = await context.adapter.admit(sibling);
+    await context.adapter.flush();
+    const [originalAttempt] = context.inbox
+      .listAttempts(first.localMessageId ?? '')
+      .unwrap();
+    const [siblingAttempt] = context.inbox
+      .listAttempts(siblingAdmission.localMessageId ?? '')
+      .unwrap();
+    if (!originalAttempt || !siblingAttempt) {
+      throw new Error('missing_test_attempt');
+    }
+    const provenance = {
+      kind: 'operator' as const,
+      reference: 'verified-test-resolution',
+    };
+    context.inbox
+      .reconcile({
+        attemptId: originalAttempt.id,
+        provenance,
+        result: 'unknown',
+      })
+      .unwrap();
+    context.inbox
+      .reconcile({
+        attemptId: siblingAttempt.id,
+        provenance,
+        result: 'consumed',
+      })
+      .unwrap();
+    context.inbox
+      .recordRead({
+        messageId: siblingAdmission.localMessageId ?? '',
+        provenance,
+        recipientActorId: other.id,
+      })
+      .unwrap();
+    const resumed = context.reopen();
+    const next = context.request('B');
+    const held = await resumed.admit(next);
+    expect(held.state).toBe('held');
+    await resumed.flush();
+    expect(context.controls.nativeCalls).toBe(2);
+    expect(context.inspect(original.receipt.id).providerReceipt?.state).toBe(
+      'unknown'
+    );
+  } finally {
+    context.close();
+  }
+});
