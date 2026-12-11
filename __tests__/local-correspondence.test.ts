@@ -103,6 +103,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     nativeThrows: false,
     receiptFailures: 0,
     reserveDenied: false,
+    reserveRetryable: false,
     revokeOnReserve: false,
     uploadAttempts: 0,
   };
@@ -138,6 +139,9 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     reject: (id: string, reason: Parameters<typeof remote.reject>[2]) =>
       Promise.resolve(remote.reject(host, id, reason)),
     reserve(id: string, currentTarget: typeof target) {
+      if (controls.reserveRetryable) {
+        return Promise.reject(new Error('host_request_retryable'));
+      }
       if (controls.reserveDenied) {
         return Promise.reject(new Error('host_request_rejected'));
       }
@@ -802,6 +806,47 @@ test('missing executable records no submission and releases later work without r
     );
     await context.reopen().flush();
     expect(context.actualNativeCalls()).toBe(1);
+  } finally {
+    context.close();
+  }
+});
+
+test('transient reservation failure leaves no local admission and retries the same operation once', async () => {
+  const context = setup();
+  try {
+    const envelope = context.request('A');
+    context.controls.reserveRetryable = true;
+    await expect(context.adapter.admit(envelope)).rejects.toThrow(
+      'host_request_retryable'
+    );
+    expect(context.adapter.inspect(envelope.receipt.id)).toBeNull();
+    expect(
+      context.database
+        .query<{ count: number }, []>(
+          'SELECT COUNT(*) AS count FROM hosted_local_correspondence'
+        )
+        .get()?.count
+    ).toBe(0);
+    expect(context.inbox.listInbox(context.recipient.id).unwrap()).toHaveLength(
+      0
+    );
+    expect(context.inspect(envelope.receipt.id).reservedAt).toBeNull();
+    expect(context.controls.nativeCalls).toBe(0);
+    context.controls.reserveRetryable = false;
+    const resumed = context.reopen();
+    const admitted = await resumed.admit(envelope);
+    expect(admitted.state).toBe('admitted');
+    expect(await resumed.admit(envelope)).toEqual(admitted);
+    await resumed.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+    expect(context.inbox.listInbox(context.recipient.id).unwrap()).toHaveLength(
+      1
+    );
+    expect(context.inspect(envelope.receipt.id).providerReceipt?.state).toBe(
+      'accepted'
+    );
+    await context.reopen().flush();
+    expect(context.controls.nativeCalls).toBe(1);
   } finally {
     context.close();
   }

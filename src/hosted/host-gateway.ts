@@ -46,12 +46,18 @@ export const createHostGateway = (options: {
       redirect: 'error',
       signal: AbortSignal.timeout(5000),
     });
+    if (response.status === 401 || response.status === 403) {
+      throw new Error('host_unavailable');
+    }
+    if (
+      response.status === 408 ||
+      response.status === 429 ||
+      response.status >= 500
+    ) {
+      throw new Error('host_request_retryable');
+    }
     if (!response.ok) {
-      throw new Error(
-        response.status === 401 || response.status === 403
-          ? 'host_unavailable'
-          : 'host_request_rejected'
-      );
+      throw new Error('host_request_rejected');
     }
     const wrapped = z
       .strictObject({ result: z.unknown() })
