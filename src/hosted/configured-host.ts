@@ -12,6 +12,7 @@ import { createStudioDirectorySource } from './directory-source.js';
 import { hostIdentitySchema } from './host-auth.js';
 import { startCorrespondenceHost } from './host-client.js';
 import { createHostGateway } from './host-gateway.js';
+import { claimLocalHostOwner } from './host-owner.js';
 import { createLocalCorrespondenceHost } from './local-correspondence.js';
 import { createCorrespondenceNativeSubmit } from './native-correspondence-submit.js';
 
@@ -72,96 +73,108 @@ export const startConfiguredCorrespondenceHost = async (options: {
   const configuration = configuredHostSchema.parse(options.configuration);
   const { host } = configuration;
   const { identity } = options;
-  const inbox = new InboxStore(identity);
-  const directory = createStudioDirectorySource(
-    identity,
-    { contractHash: configuration.expectedContractHash, ...host },
-    options.inspectRoute ?? ((binding) => inspectThreadRoute(identity, binding))
-  );
-  const gateway = createHostGateway({
-    hostId: host.hostId,
-    origin: configuration.gatewayOrigin,
-    token: options.token,
-  });
-  const submit = createCorrespondenceNativeSubmit({
-    claudePath: configuration.claudePath,
-    codexPath: configuration.codexPath,
-    hostId: host.hostId,
-    identity,
-    inbox,
-    resolveCoordinator: options.resolveCoordinator,
-  });
-  const local = createLocalCorrespondenceHost({
-    expectedContractHash: configuration.expectedContractHash,
-    gateway,
-    host,
-    identity,
-    inbox,
-    resolveSender(envelope) {
-      const mappings = configuration.senderMappings.filter(
-        (mapping) =>
-          mapping.tenantId === envelope.tenantId &&
-          mapping.grantId === envelope.grantId &&
-          mapping.actorId === envelope.actorId &&
-          mapping.originConversationId === envelope.receipt.originConversationId
-      );
-      return mappings.length === 1
-        ? (mappings[0]?.senderActorId ?? null)
-        : null;
-    },
-    resolveTarget(envelope) {
-      const { target } = envelope.receipt;
-      return directory.resolveLocalTarget(
-        {
-          actorId: envelope.actorId,
-          grantId: envelope.grantId,
-          tenantId: envelope.tenantId,
-        },
-        target.id,
-        target.bindingGeneration,
-        target.routeFingerprint
-      );
-    },
-    submit,
-  });
-  await gateway.publishDirectory(directory.publish(Date.now()));
-  const client = startCorrespondenceHost({ gateway, local });
-  let stopped = false;
-  let publication: Promise<void> | undefined;
-  let directoryState = 'current';
-  let publishing = false;
-  const publish = async () => {
-    publishing = true;
-    try {
-      await gateway.publishDirectory(directory.publish(Date.now()));
-      directoryState = 'current';
-    } catch {
-      directoryState = 'unavailable';
-    } finally {
-      publishing = false;
-    }
-  };
-  const timer = setInterval(() => {
-    if (!stopped && !publishing) {
-      publication = publish();
-    }
-  }, 60_000);
-  return {
-    directory,
-    inspect: local.inspect,
-    status: () => ({
-      ...client.status(),
-      directory: directoryState,
+  const releaseOwner = claimLocalHostOwner(identity.databaseConnection(), host);
+  try {
+    const inbox = new InboxStore(identity);
+    const directory = createStudioDirectorySource(
+      identity,
+      { contractHash: configuration.expectedContractHash, ...host },
+      options.inspectRoute ??
+        ((binding) => inspectThreadRoute(identity, binding))
+    );
+    const gateway = createHostGateway({
       hostId: host.hostId,
-    }),
-    async stop() {
-      if (stopped) {
-        return;
+      origin: configuration.gatewayOrigin,
+      token: options.token,
+    });
+    const submit = createCorrespondenceNativeSubmit({
+      claudePath: configuration.claudePath,
+      codexPath: configuration.codexPath,
+      hostId: host.hostId,
+      identity,
+      inbox,
+      resolveCoordinator: options.resolveCoordinator,
+    });
+    const local = createLocalCorrespondenceHost({
+      expectedContractHash: configuration.expectedContractHash,
+      gateway,
+      host,
+      identity,
+      inbox,
+      resolveSender(envelope) {
+        const mappings = configuration.senderMappings.filter(
+          (mapping) =>
+            mapping.tenantId === envelope.tenantId &&
+            mapping.grantId === envelope.grantId &&
+            mapping.actorId === envelope.actorId &&
+            mapping.originConversationId ===
+              envelope.receipt.originConversationId
+        );
+        return mappings.length === 1
+          ? (mappings[0]?.senderActorId ?? null)
+          : null;
+      },
+      resolveTarget(envelope) {
+        const { target } = envelope.receipt;
+        return directory.resolveLocalTarget(
+          {
+            actorId: envelope.actorId,
+            grantId: envelope.grantId,
+            tenantId: envelope.tenantId,
+          },
+          target.id,
+          target.bindingGeneration,
+          target.routeFingerprint
+        );
+      },
+      submit,
+    });
+    await gateway.publishDirectory(directory.publish(Date.now()));
+    const client = startCorrespondenceHost({ gateway, local });
+    let stopped = false;
+    let publication: Promise<void> | undefined;
+    let directoryState = 'current';
+    let publishing = false;
+    const publish = async () => {
+      publishing = true;
+      try {
+        await gateway.publishDirectory(directory.publish(Date.now()));
+        directoryState = 'current';
+      } catch {
+        directoryState = 'unavailable';
+      } finally {
+        publishing = false;
       }
-      stopped = true;
-      clearInterval(timer);
-      await client.stop();
-      await publication;
-    },
-  };
+    };
+    const timer = setInterval(() => {
+      if (!stopped && !publishing) {
+        publication = publish();
+      }
+    }, 60_000);
+    return {
+      directory,
+      inspect: local.inspect,
+      status: () => ({
+        ...client.status(),
+        directory: directoryState,
+        hostId: host.hostId,
+      }),
+      async stop() {
+        if (stopped) {
+          return;
+        }
+        stopped = true;
+        clearInterval(timer);
+        try {
+          await client.stop();
+          await publication;
+        } finally {
+          releaseOwner();
+        }
+      },
+    };
+  } catch (error) {
+    releaseOwner();
+    throw error;
+  }
 };
