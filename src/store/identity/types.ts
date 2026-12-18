@@ -85,3 +85,27 @@ export type ResolveConversationInput = Readonly<{
   reference: string;
   hostId: string;
 }>;
+
+export type ProviderArchiveStatus =
+  | 'failed'
+  | 'pending'
+  | 'synced'
+  | 'unsupported';
+
+export type ProviderArchiveState = Readonly<{
+  error: string | null;
+  status: ProviderArchiveStatus;
+  syncedAt: string | null;
+}>;
+
+/** Canonical archive state for one conversation; null fields mean active. */
+export type ConversationArchive = Readonly<{
+  archiveReason: string | null;
+  archivedAt: string | null;
+  providerArchive: ProviderArchiveState | null;
+}>;
+
+export type ProviderArchiveOutcome =
+  | Readonly<{ status: 'synced' }>
+  | Readonly<{ reason: string; status: 'pending' | 'unsupported' }>
+  | Readonly<{ error: string; status: 'failed' }>;

@@ -1,8 +1,10 @@
 import { surfaceOverlay, topo } from '@ontrails/core';
 import { z } from 'zod';
 
+import * as providerArchiveResources from './providers/archive.js';
 import * as identityResources from './services/identity.js';
 import * as agentAdmin from './trails/agent-admin.js';
+import * as agentArchive from './trails/agent-archive.js';
 import * as agentRead from './trails/agent-read.js';
 import * as agentStop from './trails/agent-stop.js';
 import * as antigravity from './trails/antigravity.js';
@@ -25,7 +27,9 @@ export const app = topo(
   'dispatch-next',
   systemStatus,
   identityResources,
+  providerArchiveResources,
   agentRead,
+  agentArchive,
   eventRead,
   eventWait,
   observationImport,
@@ -60,6 +64,7 @@ export const trailsOverlays = [
   },
   surfaceOverlay({
     cli: {
+      archive: 'agent.archive',
       attach: 'runtime.agent.attach',
       detach: 'runtime.agent.detach',
       focus: 'runtime.agent.focus',
@@ -68,6 +73,7 @@ export const trailsOverlays = [
       send: 'message.send',
       stop: 'runtime.agent.stop',
       tail: 'runtime.agent.output',
+      unarchive: 'agent.unarchive',
       watch: 'event.wait',
     },
   }),

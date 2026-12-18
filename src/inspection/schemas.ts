@@ -74,7 +74,15 @@ export const runtimeBindingSchema = z.object({
   rexSessionId: z.string().nullable(),
 });
 
+export const providerArchiveSchema = z.object({
+  error: z.string().nullable(),
+  status: z.enum(['failed', 'pending', 'synced', 'unsupported']),
+  syncedAt: z.string().nullable(),
+});
+
 export const agentReadModelSchema = z.object({
+  archiveReason: z.string().nullable(),
+  archivedAt: z.string().nullable(),
   capabilities: z.object({
     delivery: z.object({
       readiness: z.literal('requires-preflight'),
@@ -102,6 +110,7 @@ export const agentReadModelSchema = z.object({
   observationAvailability: z.enum(['absent', 'available']),
   parentId: z.string().nullable(),
   provider: z.enum(['antigravity', 'claude', 'codex']),
+  providerArchive: providerArchiveSchema.nullable(),
   runtimeBinding: runtimeBindingSchema.nullable(),
   runtimeBindingAvailability: z.enum(['absent', 'persisted-unverified']),
 });

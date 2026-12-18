@@ -7,6 +7,7 @@ import type { Conversation, RuntimeBinding } from '../store/identity/types.js';
 import type { ObservationStore } from '../store/observations/store.js';
 import type { ObservationProjection } from '../store/observations/types.js';
 import {
+  cursorRecoveryMessage,
   decodeAgentCursor,
   decodeEventCursor,
   encodeAgentCursor,
@@ -85,6 +86,7 @@ export class InspectionReader {
 
   listAgents(input: {
     cursor?: string;
+    includeArchived?: boolean;
     limit: number;
   }): Trails.Result<AgentListOutput, Error> {
     const decoded =
@@ -94,6 +96,7 @@ export class InspectionReader {
     if (decoded.isErr()) {
       return decoded;
     }
+    const includeArchived = input.includeArchived ?? false;
     try {
       const snapshotRowId =
         decoded.value?.snapshotRowId ?? this.agentSnapshot();
@@ -101,27 +104,20 @@ export class InspectionReader {
         return Trails.Result.ok({ agents: [], nextCursor: null });
       }
       if (decoded.value !== null) {
-        const validCursor = this.validateAgentCursor(decoded.value);
+        const validCursor = this.validateAgentCursor(
+          decoded.value,
+          includeArchived
+        );
         if (validCursor.isErr()) {
           return validCursor;
         }
       }
-      const afterCreatedAt = decoded.value?.afterCreatedAt ?? '';
-      const afterId = decoded.value?.afterId ?? '';
-      const rows = this.database
-        .query<ConversationRow, [number, string, string, string, number]>(
-          `${conversationSelect}
-           WHERE rowid <= ?
-             AND (created_at > ? OR (created_at = ? AND id > ?))
-           ORDER BY created_at, id LIMIT ?`
-        )
-        .all(
-          snapshotRowId,
-          afterCreatedAt,
-          afterCreatedAt,
-          afterId,
-          input.limit + 1
-        );
+      const rows = this.agentRows({
+        cursor: decoded.value,
+        includeArchived,
+        limit: input.limit,
+        snapshotRowId,
+      });
       const hasMore = rows.length > input.limit;
       if (hasMore) {
         rows.pop();
@@ -142,9 +138,10 @@ export class InspectionReader {
             ? encodeAgentCursor({
                 afterCreatedAt: last.created_at,
                 afterId: last.id,
+                includeArchived,
                 scope: 'agent.list',
                 snapshotRowId,
-                version: 1,
+                version: 2,
               })
             : null,
       });
@@ -172,8 +169,8 @@ export class InspectionReader {
         "NOT EXISTS (SELECT 1 FROM native_keys AS nk WHERE nk.conversation_id = c.id AND nk.profile_key = 'dispatch-operator')";
       const whereClause =
         input.hostId === undefined
-          ? `WHERE ${operatorFilter}`
-          : `WHERE c.host_id = ? AND ${operatorFilter}`;
+          ? `WHERE c.archived_at IS NULL AND ${operatorFilter}`
+          : `WHERE c.host_id = ? AND c.archived_at IS NULL AND ${operatorFilter}`;
       const sql = `
         SELECT c.id, c.host_id, c.provider, c.parent_id, c.created_at
         FROM conversations AS c
@@ -323,6 +320,10 @@ export class InspectionReader {
       if (binding.isErr()) {
         return binding;
       }
+      const archive = this.identity.getConversationArchive(conversation.id);
+      if (archive.isErr()) {
+        return archive;
+      }
       const projection = this.observations.getProjection(conversation.id);
       let observation: ObservationProjection | null;
       if (projection.isOk()) {
@@ -343,6 +344,7 @@ export class InspectionReader {
           inspection: true,
         },
         ...conversation,
+        ...archive.value,
         nativeKeys: publicNativeKeys,
         nativeKeysTruncated,
         observation,
@@ -360,6 +362,34 @@ export class InspectionReader {
     }
   }
 
+  private agentRows(input: {
+    cursor: AgentCursor | null;
+    includeArchived: boolean;
+    limit: number;
+    snapshotRowId: number;
+  }): ConversationRow[] {
+    const afterCreatedAt = input.cursor?.afterCreatedAt ?? '';
+    const afterId = input.cursor?.afterId ?? '';
+    const archiveFilter = input.includeArchived
+      ? ''
+      : 'AND archived_at IS NULL';
+    return this.database
+      .query<ConversationRow, [number, string, string, string, number]>(
+        `${conversationSelect}
+         WHERE rowid <= ?
+           AND (created_at > ? OR (created_at = ? AND id > ?))
+           ${archiveFilter}
+         ORDER BY created_at, id LIMIT ?`
+      )
+      .all(
+        input.snapshotRowId,
+        afterCreatedAt,
+        afterCreatedAt,
+        afterId,
+        input.limit + 1
+      );
+  }
+
   private agentSnapshot(): number | null {
     const last = this.database
       .query<SnapshotRow, []>(
@@ -370,8 +400,14 @@ export class InspectionReader {
   }
 
   private validateAgentCursor(
-    cursor: AgentCursor
+    cursor: AgentCursor,
+    includeArchived: boolean
   ): Trails.Result<void, Trails.ValidationError> {
+    if (cursor.includeArchived !== includeArchived) {
+      return Trails.Result.err(
+        new Trails.ValidationError(cursorRecoveryMessage)
+      );
+    }
     const snapshotExists = this.database
       .query<{ present: number }, [number]>(
         'SELECT 1 AS present FROM conversations WHERE rowid = ?'
@@ -384,11 +420,7 @@ export class InspectionReader {
       )
       .get(cursor.snapshotRowId, cursor.afterCreatedAt, cursor.afterId);
     return snapshotExists === null || afterExists === null
-      ? Trails.Result.err(
-          new Trails.ValidationError(
-            'Invalid cursor; restart from the first page'
-          )
-        )
+      ? Trails.Result.err(new Trails.ValidationError(cursorRecoveryMessage))
       : Trails.Result.ok();
   }
 }

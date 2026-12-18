@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 
 import * as Trails from '@ontrails/core';
 
+import { ConversationArchiveRepository } from './archive.js';
 import { RuntimeBindingRepository } from './bindings.js';
 import { ConversationRepository } from './conversations.js';
 import {
@@ -12,7 +13,9 @@ import {
 import type { IdentityStoreError } from './errors.js';
 import type {
   Conversation,
+  ConversationArchive,
   IdentityStoreDependencies,
+  ProviderArchiveOutcome,
   RegisterConversationInput,
   ResolveConversationInput,
   RuntimeBinding,
@@ -23,6 +26,7 @@ import type {
 export type { IdentityStoreError } from './errors.js';
 
 export class IdentityStore {
+  private readonly archives: ConversationArchiveRepository;
   private readonly bindings: RuntimeBindingRepository;
   private readonly conversations: ConversationRepository;
   private readonly database: Database;
@@ -30,6 +34,7 @@ export class IdentityStore {
   constructor(database: Database, dependencies: IdentityStoreDependencies) {
     this.database = database;
     this.conversations = new ConversationRepository(database, dependencies);
+    this.archives = new ConversationArchiveRepository(database, dependencies);
     this.bindings = new RuntimeBindingRepository(
       database,
       dependencies,
@@ -103,6 +108,53 @@ export class IdentityStore {
 
   listConversations(): Trails.Result<Conversation[], IdentityStoreError> {
     return this.conversations.listConversations();
+  }
+
+  getConversationArchive(
+    conversationId: string
+  ): Trails.Result<ConversationArchive, IdentityStoreError> {
+    return this.archives.getArchive(conversationId);
+  }
+
+  /** Archived conversations stay readable but refuse new messages. */
+  isConversationArchived(conversationId: string): boolean {
+    return this.archives.isArchived(conversationId);
+  }
+
+  conversationNativeKeys(
+    conversationId: string
+  ): { nativeConversationId: string; profileKey: string }[] {
+    return this.archives.nativeKeys(conversationId);
+  }
+
+  hasLoadingEnrollment(conversationId: string): boolean {
+    return this.archives.hasLoadingEnrollment(conversationId);
+  }
+
+  archiveConversation(input: {
+    conversationId: string;
+    reason?: string;
+  }): Trails.Result<
+    { archive: ConversationArchive; changed: boolean },
+    IdentityStoreError
+  > {
+    return this.archives.archive(input);
+  }
+
+  unarchiveConversation(
+    conversationId: string
+  ): Trails.Result<
+    { archive: ConversationArchive; changed: boolean },
+    IdentityStoreError
+  > {
+    return this.archives.unarchive(conversationId);
+  }
+
+  recordProviderArchiveSync(input: {
+    conversationId: string;
+    outcome: ProviderArchiveOutcome;
+  }): Trails.Result<ConversationArchive, IdentityStoreError> {
+    return this.archives.recordProviderArchiveSync(input);
   }
 
   bindRuntime(

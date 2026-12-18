@@ -169,7 +169,7 @@ describe('agent admin real processes', () => {
         )
         .all()
         .map((row) => row.version)
-    ).toEqual([1, 2, 4, 5, 7, 8, 9]);
+    ).toEqual([1, 2, 4, 5, 7, 8, 9, 10]);
     expect(statSync(databasePath).mode % 0o1000).toBe(0o600);
     reopenedIdentity.close();
   });

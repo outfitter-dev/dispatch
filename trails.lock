@@ -1,10 +1,46 @@
 {
   "scope": {"app":"dispatch-next"},
-  "summary": {"entities":0,"resources":1,"signals":0,"trails":35},
+  "summary": {"entities":0,"resources":2,"signals":0,"trails":37},
   "topoGraph": {
     "activationGraph": {"edgeCount":0,"edges":[],"sourceCount":0,"sourceKeys":[],"trailIds":[]},
     "activationSources": {},
     "entries": [
+      {
+        "cli": {"path":["agent","archive"],"routes":[{"kind":"canonical","path":["agent","archive"],"source":"derived","target":"agent.archive"},{"kind":"alias","path":["archive"],"source":"surface","target":"agent.archive"}]},
+        "description": "Archive a finished agent so it leaves default listings and refuses new messages while staying readable",
+        "exampleCount": 1,
+        "examples": [{"error":"NotFoundError","input":{"id":"rs_00000000000000000000000001"},"kind":"error","name":"Unknown agent","provenance":{"source":"trail.examples"}}],
+        "id": "agent.archive",
+        "idempotent": true,
+        "input": {
+          "properties": {
+            "force": {"default":false,"description":"Archive even when a live runtime binding or in-flight delivery exists","type":"boolean"},
+            "id": {"description":"Exact canonical agent conversation ID","type":"string"},
+            "operatorReference": {"description":"Reference to the operator decision behind this archive","type":"string"},
+            "reason": {"description":"Short reason kept with the archive","type":"string"},
+            "syncProvider": {"default":true,"description":"Mirror the change into the provider-native history when supported","type":"boolean"}
+          },
+          "required": ["id"],
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "archiveReason": {"anyOf":[{"type":"string"},{"type":"null"}]},
+            "archivedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
+            "changed": {"type":"boolean"},
+            "id": {"type":"string"},
+            "providerArchive": {
+              "anyOf": [{"properties":{"error":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"enum":["failed","pending","synced","unsupported"],"type":"string"},"syncedAt":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["error","status","syncedAt"],"type":"object"},{"type":"null"}]
+            }
+          },
+          "required": ["archiveReason","archivedAt","changed","id","providerArchive"],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": ["provider.archive","store.identity"],
+        "surfaces": []
+      },
       {
         "cli": {"path":["agent","authorize"],"routes":[{"kind":"canonical","path":["agent","authorize"],"source":"derived","target":"agent.authorize"}]},
         "description": "Record explicit local operator authority for one exact native identity generation",
@@ -92,11 +128,18 @@
       },
       {
         "cli": {"path":["agent","list"],"routes":[{"kind":"canonical","path":["agent","list"],"source":"derived","target":"agent.list"},{"kind":"alias","path":["list"],"source":"surface","target":"agent.list"}]},
-        "description": "List a bounded snapshot of locally registered agents and evidence-qualified state",
+        "description": "List a bounded snapshot of locally registered agents and evidence-qualified state; archived agents are hidden unless requested",
         "exampleCount": 1,
         "examples": [{"expected":{"agents":[],"nextCursor":null},"input":{},"kind":"success","name":"Empty local inventory","provenance":{"source":"trail.examples"}}],
         "id": "agent.list",
-        "input": {"properties":{"cursor":{"description":"Opaque continuation cursor from the preceding page","type":"string"},"limit":{"default":20,"description":"Maximum agents to return, from 1 through 50","type":"number"}},"type":"object"},
+        "input": {
+          "properties": {
+            "cursor": {"description":"Opaque continuation cursor from the preceding page","type":"string"},
+            "includeArchived": {"default":false,"description":"Include archived agents; a cursor only continues the listing it came from","type":"boolean"},
+            "limit": {"default":20,"description":"Maximum agents to return, from 1 through 50","type":"number"}
+          },
+          "type": "object"
+        },
         "intent": "read",
         "kind": "trail",
         "output": {
@@ -104,6 +147,8 @@
             "agents": {
               "items": {
                 "properties": {
+                  "archiveReason": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "archivedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
                   "capabilities": {
                     "properties": {
                       "delivery": {
@@ -168,6 +213,9 @@
                   "observationAvailability": {"enum":["absent","available"],"type":"string"},
                   "parentId": {"anyOf":[{"type":"string"},{"type":"null"}]},
                   "provider": {"enum":["antigravity","claude","codex"],"type":"string"},
+                  "providerArchive": {
+                    "anyOf": [{"properties":{"error":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"enum":["failed","pending","synced","unsupported"],"type":"string"},"syncedAt":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["error","status","syncedAt"],"type":"object"},{"type":"null"}]
+                  },
                   "runtimeBinding": {
                     "anyOf": [
                       {
@@ -192,7 +240,7 @@
                   },
                   "runtimeBindingAvailability": {"enum":["absent","persisted-unverified"],"type":"string"}
                 },
-                "required": ["capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","runtimeBinding","runtimeBindingAvailability"],
+                "required": ["archiveReason","archivedAt","capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
                 "type": "object"
               },
               "type": "array"
@@ -262,6 +310,8 @@
           "properties": {
             "agent": {
               "properties": {
+                "archiveReason": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                "archivedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
                 "capabilities": {
                   "properties": {
                     "delivery": {
@@ -326,6 +376,9 @@
                 "observationAvailability": {"enum":["absent","available"],"type":"string"},
                 "parentId": {"anyOf":[{"type":"string"},{"type":"null"}]},
                 "provider": {"enum":["antigravity","claude","codex"],"type":"string"},
+                "providerArchive": {
+                  "anyOf": [{"properties":{"error":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"enum":["failed","pending","synced","unsupported"],"type":"string"},"syncedAt":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["error","status","syncedAt"],"type":"object"},{"type":"null"}]
+                },
                 "runtimeBinding": {
                   "anyOf": [
                     {
@@ -350,7 +403,7 @@
                 },
                 "runtimeBindingAvailability": {"enum":["absent","persisted-unverified"],"type":"string"}
               },
-              "required": ["capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","runtimeBinding","runtimeBindingAvailability"],
+              "required": ["archiveReason","archivedAt","capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
               "type": "object"
             }
           },
@@ -359,6 +412,32 @@
         },
         "permit": "public",
         "resources": ["store.identity"],
+        "surfaces": []
+      },
+      {
+        "cli": {"path":["agent","unarchive"],"routes":[{"kind":"canonical","path":["agent","unarchive"],"source":"derived","target":"agent.unarchive"},{"kind":"alias","path":["unarchive"],"source":"surface","target":"agent.unarchive"}]},
+        "description": "Restore an archived agent to default listings and allow messages again",
+        "exampleCount": 1,
+        "examples": [{"error":"NotFoundError","input":{"id":"rs_00000000000000000000000001"},"kind":"error","name":"Unknown agent","provenance":{"source":"trail.examples"}}],
+        "id": "agent.unarchive",
+        "idempotent": true,
+        "input": {"properties":{"id":{"description":"Exact canonical agent conversation ID","type":"string"},"syncProvider":{"default":true,"description":"Mirror the change into the provider-native history when supported","type":"boolean"}},"required":["id"],"type":"object"},
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "archiveReason": {"anyOf":[{"type":"string"},{"type":"null"}]},
+            "archivedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
+            "changed": {"type":"boolean"},
+            "id": {"type":"string"},
+            "providerArchive": {
+              "anyOf": [{"properties":{"error":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"enum":["failed","pending","synced","unsupported"],"type":"string"},"syncedAt":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["error","status","syncedAt"],"type":"object"},{"type":"null"}]
+            }
+          },
+          "required": ["archiveReason","archivedAt","changed","id","providerArchive"],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": ["provider.archive","store.identity"],
         "surfaces": []
       },
       {
@@ -1081,6 +1160,7 @@
         "resources": ["store.identity"],
         "surfaces": []
       },
+      {"exampleCount":0,"id":"provider.archive","kind":"resource","surfaces":[]},
       {
         "cli": {"path":["runtime","agent","attach"],"routes":[{"kind":"canonical","path":["runtime","agent","attach"],"source":"derived","target":"runtime.agent.attach"},{"kind":"alias","path":["attach"],"source":"surface","target":"runtime.agent.attach"}]},
         "description": "Attach, float-toggle, split-place, or transfer a live Rex agent block without restarting its process",
@@ -1830,6 +1910,38 @@
       "excluded": [],
       "exports": [
         {
+          "description": "Archive a finished agent so it leaves default listings and refuses new messages while staying readable",
+          "exportName": "agentArchive",
+          "input": {
+            "properties": {
+              "force": {"default":false,"description":"Archive even when a live runtime binding or in-flight delivery exists","type":"boolean"},
+              "id": {"description":"Exact canonical agent conversation ID","type":"string"},
+              "operatorReference": {"description":"Reference to the operator decision behind this archive","type":"string"},
+              "reason": {"description":"Short reason kept with the archive","type":"string"},
+              "syncProvider": {"default":true,"description":"Mirror the change into the provider-native history when supported","type":"boolean"}
+            },
+            "required": ["id"],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "archiveReason": {"anyOf":[{"type":"string"},{"type":"null"}]},
+              "archivedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
+              "changed": {"type":"boolean"},
+              "id": {"type":"string"},
+              "providerArchive": {
+                "anyOf": [{"properties":{"error":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"enum":["failed","pending","synced","unsupported"],"type":"string"},"syncedAt":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["error","status","syncedAt"],"type":"object"},{"type":"null"}]
+              }
+            },
+            "required": ["archiveReason","archivedAt","changed","id","providerArchive"],
+            "type": "object"
+          },
+          "resources": ["provider.archive","store.identity"],
+          "trailId": "agent.archive"
+        },
+        {
           "description": "Record explicit local operator authority for one exact native identity generation",
           "exportName": "agentAuthorize",
           "input": {
@@ -1889,9 +2001,16 @@
           "trailId": "agent.authorize"
         },
         {
-          "description": "List a bounded snapshot of locally registered agents and evidence-qualified state",
+          "description": "List a bounded snapshot of locally registered agents and evidence-qualified state; archived agents are hidden unless requested",
           "exportName": "agentList",
-          "input": {"properties":{"cursor":{"description":"Opaque continuation cursor from the preceding page","type":"string"},"limit":{"default":20,"description":"Maximum agents to return, from 1 through 50","type":"number"}},"type":"object"},
+          "input": {
+            "properties": {
+              "cursor": {"description":"Opaque continuation cursor from the preceding page","type":"string"},
+              "includeArchived": {"default":false,"description":"Include archived agents; a cursor only continues the listing it came from","type":"boolean"},
+              "limit": {"default":20,"description":"Maximum agents to return, from 1 through 50","type":"number"}
+            },
+            "type": "object"
+          },
           "intent": "read",
           "nameSource": "derived",
           "output": {
@@ -1899,6 +2018,8 @@
               "agents": {
                 "items": {
                   "properties": {
+                    "archiveReason": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                    "archivedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
                     "capabilities": {
                       "properties": {
                         "delivery": {
@@ -1963,6 +2084,9 @@
                     "observationAvailability": {"enum":["absent","available"],"type":"string"},
                     "parentId": {"anyOf":[{"type":"string"},{"type":"null"}]},
                     "provider": {"enum":["antigravity","claude","codex"],"type":"string"},
+                    "providerArchive": {
+                      "anyOf": [{"properties":{"error":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"enum":["failed","pending","synced","unsupported"],"type":"string"},"syncedAt":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["error","status","syncedAt"],"type":"object"},{"type":"null"}]
+                    },
                     "runtimeBinding": {
                       "anyOf": [
                         {
@@ -1987,7 +2111,7 @@
                     },
                     "runtimeBindingAvailability": {"enum":["absent","persisted-unverified"],"type":"string"}
                   },
-                  "required": ["capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","runtimeBinding","runtimeBindingAvailability"],
+                  "required": ["archiveReason","archivedAt","capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
                   "type": "object"
                 },
                 "type": "array"
@@ -2034,6 +2158,8 @@
             "properties": {
               "agent": {
                 "properties": {
+                  "archiveReason": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "archivedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
                   "capabilities": {
                     "properties": {
                       "delivery": {
@@ -2098,6 +2224,9 @@
                   "observationAvailability": {"enum":["absent","available"],"type":"string"},
                   "parentId": {"anyOf":[{"type":"string"},{"type":"null"}]},
                   "provider": {"enum":["antigravity","claude","codex"],"type":"string"},
+                  "providerArchive": {
+                    "anyOf": [{"properties":{"error":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"enum":["failed","pending","synced","unsupported"],"type":"string"},"syncedAt":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["error","status","syncedAt"],"type":"object"},{"type":"null"}]
+                  },
                   "runtimeBinding": {
                     "anyOf": [
                       {
@@ -2122,7 +2251,7 @@
                   },
                   "runtimeBindingAvailability": {"enum":["absent","persisted-unverified"],"type":"string"}
                 },
-                "required": ["capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","runtimeBinding","runtimeBindingAvailability"],
+                "required": ["archiveReason","archivedAt","capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
                 "type": "object"
               }
             },
@@ -2131,6 +2260,28 @@
           },
           "resources": ["store.identity"],
           "trailId": "agent.show"
+        },
+        {
+          "description": "Restore an archived agent to default listings and allow messages again",
+          "exportName": "agentUnarchive",
+          "input": {"properties":{"id":{"description":"Exact canonical agent conversation ID","type":"string"},"syncProvider":{"default":true,"description":"Mirror the change into the provider-native history when supported","type":"boolean"}},"required":["id"],"type":"object"},
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "archiveReason": {"anyOf":[{"type":"string"},{"type":"null"}]},
+              "archivedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
+              "changed": {"type":"boolean"},
+              "id": {"type":"string"},
+              "providerArchive": {
+                "anyOf": [{"properties":{"error":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"enum":["failed","pending","synced","unsupported"],"type":"string"},"syncedAt":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["error","status","syncedAt"],"type":"object"},{"type":"null"}]
+              }
+            },
+            "required": ["archiveReason","archivedAt","changed","id","providerArchive"],
+            "type": "object"
+          },
+          "resources": ["provider.archive","store.identity"],
+          "trailId": "agent.unarchive"
         },
         {
           "description": "Record bounded operator reconciliation evidence for an attempt",
@@ -3368,11 +3519,25 @@
     },
     "overlays": {
       "scaffold": {"scaffoldVersion":"0.2.4","schemaVersion":1,"template":"custom"},
-      "surfaces": {"cli":{"attach":"runtime.agent.attach","detach":"runtime.agent.detach","focus":"runtime.agent.focus","get":"agent.show","list":"agent.list","send":"message.send","stop":"runtime.agent.stop","tail":"runtime.agent.output","watch":"event.wait"}}
+      "surfaces": {
+        "cli": {
+          "archive": "agent.archive",
+          "attach": "runtime.agent.attach",
+          "detach": "runtime.agent.detach",
+          "focus": "runtime.agent.focus",
+          "get": "agent.show",
+          "list": "agent.list",
+          "send": "message.send",
+          "stop": "runtime.agent.stop",
+          "tail": "runtime.agent.output",
+          "unarchive": "agent.unarchive",
+          "watch": "event.wait"
+        }
+      }
     },
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "9cae8396d83508787a894d497e159daa4817bcbd4a4d654ff60593b32f12212c",
+  "topoGraphHash": "d49ed92dd13d2a9adee78eb268bed089e3ac158fc42c03c19aaefa9ab6ff9b0c",
   "version": 5
 }

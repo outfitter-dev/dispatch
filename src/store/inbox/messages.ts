@@ -283,10 +283,9 @@ export class MessageRepository {
     if (recipient.isErr()) {
       return recipient;
     }
-    if (recipient.value.hostId !== input.hostId) {
-      return Trails.Result.err(
-        new Trails.ConflictError('Recipient does not belong to host')
-      );
+    const admissible = this.admissibleRecipient(recipient.value, input.hostId);
+    if (admissible.isErr()) {
+      return admissible;
     }
     const correlation = this.validateReplyCorrelation(
       input.replyTo,
@@ -374,6 +373,23 @@ export class MessageRepository {
           profileKey: row.profile_key,
           provider: row.provider,
         };
+  }
+
+  private admissibleRecipient(
+    recipient: { hostId: string; id: string },
+    hostId: string
+  ): Trails.Result<void, Trails.ConflictError> {
+    if (recipient.hostId !== hostId) {
+      return Trails.Result.err(
+        new Trails.ConflictError('Recipient does not belong to host')
+      );
+    }
+    if (this.identityStore.isConversationArchived(recipient.id)) {
+      return Trails.Result.err(
+        new Trails.ConflictError('Recipient is archived; unarchive it first')
+      );
+    }
+    return Trails.Result.ok();
   }
 
   private validateReplyCorrelation(

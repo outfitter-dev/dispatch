@@ -34,6 +34,32 @@ Rex state, transcripts, or global settings.
 explicit. Native-key reads are capped at 20 and report
 `nativeKeysTruncated: true` if further registered keys exist.
 
+## Archived agents
+
+`agent.archive` (flat `dispatch archive <id>`) marks a finished agent archived;
+`agent.unarchive` (`dispatch unarchive <id>`) restores it. Both are idempotent
+and report `changed: false` when nothing moved. Archiving refuses an agent with
+a current runtime binding that has not ended, or an Antigravity delivery that
+is mid-load, with `ConflictError`; stop it first, or pass `force`. Archive state
+lives on the canonical conversation row (identity migration 10), so native
+histories, keys, aliases, and bindings stay untouched.
+
+Archived agents drop out of default `agent.list`, the dashboard, and the TUI
+inventory. `agent.list --include-archived` shows them, and `agent.show` always
+resolves them. Every read model carries `archivedAt`, `archiveReason`, and
+`providerArchive` (`null`, or `{ status, syncedAt, error }`). New messages and
+delivery attempts to an archived recipient fail with `ConflictError`.
+
+Provider-native archive is a separate, best-effort mirror. `src/providers/archive.ts`
+defines the adapter contract and a registry keyed by provider, exposed as the
+`provider.archive` resource. With no adapter registered the outcome is
+`unsupported`; `pending` and `failed` outcomes are retried by archiving again
+with `syncProvider` left on. Stored provider errors are sanitized and bounded.
+Codex, Claude, and Antigravity adapters land separately
+([DIS-168](https://linear.app/outfitter/issue/DIS-168),
+[DIS-170](https://linear.app/outfitter/issue/DIS-170),
+[DIS-169](https://linear.app/outfitter/issue/DIS-169)).
+
 ## Pagination and recovery
 
 Inventory reads are bounded to 1–50 agents and ordered by creation time plus
@@ -45,7 +71,8 @@ events appended after the first page are excluded from that continuation.
 
 Continuation cursors are opaque, versioned, length-bounded base64url values.
 Their decoded JSON shape is strict. Event cursors are bound to the exact agent
-ID and both cursor types are bound to their read scope. A malformed, cross-agent,
+ID, inventory cursors are bound to their `includeArchived` value, and both
+cursor types are bound to their read scope. A malformed, cross-agent,
 wrong-scope, or unsupported cursor returns `ValidationError` with an explicit
 instruction to restart from the first page. Cursors are local continuation
 tokens, not durable external identifiers or authorization grants.

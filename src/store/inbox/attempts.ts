@@ -103,6 +103,15 @@ export class AttemptRepository {
           );
         }
         const message = messageFromRow(messageRow);
+        if (
+          this.identityStore.isConversationArchived(message.recipientActorId)
+        ) {
+          return Trails.Result.err(
+            new Trails.ConflictError(
+              'Recipient is archived; unarchive it first'
+            )
+          );
+        }
         if (message.activation !== 'request_delivery') {
           return Trails.Result.err(
             new Trails.ConflictError('Message did not request delivery')
