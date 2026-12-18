@@ -44,6 +44,7 @@ export class ActorService {
     if (
       conversation.value.provider !== actor.provider ||
       binding.value === null ||
+      binding.value.endedAt !== null ||
       binding.value.authority !== 'manage' ||
       binding.value.generation !== actor.generation ||
       binding.value.nativeConversationId !== actor.nativeConversationId ||
