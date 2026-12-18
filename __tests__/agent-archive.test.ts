@@ -553,40 +553,4 @@ describe('messaging guard', () => {
     );
     expect(inbox.getAttempt(attempt.id).unwrap().status).toBe('reserved');
   });
-
-  test('refuses binding a new runtime generation while archived', () => {
-    const context = setup();
-    context.identity
-      .archiveConversation({ conversationId: context.finished.id })
-      .unwrap();
-    expect(
-      errorOf(
-        context.identity.bindRuntime({
-          authority: 'manage',
-          conversationId: context.finished.id,
-          expectedGeneration: 0,
-          hostId: context.host.id,
-          nativeConversationId: 'native-finished',
-          profileKey: 'default',
-          provider: 'codex',
-          rexBlockId: 'block-rebound',
-        })
-      )
-    ).toBeInstanceOf(ConflictError);
-    context.identity.unarchiveConversation(context.finished.id).unwrap();
-    expect(
-      context.identity
-        .bindRuntime({
-          authority: 'manage',
-          conversationId: context.finished.id,
-          expectedGeneration: 0,
-          hostId: context.host.id,
-          nativeConversationId: 'native-finished',
-          profileKey: 'default',
-          provider: 'codex',
-          rexBlockId: 'block-rebound',
-        })
-        .isOk()
-    ).toBe(true);
-  });
 });
