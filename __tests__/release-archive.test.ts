@@ -23,17 +23,13 @@ afterEach(() => {
 });
 
 describe('Release archive packaging (DIS-164)', () => {
-  test('builds native + cross-platform tarballs with target-specific OXC bindings, release metadata, and extracted CLI/hook smoke verification', () => {
+  test('builds native + cross-platform tarballs without native parser bindings, release metadata, and extracted CLI/hook smoke verification', () => {
     const outDir = mkdtempSync(join(tmpdir(), 'dispatch-release-test-'));
     tempDirs.push(outDir);
 
     const hostTarget = currentHostTarget() ?? 'darwin-arm64';
     const crossTarget: ReleaseTarget =
       hostTarget === 'linux-x64' ? 'darwin-arm64' : 'linux-x64';
-    const expectedCrossBinding =
-      crossTarget === 'darwin-arm64'
-        ? '@oxc-parser/binding-darwin-arm64'
-        : '@oxc-parser/binding-linux-x64-gnu';
 
     const result = buildReleaseArchives({
       outDir,
@@ -63,11 +59,9 @@ describe('Release archive packaging (DIS-164)', () => {
       expect(listing.exitCode).toBe(0);
       const entries = listing.stdout.toString();
       expect(entries).toContain('release-metadata.json');
-      expect(entries).toContain(`node_modules/${expectedCrossBinding}/`);
-      if (crossTarget.startsWith('linux-')) {
-        expect(entries).not.toContain('binding-linux-x64-musl');
-        expect(entries).not.toContain('binding-linux-arm64-musl');
-      }
+      expect(entries).toContain('node_modules/@ontrails/core/');
+      expect(entries).not.toContain('oxc-parser');
+      expect(entries).not.toContain('@ontrails/adapter-kit');
     }
   }, 60_000);
 });

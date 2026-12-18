@@ -6,21 +6,20 @@
       "name": "dispatch-next",
       "dependencies": {
         "@agentclientprotocol/sdk": "2.12.1",
-        "@ontrails/adapter-kit": "0.6.0",
-        "@ontrails/cli": "0.6.0",
-        "@ontrails/commander": "0.6.0",
-        "@ontrails/core": "0.6.0",
-        "@ontrails/mcp": "0.6.0",
-        "@ontrails/permits": "0.6.0",
+        "@ontrails/cli": "0.9.0",
+        "@ontrails/commander": "0.9.0",
+        "@ontrails/core": "0.9.0",
+        "@ontrails/mcp": "0.9.0",
+        "@ontrails/permits": "0.9.0",
         "@skillset/legend": "0.1.0",
         "tui": "0.4.1",
         "zod": "^4.3.5",
       },
       "devDependencies": {
-        "@ontrails/testing": "0.6.0",
-        "@ontrails/topography": "0.6.0",
-        "@ontrails/trails": "0.6.0",
-        "@ontrails/warden": "0.6.0",
+        "@ontrails/testing": "0.9.0",
+        "@ontrails/topography": "0.9.0",
+        "@ontrails/trails": "0.9.0",
+        "@ontrails/warden": "0.9.0",
         "@types/bun": "^1.3.11",
         "@types/node": "^25.5.0",
         "oxfmt": "0.47.0",
@@ -65,37 +64,45 @@
 
     "@nodelib/fs.walk": ["@nodelib/fs.walk@1.2.8", "", { "dependencies": { "@nodelib/fs.scandir": "2.1.5", "fastq": "^1.6.0" } }, "sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg=="],
 
-    "@ontrails/adapter-kit": ["@ontrails/adapter-kit@0.6.0", "", { "dependencies": { "@ontrails/core": "^0.6.0", "@ontrails/source": "^0.6.0" }, "peerDependencies": { "zod": "^4.3.5" } }, "sha512-00h4G/ML+u36GiYQKi0O87GdJ2OzETIcy9yQZvXYFV0nyxrS64UaSAUEgNFMEnsgJkL1Y8/xjP56Ksee6rqv/Q=="],
+    "@ontrails/adapter-kit": ["@ontrails/adapter-kit@0.9.0", "", { "dependencies": { "@ontrails/core": "^0.9.0", "@ontrails/source": "^0.9.0" }, "peerDependencies": { "zod": "^4.3.5" } }, "sha512-eIVh4lXrGM8hitnh44QqyDngQ5v9e72tB7gk1CT5VZYEHFiyKFp2m1lLujGgZdELpeRHlcEUlbHnsHLQ5/mA2g=="],
 
-    "@ontrails/cli": ["@ontrails/cli@0.6.0", "", { "dependencies": { "@ontrails/core": "^0.6.0", "@ontrails/permits": "^0.6.0" }, "peerDependencies": { "zod": "^4.3.5" } }, "sha512-cMlfm4X9m7p0BiIPpo5doshLIKw5PW7xQUu2ywyB77r4aCAPyOBWpPxFkWCvM3hOQRqLotEhksZS4ODGWLYQQg=="],
+    "@ontrails/cli": ["@ontrails/cli@0.9.0", "", { "dependencies": { "@ontrails/core": "^0.9.0", "@ontrails/permits": "^0.9.0" }, "peerDependencies": { "@clack/prompts": "^1.1.0", "zod": "^4.3.5" }, "optionalPeers": ["@clack/prompts"] }, "sha512-ND6Wua/TOUhLhvMQUIri2BoS2yod04iB9gemY1ufZWGACYqM9GOzQaKHrCv40qrjiMIE94k+1mlkT70qv3tUwQ=="],
 
-    "@ontrails/commander": ["@ontrails/commander@0.6.0", "", { "dependencies": { "@ontrails/cli": "^0.6.0", "@ontrails/core": "^0.6.0", "commander": "^14.0.3" }, "peerDependencies": { "zod": "^4.3.5" } }, "sha512-Dvyfm62fpiehMj74VCE+gU7BPVjOdjEwmLNO7a1j9OXpRAvwCrm5V3jGDbEPso4WQEZuNVcBpefiD8Op0co7/Q=="],
+    "@ontrails/client": ["@ontrails/client@0.9.0", "", { "dependencies": { "@ontrails/core": "^0.9.0", "@ontrails/http": "^0.9.0", "@ontrails/rpc": "^0.9.0", "@ontrails/topography": "^0.9.0" }, "peerDependencies": { "@ontrails/cli": "^0.9.0", "zod": "^4.3.5" }, "optionalPeers": ["@ontrails/cli"] }, "sha512-OnYrT1Z4fUJB12fM7wg19UvHs4X+000SNi+T8CN7d0PnPsnKHxQbWY1V330RAReNuit0dIjPalU+G7tP71hDpA=="],
 
-    "@ontrails/config": ["@ontrails/config@0.6.0", "", { "dependencies": { "@ontrails/source": "^0.6.0", "yaml": "^2.9.1" }, "peerDependencies": { "@ontrails/core": "^0.6.0", "zod": "^4.3.5" } }, "sha512-sDjGmbVgY7UcSQC8bNM6ZIafmes2P9JCnTYvjy/JLH8RKZVafOAZhmhjkXcD/YjMpXBdHppjRCIpm3TIA5K+1w=="],
+    "@ontrails/commander": ["@ontrails/commander@0.9.0", "", { "dependencies": { "@ontrails/cli": "^0.9.0", "@ontrails/core": "^0.9.0", "@ontrails/observability": "^0.9.0", "commander": "^14.0.3" }, "peerDependencies": { "zod": "^4.3.5" } }, "sha512-HH/FOY+4RYin4USuIJApvy5KpdDUiU8GwM1bkL1IRzkWGxr9OyJQZA+l8J2QLTJmZw2Pv9vQKKV/S9x7GnTJ0g=="],
 
-    "@ontrails/core": ["@ontrails/core@0.6.0", "", { "peerDependencies": { "zod": "^4.3.5" } }, "sha512-bEy2BoioCY7ucGX0dQ2HZ8lqjMGKX+ha4e6IKFS+YToC7H9DlY/Sgz9S+GwhQviRF6mH1vdl92JCILa0kFkA2Q=="],
+    "@ontrails/config": ["@ontrails/config@0.9.0", "", { "dependencies": { "yaml": "^2.9.1" }, "peerDependencies": { "@ontrails/core": "^0.9.0", "@ontrails/source": "^0.9.0", "zod": "^4.3.5" }, "optionalPeers": ["@ontrails/source"] }, "sha512-E5vxz9xb6pnfXLUfhZ9jKcGwZd+dNj+EWGR5PsmFeTVJS/9feh2+/KNeLdPVqoWhdUzRGe5u3GZWW2QyDimWeg=="],
 
-    "@ontrails/http": ["@ontrails/http@0.6.0", "", { "dependencies": { "@ontrails/core": "^0.6.0", "@ontrails/permits": "^0.6.0" }, "peerDependencies": { "zod": "^4.3.5" } }, "sha512-kXs4HywpRywP/B8OankQumTL27OmExfaJVGwyW6S/YfV7Wlutylyq3y3Euy017B/FMjfcs9WkVBxz74lLmFLcQ=="],
+    "@ontrails/core": ["@ontrails/core@0.9.0", "", { "peerDependencies": { "zod": "^4.3.5" } }, "sha512-MUiwx2OP/B/eOGWT/Rk4Dng7exgBxnca+LVf8LIZM0qkdWsI1KqgGHmU/SrJMfMTToQGRHlPs8BWL9IJRLL3EA=="],
 
-    "@ontrails/mcp": ["@ontrails/mcp@0.6.0", "", { "dependencies": { "@ontrails/core": "^0.6.0", "@ontrails/permits": "^0.6.0" }, "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^4.3.5" } }, "sha512-N1/6FcPi83KCkj5bN0RE6DWqShQIhyrUnAPWfanMwo2xW61Q/eAoiEuxVZIY7o/Hd3ghLz4XDPiu3Itsnsihnw=="],
+    "@ontrails/http": ["@ontrails/http@0.9.0", "", { "dependencies": { "@ontrails/core": "^0.9.0", "@ontrails/permits": "^0.9.0" }, "peerDependencies": { "zod": "^4.3.5" } }, "sha512-xibMrMTzS6Nozw30wcX3riOOJlpkm7nwfkYDUws7x6cC/RYGMUuBGb2gFRaEqPmPd2SylYVw0o5ONFBCfg3jBA=="],
 
-    "@ontrails/observability": ["@ontrails/observability@0.6.0", "", { "peerDependencies": { "@ontrails/core": "^0.6.0", "zod": "^4.3.5" } }, "sha512-oiwSCyC1Z5zzErh3m8KRqew2PvRtYJwSUoJpqTGVALU77/0mrIsgQJ0FZn22bNEFVzGOXo/NUNP8lPiWejsuWw=="],
+    "@ontrails/mcp": ["@ontrails/mcp@0.9.0", "", { "dependencies": { "@ontrails/core": "^0.9.0", "@ontrails/permits": "^0.9.0" }, "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^4.3.5" } }, "sha512-jIdo9++Xk1OFX9jha3t1dD26bzuHDBb3tF0vQpm/PgswgFGhG25ALxaLeRlmhVVqwXwRS84S0fYzutsqkI+/rQ=="],
 
-    "@ontrails/permits": ["@ontrails/permits@0.6.0", "", { "peerDependencies": { "@ontrails/core": "^0.6.0", "zod": "^4.3.5" } }, "sha512-8neIpH0l67nI8/z+35Y7zVRnPBbhC/BBBl9HgeoLbiF9drkCIX2BlCKdJBRt9eLCsLBXhnMaGc7ezMQm5f+lFA=="],
+    "@ontrails/observability": ["@ontrails/observability@0.9.0", "", { "peerDependencies": { "@ontrails/core": "^0.9.0", "zod": "^4.3.5" } }, "sha512-9vZcuMBsggUh0A+NxJ3cx5t4H9Jl4BX7xTuQbmjBH+dGpdvT4A7/uJhvTMM3xwv712WhkaIxRqqjAT2C4i7OeQ=="],
 
-    "@ontrails/regrade": ["@ontrails/regrade@0.6.0", "", { "dependencies": { "@ontrails/core": "^0.6.0", "@ontrails/source": "^0.6.0", "@ontrails/warden": "^0.6.0", "tar": "7.5.22", "zod": "^4.3.5" } }, "sha512-c1ZqZGvcTFlkOPJdB2K3FZrtHPug1b1jOZnfRswLYaLr466kLE051GydHdnX92O7dUHN2P3jyzerr43OSbnpcg=="],
+    "@ontrails/permits": ["@ontrails/permits@0.9.0", "", { "peerDependencies": { "@ontrails/core": "^0.9.0", "zod": "^4.3.5" } }, "sha512-W3bh4Y35k0Ar3dYPPzK45gX3rK8K7f8I8JguOIrXCVgTY/2bypoDAUxmWp953v7emS9NAjg11X1SG96K8/fzpw=="],
 
-    "@ontrails/source": ["@ontrails/source@0.6.0", "", { "dependencies": { "oxc-parser": "^0.121.0", "oxc-walker": "^1.0.0" } }, "sha512-dEmj/WuIYYCixBJeJILAs/TBQ4kX2CJYLXk+nJt+XWP4R8qkxHNwkf3wyXNDNVsWHoEalrqMXbgAKxuAHmlD5g=="],
+    "@ontrails/regrade": ["@ontrails/regrade@0.9.0", "", { "dependencies": { "@ontrails/core": "^0.9.0", "@ontrails/source": "^0.9.0", "@ontrails/warden": "^0.9.0", "tar": "7.5.22", "zod": "^4.3.5" } }, "sha512-v+bwOFwldmwzkcHjkRbpqPg8++Na6k0JL6H0WRFSrgDUnUDWSVuBcili5axgZr+n3d88KfWFMaIRJV0HbZDmnw=="],
 
-    "@ontrails/store": ["@ontrails/store@0.6.0", "", { "dependencies": { "@ontrails/core": "^0.6.0" }, "peerDependencies": { "zod": "^4.3.5" } }, "sha512-/NXa9CgCgRP4kr/MjFL7rgN3IHTrPtcnVSVx1docqJV5gjXLUpDziVWz1vOXQO32WCKIg3yIBpQ+RFjPVb3zHQ=="],
+    "@ontrails/rpc": ["@ontrails/rpc@0.9.0", "", { "dependencies": { "@ontrails/core": "^0.9.0" }, "peerDependencies": { "zod": "^4.3.5" } }, "sha512-5QrCkPa2y2MgBu0/TT3OsTifsPVzzK36OIh0jwlAH3OTl9dDAGmyYVhcEMGUeWqkLMSlwZCuU3IAwRPVr/x0Ow=="],
 
-    "@ontrails/testing": ["@ontrails/testing@0.6.0", "", { "peerDependencies": { "@ontrails/cli": "^0.6.0", "@ontrails/core": "^0.6.0", "@ontrails/http": "^0.6.0", "@ontrails/mcp": "^0.6.0", "@ontrails/observability": "^0.6.0", "@ontrails/rpc": "^0.6.0", "zod": "^4.3.5" }, "optionalPeers": ["@ontrails/cli", "@ontrails/http", "@ontrails/mcp", "@ontrails/rpc"] }, "sha512-X4ccQobQZs3Je9Pef1r7xAhYgHBcNC13h68esYwmz07mMYLDVnqwKpWkq9ALT+MdrudbQt43aeXM4tIKPZfF7Q=="],
+    "@ontrails/source": ["@ontrails/source@0.9.0", "", { "dependencies": { "oxc-parser": "^0.121.0", "oxc-walker": "^1.0.0" } }, "sha512-OPdAIBNfC95dIsJRc8E4GKXqDEeFhbwhm30vLsEzDOw04PnDOnfIX2ErFC6C4ssbS6+VZNz8i/FUiByj6iVWpQ=="],
 
-    "@ontrails/topography": ["@ontrails/topography@0.6.0", "", { "dependencies": { "@ontrails/adapter-kit": "^0.6.0", "@ontrails/config": "^0.6.0", "@ontrails/source": "^0.6.0" }, "peerDependencies": { "@ontrails/core": "^0.6.0", "zod": "^4.3.5" } }, "sha512-9TyodcwvaxYbS12BLsUAMoslOOOoGsn1lJgVL9qyVPyiAsjWPBGVyrn4kQgP+EpW3jZlhnpZtdW3OyjCRTL71Q=="],
+    "@ontrails/store": ["@ontrails/store@0.9.0", "", { "dependencies": { "@ontrails/core": "^0.9.0" }, "peerDependencies": { "zod": "^4.3.5" } }, "sha512-P/U9I4UpinVTw46VHNb2UWFkDybbvkgyqKAGcUAi37odXtuFJgEBt1zjF3xqupSx2LjZmYGETDP0cH2B9QzpTA=="],
 
-    "@ontrails/trails": ["@ontrails/trails@0.6.0", "", { "dependencies": { "@clack/prompts": "^1.1.0", "@manypkg/get-packages": "1.1.3", "@ontrails/adapter-kit": "^0.6.0", "@ontrails/cli": "^0.6.0", "@ontrails/commander": "^0.6.0", "@ontrails/config": "^0.6.0", "@ontrails/core": "^0.6.0", "@ontrails/http": "^0.6.0", "@ontrails/mcp": "^0.6.0", "@ontrails/observability": "^0.6.0", "@ontrails/permits": "^0.6.0", "@ontrails/regrade": "^0.6.0", "@ontrails/source": "^0.6.0", "@ontrails/topography": "^0.6.0", "@ontrails/warden": "^0.6.0", "commander": "^14.0.3", "typescript": "5.9.3", "zod": "^4.3.5" }, "bin": { "trails": "bin/trails.ts" } }, "sha512-QTBJKKYr+EPC8e81w6YQ7s78lbu+TO8QdHF2yoor5nZkyoyjUda3o39RHEyHkdPLi7edr+g70btTAaAwZZl6EQ=="],
+    "@ontrails/testing": ["@ontrails/testing@0.9.0", "", { "peerDependencies": { "@ontrails/cli": "^0.9.0", "@ontrails/core": "^0.9.0", "@ontrails/http": "^0.9.0", "@ontrails/mcp": "^0.9.0", "@ontrails/observability": "^0.9.0", "@ontrails/rpc": "^0.9.0", "zod": "^4.3.5" }, "optionalPeers": ["@ontrails/cli", "@ontrails/http", "@ontrails/mcp", "@ontrails/rpc"] }, "sha512-9icoRaG6lzvJR1ZRIx95ObqDNGP9GSuJ9lCvMBlZQrZ84nXRD1XIDaRaI/5RwzuUzi2aAf8A8k1B+Di0XCUfYg=="],
 
-    "@ontrails/warden": ["@ontrails/warden@0.6.0", "", { "dependencies": { "@ontrails/adapter-kit": "^0.6.0", "@ontrails/cli": "^0.6.0", "@ontrails/config": "^0.6.0", "@ontrails/permits": "^0.6.0", "@ontrails/source": "^0.6.0", "@ontrails/store": "^0.6.0", "oxc-resolver": "11.19.1", "zod": "^4.3.5" }, "peerDependencies": { "@ontrails/core": "^0.6.0", "@ontrails/topography": "^0.6.0" }, "bin": { "warden": "bin/warden.ts" } }, "sha512-rEfJp4zFN6ICw9+VQGds8bBNufdwOZ7X7YXvDwR3MgjmNSxGT3nkdGOqxfHGTLEHQ9rYjCBVOLFSYgEIV2vvUA=="],
+    "@ontrails/topography": ["@ontrails/topography@0.9.0", "", { "dependencies": { "@ontrails/adapter-kit": "^0.9.0", "@ontrails/config": "^0.9.0", "@ontrails/source": "^0.9.0" }, "peerDependencies": { "@ontrails/core": "^0.9.0", "zod": "^4.3.5" } }, "sha512-9SSNFgof4g6BHl04JMqpXL8ppPWPPEAMqJ57S7bJt9zsk4uf1qusSL5BuDZis44ls1yXQXPDd+WOJFGPyyd9PA=="],
+
+    "@ontrails/trails": ["@ontrails/trails@0.9.0", "", { "dependencies": { "@clack/prompts": "^1.1.0", "@manypkg/get-packages": "1.1.3", "@ontrails/adapter-kit": "^0.9.0", "@ontrails/cli": "^0.9.0", "@ontrails/client": "^0.9.0", "@ontrails/commander": "^0.9.0", "@ontrails/config": "^0.9.0", "@ontrails/core": "^0.9.0", "@ontrails/http": "^0.9.0", "@ontrails/mcp": "^0.9.0", "@ontrails/observability": "^0.9.0", "@ontrails/permits": "^0.9.0", "@ontrails/regrade": "^0.9.0", "@ontrails/source": "^0.9.0", "@ontrails/topography": "^0.9.0", "@ontrails/tui": "^0.9.0", "@ontrails/vercel-tui": "^0.9.0", "@ontrails/warden": "^0.9.0", "typescript": "5.9.3", "zod": "^4.3.5" }, "bin": { "trails": "bin/trails.ts" } }, "sha512-0xYxciF8Y/AM2oBl6rdPFZRAhSdvvnSOPa+dX5Q+5w2BBxE3/9uRA0ZZ9ei+4T/IYxQ4H6EHJBU2JRrpEspqFw=="],
+
+    "@ontrails/tui": ["@ontrails/tui@0.9.0", "", { "dependencies": { "@ontrails/core": "^0.9.0" }, "peerDependencies": { "zod": "^4.3.5" } }, "sha512-bXHsKhWjbPUmfrLL1E3ngAld5YVM457NqColF/FR073U9m62kNEJifCs9uJCYrnqvFGxlxUkAMWcH5kAPF5Rzw=="],
+
+    "@ontrails/vercel-tui": ["@ontrails/vercel-tui@0.9.0", "", { "peerDependencies": { "@ontrails/tui": "^0.9.0", "tui": "^0.4.1", "zod": "^4.3.5" } }, "sha512-Aryu1/s2oWSTwQGMEX6cojG1JRZJ8I4GOJ3IqFAeyTXGIPNw3g5eFXwH0wR5JDwhRicI0JdB2OxBu8Eps+qQ9A=="],
+
+    "@ontrails/warden": ["@ontrails/warden@0.9.0", "", { "dependencies": { "@ontrails/adapter-kit": "^0.9.0", "@ontrails/cli": "^0.9.0", "@ontrails/config": "^0.9.0", "@ontrails/permits": "^0.9.0", "@ontrails/source": "^0.9.0", "@ontrails/store": "^0.9.0", "oxc-resolver": "11.19.1", "zod": "^4.3.5" }, "peerDependencies": { "@ontrails/core": "^0.9.0", "@ontrails/topography": "^0.9.0" }, "bin": { "warden": "bin/warden.ts" } }, "sha512-GL57DWOeG+OdiYu5NpkY9RUx+WOOM+vwcAywp7w+EsyELWGeo4jzqdGKguwhPdf4jNMPiliRrVXbVGYdp98xeg=="],
 
     "@oxc-parser/binding-android-arm-eabi": ["@oxc-parser/binding-android-arm-eabi@0.121.0", "", { "os": "android", "cpu": "arm" }, "sha512-n07FQcySwOlzap424/PLMtOkbS7xOu8nsJduKL8P3COGHKgKoDYXwoAHCbChfgFpHnviehrLWIPX0lKGtbEk/A=="],
 

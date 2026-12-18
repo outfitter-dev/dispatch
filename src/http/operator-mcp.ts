@@ -1,6 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
 
-import { resolveTrailsOverlays } from '@ontrails/adapter-kit';
 import * as Trails from '@ontrails/core';
 import { createFetchHandler } from '@ontrails/mcp/fetch';
 
@@ -165,7 +164,7 @@ export const startOperatorMcpHttpServer = (
       )
     );
   }
-  const overlays = resolveTrailsOverlays(appModule, '../app.js');
+  const overlays = Trails.resolveTrailsOverlays(appModule, '../app.js');
 
   const allowedHostSet = new Set<string>([
     'localhost',

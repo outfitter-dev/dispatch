@@ -1,4 +1,4 @@
-import { resolveTrailsOverlays } from '@ontrails/adapter-kit';
+import { resolveTrailsOverlays } from '@ontrails/core';
 import { surface } from '@ontrails/mcp';
 
 import * as appModule from '../src/app.js';
