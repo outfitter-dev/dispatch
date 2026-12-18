@@ -21,6 +21,7 @@ import type {
   RuntimeBindingInput,
 } from './types.js';
 import { transactionResult } from './transaction.js';
+import type { ConversationArchiveRepository } from './archive.js';
 import type { ConversationRepository } from './conversations.js';
 
 const bindingSelect = `SELECT
@@ -37,7 +38,28 @@ const isIdenticalReplay = (
   (input.expectedGeneration === currentGeneration ||
     input.expectedGeneration + 1 === currentGeneration);
 
+const validateBindingInput = (
+  input: RuntimeBindingInput
+): Trails.Result<void, Trails.ValidationError> => {
+  if (
+    !Number.isSafeInteger(input.expectedGeneration) ||
+    input.expectedGeneration < 0
+  ) {
+    return Trails.Result.err(
+      new Trails.ValidationError('Expected generation must be non-negative')
+    );
+  }
+  if (
+    input.processPid !== undefined &&
+    (!Number.isSafeInteger(input.processPid) || input.processPid <= 0)
+  ) {
+    return Trails.Result.err(new Trails.ValidationError('Invalid process PID'));
+  }
+  return Trails.Result.ok();
+};
+
 export class RuntimeBindingRepository {
+  private readonly archives: ConversationArchiveRepository;
   private readonly conversations: ConversationRepository;
   private readonly database: Database;
   private readonly dependencies: IdentityStoreDependencies;
@@ -45,8 +67,10 @@ export class RuntimeBindingRepository {
   constructor(
     database: Database,
     dependencies: IdentityStoreDependencies,
-    conversations: ConversationRepository
+    conversations: ConversationRepository,
+    archives: ConversationArchiveRepository
   ) {
+    this.archives = archives;
     this.conversations = conversations;
     this.database = database;
     this.dependencies = dependencies;
@@ -95,27 +119,20 @@ export class RuntimeBindingRepository {
   private bindInTransaction(
     input: RuntimeBindingInput
   ): Trails.Result<RuntimeBinding, IdentityStoreError> {
-    if (
-      !Number.isSafeInteger(input.expectedGeneration) ||
-      input.expectedGeneration < 0
-    ) {
-      return Trails.Result.err(
-        new Trails.ValidationError('Expected generation must be non-negative')
-      );
-    }
-    if (
-      input.processPid !== undefined &&
-      (!Number.isSafeInteger(input.processPid) || input.processPid <= 0)
-    ) {
-      return Trails.Result.err(
-        new Trails.ValidationError('Invalid process PID')
-      );
+    const validated = validateBindingInput(input);
+    if (validated.isErr()) {
+      return validated;
     }
     const conversation = this.conversations.getConversation(
       input.conversationId
     );
     if (conversation.isErr()) {
       return conversation;
+    }
+    if (this.archives.isArchived(input.conversationId)) {
+      return Trails.Result.err(
+        new Trails.ConflictError('Agent is archived; unarchive it first')
+      );
     }
     const nativeKey = nativeKeyFromBindingInput(input);
     if (

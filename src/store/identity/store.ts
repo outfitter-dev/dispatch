@@ -38,7 +38,8 @@ export class IdentityStore {
     this.bindings = new RuntimeBindingRepository(
       database,
       dependencies,
-      this.conversations
+      this.conversations,
+      this.archives
     );
   }
 
