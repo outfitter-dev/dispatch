@@ -62,6 +62,9 @@ This process exposes exactly `inbox.list`, `message.show`, `message.read`,
 domain operations with operator contracts while omitting actor and provenance
 fields from model input. Every operation rechecks the exact current managed
 binding. A changed generation or native scope invalidates the old process.
+Teardown through `runtime.agent.stop` ends the binding, and an ended binding no
+longer authorizes its actor, so the stopped process's credential is revoked
+without a separate downgrade step.
 Authorization and the selected synchronous operation share one immediate
 transaction, so a concurrent authority change cannot slip between validation and
 an inbox write. No provider I/O occurs while that transaction is held.

@@ -23,6 +23,7 @@ import {
 } from '../src/runtime/rex-client.js';
 import { ensureRexWorkspace } from '../src/runtime/rex-workspace.js';
 import { recordWorkerOwnership } from '../src/runtime/worker-ownership.js';
+import { ActorService } from '../src/services/actor.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { InboxStore } from '../src/store/inbox/store.js';
 import { ObservationStore } from '../src/store/observations/store.js';
@@ -107,6 +108,74 @@ describe('Managed agent teardown (runtime.agent.stop)', () => {
       );
       expect(mismatch.isErr()).toBe(true);
       expect(exitSent).toBe(false);
+    } finally {
+      identity.close();
+    }
+  });
+
+  test('revokes the bound actor credential when teardown ends the binding', async () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    try {
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
+      const convId = bindWorker(identity, host.id, CODEX_UUID_1, 'block:w1');
+      const binding = identity.currentBinding(convId).unwrap();
+      if (binding === null) {
+        throw new Error('expected a managed binding');
+      }
+      const actor = {
+        actorId: convId,
+        generation: binding.generation,
+        nativeConversationId: binding.nativeConversationId,
+        profileKey: binding.profileKey,
+        provider: binding.provider,
+      };
+      const actors = new ActorService(identity);
+      expect(actors.authorizeBoundActor(actor).isOk()).toBe(true);
+
+      let closed = false;
+      const client: AgentStopClient = {
+        forceCloseBlock: () => {
+          closed = true;
+          return true;
+        },
+        inspectTarget: () => ({
+          blockId: 'block:w1',
+          found: !closed,
+          instanceId: 'inst-1',
+          processExited: closed,
+          processGeneration: 'gen-live-1',
+          processPid: 4242,
+          sessionId: 'session:main',
+          status: closed ? 'absent' : 'present',
+        }),
+        sendGracefulExit: () => ({ method: 'send_and_enter', sent: true }),
+      };
+
+      const stopped = await stopManagedAgent(
+        identity,
+        {
+          confirm: true,
+          conversationId: convId,
+          expectedBlockId: 'block:w1',
+          expectedInstanceId: 'inst-1',
+          expectedProcessGeneration: 'gen-live-1',
+          expectedProcessPid: 4242,
+          expectedSessionId: 'session:main',
+          force: true,
+          gracefulTimeoutMs: 50,
+          hostId: host.id,
+          operatorReference: 'op-revoke',
+        },
+        client
+      );
+      expect(stopped.isOk()).toBe(true);
+      expect(stopped.unwrap().tombstoned).toBe(true);
+
+      const denied = actors.authorizeBoundActor(actor);
+      expect(denied.isErr()).toBe(true);
+      expect(denied.isErr() && denied.error.message).toBe(
+        'Actor binding is stale or unauthorized'
+      );
     } finally {
       identity.close();
     }
