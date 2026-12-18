@@ -9,6 +9,6 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProbeMailbox"] }],
   "secrets": {
-    "required": ["PRODUCER_TOKEN", "STATION_TOKEN"],
+    "required": ["PRODUCER_TOKEN", "HOST_TOKEN"],
   },
 }

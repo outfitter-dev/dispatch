@@ -1,0 +1,22 @@
+{
+  "name": "dispatch-quiet-staging-fixture",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-06",
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "QUIET",
+        "class_name": "QuietStaging",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["QuietStaging"],
+    },
+  ],
+}

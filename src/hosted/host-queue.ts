@@ -1,0 +1,192 @@
+import { createHash } from 'node:crypto';
+
+import type { HostIdentity } from './host-auth.js';
+import { hostScope } from './host-auth.js';
+import type { HostedSqlDatabase } from './sql.js';
+
+export interface HostAdmission {
+  localMessageId: string | null;
+  reference: string;
+  state: 'admitted' | 'held' | 'rejected';
+}
+interface QueuedEnvelope {
+  actorId: string;
+  grantId: string;
+  receipt: {
+    body: string;
+    createdAt: string;
+    expiresAt: string;
+    id: string;
+    originConversationId: string;
+    target: unknown;
+  };
+  tenantId: string;
+}
+interface QueueRow {
+  digest: string;
+  envelope: string;
+  operation_id: string;
+  outcome: string | null;
+  sequence: number;
+}
+const intentDigest = (envelope: QueuedEnvelope) =>
+  createHash('sha256')
+    .update(
+      JSON.stringify({
+        actorId: envelope.actorId,
+        grantId: envelope.grantId,
+        receipt: {
+          body: envelope.receipt.body,
+          createdAt: envelope.receipt.createdAt,
+          expiresAt: envelope.receipt.expiresAt,
+          id: envelope.receipt.id,
+          originConversationId: envelope.receipt.originConversationId,
+          target: envelope.receipt.target,
+        },
+        tenantId: envelope.tenantId,
+      })
+    )
+    .digest('hex');
+
+/** The log contains only committed mailbox intents. Consumer ACKs describe local admission, not provider acceptance. */
+export const openHostQueue = (
+  database: HostedSqlDatabase,
+  host: HostIdentity
+) => {
+  const scope = hostScope(host);
+  database.run(
+    `CREATE TABLE IF NOT EXISTS hosted_host_connections(scope TEXT PRIMARY KEY,generation INTEGER NOT NULL DEFAULT 0,cursor INTEGER NOT NULL DEFAULT 0) STRICT`
+  );
+  database.run(
+    `CREATE TABLE IF NOT EXISTS hosted_host_deliveries(scope TEXT NOT NULL,sequence INTEGER NOT NULL,operation_id TEXT NOT NULL,digest TEXT NOT NULL,envelope TEXT NOT NULL,outcome TEXT,PRIMARY KEY(scope,sequence),UNIQUE(scope,operation_id)) STRICT`
+  );
+  database.run(
+    'INSERT OR IGNORE INTO hosted_host_connections(scope) VALUES (?)',
+    [scope]
+  );
+  const connection = database.query<
+    { cursor: number; generation: number },
+    [string]
+  >('SELECT cursor,generation FROM hosted_host_connections WHERE scope=?');
+  const current = () => {
+    const value = connection.get(scope);
+    if (!value) {
+      throw new Error('host_unavailable');
+    }
+    return value;
+  };
+  const byId = database.query<QueueRow, [string, string]>(
+    'SELECT * FROM hosted_host_deliveries WHERE scope=? AND operation_id=?'
+  );
+  const bySequence = database.query<QueueRow, [string, number]>(
+    'SELECT * FROM hosted_host_deliveries WHERE scope=? AND sequence=?'
+  );
+  const maximum = database.query<{ sequence: number }, [string]>(
+    'SELECT coalesce(max(sequence),0) AS sequence FROM hosted_host_deliveries WHERE scope=?'
+  );
+  const claim = database.transaction(() => {
+    const generation = current().generation + 1;
+    if (!Number.isSafeInteger(generation)) {
+      throw new TypeError('generation_exhausted');
+    }
+    database.run(
+      'UPDATE hosted_host_connections SET generation=? WHERE scope=?',
+      [generation, scope]
+    );
+    return generation;
+  });
+  const enqueue = database.transaction(
+    (envelopes: readonly QueuedEnvelope[]) => {
+      for (const envelope of envelopes) {
+        const digest = intentDigest(envelope);
+        const existing = byId.get(scope, envelope.receipt.id);
+        if (existing) {
+          if (existing.digest !== digest) {
+            throw new Error('operation_conflict');
+          }
+          continue;
+        }
+        const sequence = (maximum.get(scope)?.sequence ?? 0) + 1;
+        if (!Number.isSafeInteger(sequence)) {
+          throw new TypeError('sequence_exhausted');
+        }
+        database.run(
+          'INSERT INTO hosted_host_deliveries(scope,sequence,operation_id,digest,envelope) VALUES (?,?,?,?,?)',
+          [
+            scope,
+            sequence,
+            envelope.receipt.id,
+            digest,
+            JSON.stringify(envelope),
+          ]
+        );
+      }
+    }
+  );
+  const ack = database.transaction(
+    (
+      generation: number,
+      sequence: number,
+      operationId: string,
+      outcome: HostAdmission
+    ) => {
+      const live = current();
+      if (live.generation !== generation) {
+        throw new Error('connection_superseded');
+      }
+      const row = bySequence.get(scope, sequence);
+      if (!row || row.operation_id !== operationId) {
+        throw new Error('operation_unavailable');
+      }
+      const encoded = JSON.stringify(outcome);
+      if (row.outcome !== null) {
+        if (row.outcome !== encoded) {
+          throw new Error('admission_conflict');
+        }
+        return;
+      }
+      if (sequence !== live.cursor + 1) {
+        throw new Error('sequence_gap');
+      }
+      database.run(
+        'UPDATE hosted_host_deliveries SET outcome=? WHERE scope=? AND sequence=?',
+        [encoded, scope, sequence]
+      );
+      database.run(
+        'UPDATE hosted_host_connections SET cursor=? WHERE scope=?',
+        [sequence, scope]
+      );
+    }
+  );
+  return {
+    ack: ack.immediate,
+    admission(operationId: string) {
+      const row = byId.get(scope, operationId);
+      return row?.outcome ? (JSON.parse(row.outcome) as HostAdmission) : null;
+    },
+    claim: claim.immediate,
+    current,
+    enqueue: enqueue.immediate,
+    envelope(operationId: string) {
+      const row = byId.get(scope, operationId);
+      if (!row) {
+        throw new Error('operation_unavailable');
+      }
+      return JSON.parse(row.envelope) as unknown;
+    },
+    lastOperationId() {
+      const row = bySequence.get(scope, maximum.get(scope)?.sequence ?? 0);
+      return row?.operation_id;
+    },
+    next() {
+      const row = bySequence.get(scope, current().cursor + 1);
+      return row
+        ? {
+            envelope: JSON.parse(row.envelope) as unknown,
+            operationId: row.operation_id,
+            sequence: row.sequence,
+          }
+        : null;
+    },
+  };
+};

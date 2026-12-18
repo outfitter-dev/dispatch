@@ -6,7 +6,7 @@
     "entities": 0,
     "resources": 1,
     "signals": 0,
-    "trails": 33
+    "trails": 35
   },
   "topoGraph": {
     "activationGraph": {
@@ -6432,6 +6432,253 @@
         "cli": {
           "path": [
             "runtime",
+            "claude-project",
+            "enroll"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "runtime",
+                "claude-project",
+                "enroll"
+              ],
+              "source": "derived",
+              "target": "runtime.claude-project.enroll"
+            }
+          ]
+        },
+        "description": "Explicitly enroll or relink a Claude project route and managed binding generation",
+        "exampleCount": 0,
+        "id": "runtime.claude-project.enroll",
+        "input": {
+          "properties": {
+            "confirm": {
+              "type": "boolean"
+            },
+            "conversationId": {
+              "type": "string"
+            },
+            "expectedGeneration": {
+              "type": "number"
+            },
+            "hostId": {
+              "type": "string"
+            },
+            "nativeSessionId": {
+              "type": "string"
+            },
+            "operatorReference": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string"
+            },
+            "role": {
+              "enum": [
+                "coordinator",
+                "thread"
+              ],
+              "type": "string"
+            },
+            "threadId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "expectedGeneration",
+            "hostId",
+            "nativeSessionId",
+            "operatorReference",
+            "projectId",
+            "role",
+            "confirm"
+          ],
+          "type": "object"
+        },
+        "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
+        "output": {
+          "properties": {
+            "bindingGeneration": {
+              "type": "number"
+            },
+            "conversationId": {
+              "type": "string"
+            },
+            "hostId": {
+              "type": "string"
+            },
+            "nativeSessionId": {
+              "type": "string"
+            },
+            "operatorReference": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string"
+            },
+            "role": {
+              "enum": [
+                "coordinator",
+                "thread"
+              ],
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "active",
+                "relink_required"
+              ],
+              "type": "string"
+            },
+            "threadId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "verifiedAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "bindingGeneration",
+            "conversationId",
+            "hostId",
+            "nativeSessionId",
+            "operatorReference",
+            "projectId",
+            "role",
+            "state",
+            "threadId",
+            "verifiedAt"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "runtime",
+            "claude-project",
+            "show"
+          ],
+          "routes": [
+            {
+              "kind": "canonical",
+              "path": [
+                "runtime",
+                "claude-project",
+                "show"
+              ],
+              "source": "derived",
+              "target": "runtime.claude-project.show"
+            }
+          ]
+        },
+        "description": "Inspect the enrolled route and explicit relink hold outside the provider conversation",
+        "exampleCount": 0,
+        "id": "runtime.claude-project.show",
+        "input": {
+          "properties": {
+            "conversationId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "conversationId"
+          ],
+          "type": "object"
+        },
+        "intent": "read",
+        "kind": "trail",
+        "meta": {
+          "intendedSurface": "cli-only"
+        },
+        "output": {
+          "properties": {
+            "bindingGeneration": {
+              "type": "number"
+            },
+            "conversationId": {
+              "type": "string"
+            },
+            "hostId": {
+              "type": "string"
+            },
+            "nativeSessionId": {
+              "type": "string"
+            },
+            "operatorReference": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string"
+            },
+            "role": {
+              "enum": [
+                "coordinator",
+                "thread"
+              ],
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "active",
+                "relink_required"
+              ],
+              "type": "string"
+            },
+            "threadId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "verifiedAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "bindingGeneration",
+            "conversationId",
+            "hostId",
+            "nativeSessionId",
+            "operatorReference",
+            "projectId",
+            "role",
+            "state",
+            "threadId",
+            "verifiedAt"
+          ],
+          "type": "object"
+        },
+        "permit": "public",
+        "resources": [
+          "store.identity"
+        ],
+        "surfaces": []
+      },
+      {
+        "cli": {
+          "path": [
+            "runtime",
             "workspace",
             "activity"
           ],
@@ -12487,6 +12734,206 @@
           "trailId": "runtime.antigravity.status"
         },
         {
+          "description": "Explicitly enroll or relink a Claude project route and managed binding generation",
+          "exportName": "runtimeClaudeProjectEnroll",
+          "input": {
+            "properties": {
+              "confirm": {
+                "type": "boolean"
+              },
+              "conversationId": {
+                "type": "string"
+              },
+              "expectedGeneration": {
+                "type": "number"
+              },
+              "hostId": {
+                "type": "string"
+              },
+              "nativeSessionId": {
+                "type": "string"
+              },
+              "operatorReference": {
+                "type": "string"
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "role": {
+                "enum": [
+                  "coordinator",
+                  "thread"
+                ],
+                "type": "string"
+              },
+              "threadId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "expectedGeneration",
+              "hostId",
+              "nativeSessionId",
+              "operatorReference",
+              "projectId",
+              "role",
+              "confirm"
+            ],
+            "type": "object"
+          },
+          "intent": "write",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "bindingGeneration": {
+                "type": "number"
+              },
+              "conversationId": {
+                "type": "string"
+              },
+              "hostId": {
+                "type": "string"
+              },
+              "nativeSessionId": {
+                "type": "string"
+              },
+              "operatorReference": {
+                "type": "string"
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "role": {
+                "enum": [
+                  "coordinator",
+                  "thread"
+                ],
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "active",
+                  "relink_required"
+                ],
+                "type": "string"
+              },
+              "threadId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "verifiedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "bindingGeneration",
+              "conversationId",
+              "hostId",
+              "nativeSessionId",
+              "operatorReference",
+              "projectId",
+              "role",
+              "state",
+              "threadId",
+              "verifiedAt"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "runtime.claude-project.enroll"
+        },
+        {
+          "description": "Inspect the enrolled route and explicit relink hold outside the provider conversation",
+          "exportName": "runtimeClaudeProjectShow",
+          "input": {
+            "properties": {
+              "conversationId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "conversationId"
+            ],
+            "type": "object"
+          },
+          "intent": "read",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "bindingGeneration": {
+                "type": "number"
+              },
+              "conversationId": {
+                "type": "string"
+              },
+              "hostId": {
+                "type": "string"
+              },
+              "nativeSessionId": {
+                "type": "string"
+              },
+              "operatorReference": {
+                "type": "string"
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "role": {
+                "enum": [
+                  "coordinator",
+                  "thread"
+                ],
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "active",
+                  "relink_required"
+                ],
+                "type": "string"
+              },
+              "threadId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "verifiedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "bindingGeneration",
+              "conversationId",
+              "hostId",
+              "nativeSessionId",
+              "operatorReference",
+              "projectId",
+              "role",
+              "state",
+              "threadId",
+              "verifiedAt"
+            ],
+            "type": "object"
+          },
+          "resources": [
+            "store.identity"
+          ],
+          "trailId": "runtime.claude-project.show"
+        },
+        {
           "description": "Read Codex, Claude, and Antigravity OSC 7501 status and redacted OSC 7577 resume corroboration in one Dispatch-owned Rex session",
           "exportName": "runtimeWorkspaceActivity",
           "input": {
@@ -13140,6 +13587,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "3f1df512a03525427b45f1e8c4f8f25680b7e313419e1ee8c2815dfd3a55795e",
+  "topoGraphHash": "9cae8396d83508787a894d497e159daa4817bcbd4a4d654ff60593b32f12212c",
   "version": 5
 }

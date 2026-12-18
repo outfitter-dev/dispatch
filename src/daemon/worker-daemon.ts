@@ -675,6 +675,14 @@ export const startWorkerDaemon = (
     emitted: number;
     probeFailures: number;
   }> => {
+    // Hosted work has a separate grant check and recovery owner, including after a rejected attempt.
+    const hostedOwned = database
+      .query(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_local_correspondence'"
+      )
+      .get()
+      ? "AND NOT EXISTS (SELECT 1 FROM hosted_local_correspondence h WHERE json_extract(h.admission, '$.localMessageId') = m.id)"
+      : '';
     const pending = database
       .query<PendingDeliveryRow, [string]>(
         `SELECT m.id, m.sender_actor_id, m.recipient_actor_id, m.recipient_native_conversation_id
@@ -691,6 +699,7 @@ export const startWorkerDaemon = (
            AND m.activation = 'request_delivery'
            AND m.recipient_provider = 'codex'
            AND m.recipient_profile_key = 'default'
+           ${hostedOwned}
            AND NOT EXISTS (
              SELECT 1 FROM inbox_delivery_attempts a
              WHERE a.message_id = m.id

@@ -296,12 +296,6 @@ export class MessageRepository {
     if (correlation.isErr()) {
       return correlation;
     }
-    const nativeKey = this.nativeKey(recipient.value.id);
-    if (nativeKey === null) {
-      return Trails.Result.err(
-        new Trails.ConflictError('Recipient has no native identity')
-      );
-    }
     const verifiedBinding = verifyExpectedBindingGeneration(
       this.identityStore.currentBinding(recipient.value.id),
       input.expectedRecipientBindingGeneration
@@ -310,6 +304,12 @@ export class MessageRepository {
       return verifiedBinding;
     }
     const currentBinding = verifiedBinding.value;
+    const nativeKey = this.nativeKey(recipient.value.id, currentBinding);
+    if (nativeKey === null) {
+      return Trails.Result.err(
+        new Trails.ConflictError('Recipient has no native identity')
+      );
+    }
     const message: AddressedMessage = {
       activation,
       body: body.value,
@@ -353,7 +353,13 @@ export class MessageRepository {
       .get(scope, key);
   }
 
-  private nativeKey(conversationId: string): NativeKey | null {
+  private nativeKey(
+    conversationId: string,
+    currentBinding: NativeKey | null
+  ): NativeKey | null {
+    if (currentBinding !== null) {
+      return currentBinding;
+    }
     const row = this.database
       .query<NativeKeyRow, [string]>(
         `SELECT host_id, provider, profile_key, native_conversation_id

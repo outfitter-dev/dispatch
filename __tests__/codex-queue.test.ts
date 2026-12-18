@@ -250,6 +250,24 @@ console.log('Queued message ${QUEUE_ID} for thread ' + thread + '.');
 });
 
 describe('runCodexQueueCommand', () => {
+  test('sends body bytes over stdin without putting them in argv', async () => {
+    const executable = writeExecutable(`
+const input=await Bun.stdin.text();
+console.log(JSON.stringify({argv:process.argv.slice(2),input}));
+`);
+    const result = await runCodexQueueCommand({
+      argv: [executable, '-p', '--cloud', 'session_test'],
+      deadlineMs: 2000,
+      outputLimitBytes: 4096,
+      stdin: '--version\n--mcp-config synthetic',
+    });
+    expect(JSON.parse(result.stdout)).toEqual({
+      argv: ['-p', '--cloud', 'session_test'],
+      input: '--version\n--mcp-config synthetic',
+    });
+    expect(result.exitCode).toBe(0);
+  });
+
   test('bounds output while draining an oversized child stream', async () => {
     const executable = writeExecutable(`
 await Bun.write(Bun.stdout, 'x'.repeat(200_000));
