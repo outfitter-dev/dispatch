@@ -22,6 +22,10 @@ A daemon and UI are still pending. DIS-106 adds a separate provisional native-ho
 the planned identity/event database. Earlier SessionStart and Codex-fork probes remain evidence for those
 narrow behaviors only.
 
+## Merge queue CI preparation — December 9, 2026
+
+The current public `outfitter-dev/dispatch` CI runs its existing Ubuntu `verify` job on pull requests, main pushes, and `merge_group: checks_requested`. The separate release workflow accepts version-tag pushes and manual dispatch only. DIS-122 still requires native queue activation, a required CI context, and passing checks on an actual generated candidate before queue adoption is qualified.
+
 ## Current decisions
 
 - Working project/repository name: **Dispatch Next** (`dispatch-next`), renamed
