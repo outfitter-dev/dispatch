@@ -249,6 +249,9 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     get database() {
       return identity.databaseConnection();
     },
+    get identity() {
+      return identity;
+    },
     get inbox() {
       return inbox;
     },
@@ -494,6 +497,30 @@ test('revocation between remote reservation and local transaction creates a dura
     expect(await context.reopen().admit(envelope)).toEqual(admission);
     await context.adapter.flush();
     expect(context.controls.nativeCalls).toBe(0);
+  } finally {
+    context.close();
+  }
+});
+
+test('an archived target is rejected per message without blocking other recipients', async () => {
+  const context = setup();
+  try {
+    const other = context.addRecipient();
+    context.identity
+      .archiveConversation({ conversationId: context.recipient.id })
+      .unwrap();
+    const archived = context.request('A');
+    const admission = await context.adapter.admit(archived);
+    expect(admission.state).toBe('rejected');
+    expect(context.inspect(archived.receipt.id).rejection?.reason).toBe(
+      'target_changed'
+    );
+    expect(context.inbox.listInbox(context.recipient.id).unwrap()).toHaveLength(
+      0
+    );
+    const live = context.request('B', 'payload-B', other.id);
+    const liveAdmission = await context.adapter.admit(live);
+    expect(liveAdmission.state).toBe('admitted');
   } finally {
     context.close();
   }

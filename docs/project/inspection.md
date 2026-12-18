@@ -40,15 +40,21 @@ explicit. Native-key reads are capped at 20 and report
 `agent.unarchive` (`dispatch unarchive <id>`) restores it. Both are idempotent
 and report `changed: false` when nothing moved. Archiving refuses an agent with
 a current runtime binding that has not ended, or an Antigravity delivery that
-is mid-load, with `ConflictError`; stop it first, or pass `force`. Archive state
+is mid-load, with `ConflictError`; stop it first, or pass `force`. Archiving an
+agent that is already archived skips that check and only retries provider sync.
+Archive state
 lives on the canonical conversation row (identity migration 10), so native
 histories, keys, aliases, and bindings stay untouched.
 
 Archived agents drop out of default `agent.list`, the dashboard, and the TUI
 inventory. `agent.list --include-archived` shows them, and `agent.show` always
 resolves them. Every read model carries `archivedAt`, `archiveReason`, and
-`providerArchive` (`null`, or `{ status, syncedAt, error }`). New messages and
-delivery attempts to an archived recipient fail with `ConflictError`.
+`providerArchive` (`null`, or `{ status, syncedAt, error }`). New messages,
+new delivery attempts, and attempts reserved before the archive but not yet
+submitted fail with `ConflictError`. The worker daemon leaves messages for an
+archived recipient out of its delivery scan, hosted correspondence rejects an
+archived target per message (`target_changed`), and a managed launch refuses an
+archived agent until it is unarchived.
 
 Provider-native archive is a separate, best-effort mirror. `src/providers/archive.ts`
 defines the adapter contract and a registry keyed by provider, exposed as the

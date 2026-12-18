@@ -29,7 +29,7 @@ const archiveSelect =
   'SELECT archived_at, archive_reason, provider_archive_status, provider_archive_synced_at, provider_archive_error FROM conversations WHERE id = ?';
 
 const credentialPattern =
-  /\b(?:bearer\s+[\w.~+/=-]+|(?:api[_-]?key|token|secret|password|authorization)\s*[:=]\s*\S+|sk-[\w-]{8,}|gh[pousr]_[\w]{8,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)/giu;
+  /\b(?:bearer\s+[\w.~+/=-]+|(?:api[_-]?key|token|secret|password|authorization)\s*[:=]\s*(?:(?:bearer|basic|token)\s+)?\S+|sk-[\w-]{8,}|gh[pousr]_[\w]{8,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)/giu;
 
 /**
  * Provider errors are stored and shown to operators. Strip anything shaped

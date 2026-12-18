@@ -111,7 +111,9 @@ const archiveAgent = async (
     if (conversation.isErr()) {
       return conversation;
     }
-    if (!input.force) {
+    // An agent already archived (perhaps forced while live) only retries
+    // provider sync, so the live guard applies to the first archive.
+    if (!input.force && !identity.isConversationArchived(input.id)) {
       const live = guardLive(identity, conversation.value);
       if (live.isErr()) {
         return live;
@@ -204,13 +206,6 @@ export const agentArchive = Trails.trail('agent.archive', {
         'Archive even when a live runtime binding or in-flight delivery exists'
       ),
     id: conversationIdSchema,
-    operatorReference: z
-      .string()
-      .trim()
-      .min(1)
-      .max(256)
-      .optional()
-      .describe('Reference to the operator decision behind this archive'),
     reason: z
       .string()
       .trim()

@@ -275,6 +275,9 @@ describe('archive store', () => {
         'auth failed: token=abc123 Bearer eyJhbGciOi.eyJzdWIi.c2lnbmF0dXJl\n\nretry'
       )
     ).toBe('auth failed: [redacted] [redacted] retry');
+    expect(
+      sanitizeProviderArchiveError('401: Authorization: Bearer abc123secret')
+    ).toBe('401: [redacted]');
     expect(sanitizeProviderArchiveError('x'.repeat(600))).toHaveLength(512);
   });
 });
@@ -383,6 +386,13 @@ describe('agent.archive and agent.unarchive', () => {
       context.options
     );
     expect(agentArchiveOutputSchema.parse(forced.unwrap()).changed).toBe(true);
+    const again = await run(
+      app,
+      'agent.archive',
+      { id: context.live.id },
+      context.options
+    );
+    expect(agentArchiveOutputSchema.parse(again.unwrap()).changed).toBe(false);
   });
 
   test('retries a pending provider archive and stops once synced', async () => {

@@ -16,7 +16,6 @@
           "properties": {
             "force": {"default":false,"description":"Archive even when a live runtime binding or in-flight delivery exists","type":"boolean"},
             "id": {"description":"Exact canonical agent conversation ID","type":"string"},
-            "operatorReference": {"description":"Reference to the operator decision behind this archive","type":"string"},
             "reason": {"description":"Short reason kept with the archive","type":"string"},
             "syncProvider": {"default":true,"description":"Mirror the change into the provider-native history when supported","type":"boolean"}
           },
@@ -1916,7 +1915,6 @@
             "properties": {
               "force": {"default":false,"description":"Archive even when a live runtime binding or in-flight delivery exists","type":"boolean"},
               "id": {"description":"Exact canonical agent conversation ID","type":"string"},
-              "operatorReference": {"description":"Reference to the operator decision behind this archive","type":"string"},
               "reason": {"description":"Short reason kept with the archive","type":"string"},
               "syncProvider": {"default":true,"description":"Mirror the change into the provider-native history when supported","type":"boolean"}
             },
@@ -3538,6 +3536,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "d49ed92dd13d2a9adee78eb268bed089e3ac158fc42c03c19aaefa9ab6ff9b0c",
+  "topoGraphHash": "0652142e42d1b6ea292d49caa712918dd86dce50e402cebe477cd416bcb99309",
   "version": 5
 }

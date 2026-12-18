@@ -431,6 +431,27 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
         false
       );
 
+      // A force-archived recipient keeps its binding, but its pending
+      // messages leave the delivery scan instead of being retried each tick.
+      inbox
+        .send({
+          activation: 'request_delivery',
+          body: 'Queued before archive',
+          hostId: host.id,
+          idempotencyKey: 'auto-deliver-archived',
+          recipientReference: worker.canonicalConversationId,
+          senderActorId: coordinator.canonicalConversationId,
+        })
+        .unwrap();
+      identity
+        .archiveConversation({ conversationId: worker.canonicalConversationId })
+        .unwrap();
+      currentScreenTail = 'codex> typing after archive';
+      const archivedTick = await daemon.runTick();
+      expect(archivedTick.autoDelivered).toBe(0);
+      expect(archivedTick.deferredByDraftWait).toBe(0);
+      expect(archivedTick.probeFailures).toBe(0);
+
       await daemon.stop();
     } finally {
       identity.close();
