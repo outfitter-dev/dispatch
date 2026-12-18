@@ -26,29 +26,24 @@ export type ReleaseTarget = (typeof RELEASE_TARGETS)[number];
 
 interface TargetSpec {
   readonly cpu: 'arm64' | 'x64';
-  readonly expectedOxcBinding: string;
   readonly os: 'darwin' | 'linux';
 }
 
 const TARGET_SPECS: Record<ReleaseTarget, TargetSpec> = {
   'darwin-arm64': {
     cpu: 'arm64',
-    expectedOxcBinding: '@oxc-parser/binding-darwin-arm64',
     os: 'darwin',
   },
   'darwin-x64': {
     cpu: 'x64',
-    expectedOxcBinding: '@oxc-parser/binding-darwin-x64',
     os: 'darwin',
   },
   'linux-arm64': {
     cpu: 'arm64',
-    expectedOxcBinding: '@oxc-parser/binding-linux-arm64-gnu',
     os: 'linux',
   },
   'linux-x64': {
     cpu: 'x64',
-    expectedOxcBinding: '@oxc-parser/binding-linux-x64-gnu',
     os: 'linux',
   },
 };
@@ -283,26 +278,11 @@ export const buildReleaseArchives = (options: {
         stageDir
       );
 
-      if (spec.os === 'linux') {
-        for (const muslPkg of [
-          'binding-linux-arm64-musl',
-          'binding-linux-x64-musl',
-        ]) {
-          rmSync(join(stageDir, 'node_modules', '@oxc-parser', muslPkg), {
-            force: true,
-            recursive: true,
-          });
-        }
-      }
-
-      const bindingPath = join(
-        stageDir,
-        'node_modules',
-        ...spec.expectedOxcBinding.split('/')
-      );
-      if (!existsSync(bindingPath)) {
+      // Production installs carry no source parser or native binding since
+      // overlays resolve through @ontrails/core (DIS-175).
+      if (existsSync(join(stageDir, 'node_modules', 'oxc-parser'))) {
         throw new Error(
-          `Expected native binding ${spec.expectedOxcBinding} was not staged for target ${target}`
+          `oxc-parser was staged for target ${target}; production dependencies must not need a source parser`
         );
       }
 

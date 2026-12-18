@@ -2,7 +2,7 @@
 
 import { join } from 'node:path';
 
-import { resolveTrailsOverlays } from '@ontrails/adapter-kit';
+import { resolveTrailsOverlays } from '@ontrails/core';
 import { devPermitPreset, permitPreset } from '@ontrails/cli';
 import { surface } from '@ontrails/commander';
 
