@@ -513,4 +513,34 @@ describe('messaging guard', () => {
       )
     ).toBeInstanceOf(ConflictError);
   });
+
+  test('refuses to submit an attempt reserved before the recipient was archived', () => {
+    const context = setup();
+    const inbox = createInboxStore(context.identity).unwrap();
+    const queued = inbox
+      .send({
+        activation: 'request_delivery',
+        body: 'Reserved before archive',
+        hostId: context.host.id,
+        idempotencyKey: 'reserved-before-archive',
+        recipientProvider: 'claude',
+        recipientReference: 'live',
+        senderActorId: context.sender.id,
+      })
+      .unwrap();
+    const attempt = inbox
+      .reserveAttempt({
+        idempotencyKey: 'attempt-before-archive',
+        messageId: queued.id,
+        scope: 'delivery-worker',
+      })
+      .unwrap();
+    context.identity
+      .archiveConversation({ conversationId: context.live.id })
+      .unwrap();
+    expect(errorOf(inbox.beginSubmission(attempt.id))).toBeInstanceOf(
+      ConflictError
+    );
+    expect(inbox.getAttempt(attempt.id).unwrap().status).toBe('reserved');
+  });
 });

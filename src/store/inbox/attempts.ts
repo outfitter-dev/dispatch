@@ -196,6 +196,15 @@ export class AttemptRepository {
           );
         }
         if (
+          this.identityStore.isConversationArchived(attempt.value.targetActorId)
+        ) {
+          return Trails.Result.err(
+            new Trails.ConflictError(
+              'Recipient is archived; unarchive it first'
+            )
+          );
+        }
+        if (
           messageHasRecipientConsumption(this.database, attempt.value.messageId)
         ) {
           return Trails.Result.err(
