@@ -105,6 +105,32 @@ const scriptedArchiver = (
   };
 };
 
+// Answers by conversation, so a test does not depend on the order in which
+// the reconciler visits rows that share an archived_at millisecond.
+const archiverByConversation = (
+  outcomes: ReadonlyMap<string, ProviderArchiveOutcome>
+): ConversationArchiver & { requests: ProviderArchiveRequest[] } => {
+  const requests: ProviderArchiveRequest[] = [];
+  return {
+    env: {},
+    registry: new ProviderArchiveRegistry([
+      {
+        provider: 'codex',
+        sync: (request) => {
+          requests.push(request);
+          return Promise.resolve(
+            outcomes.get(request.conversationId) ?? {
+              error: 'no scripted outcome',
+              status: 'failed',
+            }
+          );
+        },
+      },
+    ]),
+    requests,
+  };
+};
+
 const stopRequest = (
   hostId: string,
   conversationId: string,
@@ -410,9 +436,11 @@ describe('provider archive reconciliation', () => {
         reason: 'remote host',
         status: 'unsupported',
       });
-      const archiver = scriptedArchiver(
-        { status: 'synced' },
-        { error: 'still busy', status: 'failed' }
+      const archiver = archiverByConversation(
+        new Map<string, ProviderArchiveOutcome>([
+          [pending, { status: 'synced' }],
+          [failed, { error: 'still busy', status: 'failed' }],
+        ])
       );
 
       const counts = await reconcileProviderArchives(
@@ -429,8 +457,8 @@ describe('provider archive reconciliation', () => {
         unsupported: 0,
       });
       expect(
-        archiver.requests.map((request) => request.conversationId)
-      ).toEqual([pending, failed]);
+        archiver.requests.map((request) => request.conversationId).toSorted()
+      ).toEqual([pending, failed].toSorted());
       expect(
         archiver.requests.every((request) => request.action === 'archive')
       ).toBe(true);
