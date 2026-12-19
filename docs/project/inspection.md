@@ -81,7 +81,7 @@ runs `codex delete`. It handles only local agents on the `default` profile;
 remote hosts and other profiles are `unsupported`. Codex refuses to archive an
 archived session ("no rollout found") and to unarchive an active one ("no
 archived rollout found"); the adapter then checks, read-only, whether the
-rollout already sits under `archived_sessions/` or `sessions/` and reports
+rollout already sits under `archived_sessions/` or `sessions/` (plain or `.jsonl.zst`) and reports
 `synced`, or `failed` when Codex has no such session. A busy session, a
 timeout, or any other refusal is `failed` with a fixed message; Codex's stderr
 is never stored. `__tests__/codex-archive-live.test.ts` round-trips a synthetic

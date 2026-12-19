@@ -67,11 +67,15 @@ const recordingRunner = (result: CodexQueueRunResult) => {
   return { requests, runner };
 };
 
-const writeRollout = (codexHome: string, directory: string): void => {
+const writeRollout = (
+  codexHome: string,
+  directory: string,
+  extension = 'jsonl'
+): void => {
   const folder = join(codexHome, directory);
   mkdirSync(folder, { recursive: true });
   writeFileSync(
-    join(folder, `rollout-2026-12-19T10-00-00-${SESSION_ID}.jsonl`),
+    join(folder, `rollout-2026-12-19T10-00-00-${SESSION_ID}.${extension}`),
     '{}\n'
   );
 };
@@ -207,6 +211,22 @@ describe('Codex archive adapter', () => {
   test('treats archiving an already archived session as synced', async () => {
     const codexHome = temporaryDirectory();
     writeRollout(codexHome, 'archived_sessions');
+    const adapter = createCodexArchiveAdapter({
+      codexHome,
+      codexPath: fakeCodex(),
+      runner: recordingRunner(
+        completed({
+          exitCode: 1,
+          stderr: `Error: no rollout found for thread id ${SESSION_ID}\n`,
+        })
+      ).runner,
+    });
+    expect(await adapter.sync(request())).toEqual({ status: 'synced' });
+  });
+
+  test('finds an already archived rollout that Codex compressed', async () => {
+    const codexHome = temporaryDirectory();
+    writeRollout(codexHome, 'archived_sessions', 'jsonl.zst');
     const adapter = createCodexArchiveAdapter({
       codexHome,
       codexPath: fakeCodex(),

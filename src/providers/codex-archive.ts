@@ -67,7 +67,10 @@ const hasRolloutIn = async (
   directory: string,
   sessionId: string
 ): Promise<boolean> => {
-  const glob = new Bun.Glob(`**/rollout-*${sessionId.toLowerCase()}.jsonl`);
+  // Codex may compress a cold rollout, so match `.jsonl.zst` as well.
+  const glob = new Bun.Glob(
+    `**/rollout-*${sessionId.toLowerCase()}.{jsonl,jsonl.zst}`
+  );
   try {
     for await (const _match of glob.scan({ cwd: directory, onlyFiles: true })) {
       return true;
