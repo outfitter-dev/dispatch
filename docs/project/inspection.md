@@ -106,7 +106,7 @@ the server from `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN` only when
 address is on loopback, otherwise from a hub discovery file
 `~/.gemini/<profile>/daemon/hub_<n>.json` whose recorded `pid` is alive (the number in the name is not trusted). With no
 running server the outcome is `pending` (`antigravity_ls_unavailable`) and a
-later archive retries it. Before archiving it calls `GetConversation` and
+later archive or `runtime workspace reconcile` retries it. Before archiving it calls `GetConversation` and
 leaves a `RUN_STATE_RUNNING` conversation alone (`failed`, retryable) unless the
 archive was forced; Dispatch's own guard already refuses an enrollment that is
 `loading` without `force`. Errors keep only the Connect code, never the server
