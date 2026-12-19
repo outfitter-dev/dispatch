@@ -13,9 +13,14 @@ import type {
 /** The environment used to tell which host this process runs on. */
 export type ArchiveEnv = Readonly<Record<string, string | undefined>>;
 
-/** What an archive needs beyond the identity store. */
+/**
+ * What an archive needs beyond the identity store. `localHostId` names the
+ * host this process runs on when the caller already knows it (a server
+ * started with `--host-name`); otherwise the host is resolved from `env`.
+ */
 export type ConversationArchiver = Readonly<{
   env: ArchiveEnv;
+  localHostId?: string;
   registry: ProviderArchiveRegistry;
 }>;
 
@@ -78,9 +83,10 @@ export const providerArchiveRequest = (
   identity: IdentityStore,
   conversation: Conversation,
   env: ArchiveEnv,
-  force: boolean
+  force: boolean,
+  explicitLocalHostId?: string
 ): ProviderArchiveRequest => {
-  const localHostId = identity.localHostId(env);
+  const localHostId = identity.localHostId(env, explicitLocalHostId);
   return {
     action,
     conversationId: conversation.id,
@@ -105,7 +111,8 @@ const syncArchive = async (
       identity,
       conversation,
       archiver.env,
-      force
+      force,
+      archiver.localHostId
     )
   );
   return identity.recordProviderArchiveSync({
@@ -175,9 +182,22 @@ export type ProviderArchiveReconciliation = Readonly<{
   checked: number;
   failed: number;
   pending: number;
+  skipped: boolean;
   synced: number;
   unsupported: number;
 }>;
+
+const stillUnsettled = (
+  identity: IdentityStore,
+  conversationId: string
+): boolean => {
+  const archive = identity.getConversationArchive(conversationId);
+  if (archive.isErr() || archive.value.archivedAt === null) {
+    return false;
+  }
+  const status = archive.value.providerArchive?.status;
+  return status === 'pending' || status === 'failed';
+};
 
 /**
  * Retries provider sync for archived conversations on one host whose last
@@ -194,10 +214,23 @@ export const reconcileProviderArchives = async (
     checked: 0,
     failed: 0,
     pending: 0,
+    skipped: false,
     synced: 0,
     unsupported: 0,
   };
+  // Only the host's own process can reach its provider history. From any
+  // other host the adapters would answer `unsupported` and settle a row that
+  // is still retryable, so leave the stored outcomes alone.
+  if (identity.localHostId(archiver.env, archiver.localHostId) !== hostId) {
+    return { ...counts, skipped: true };
+  }
   for (const conversationId of identity.unsettledProviderArchives(hostId)) {
+    // The list is read once and each provider call is awaited, so an
+    // unarchive can land in between. Re-check before calling the provider,
+    // so a restored agent is not hidden in the provider again.
+    if (!stillUnsettled(identity, conversationId)) {
+      continue;
+    }
     const conversation = identity.getConversation(conversationId);
     if (conversation.isErr()) {
       continue;

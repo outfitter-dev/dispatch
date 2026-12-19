@@ -116,6 +116,11 @@ export const runtimeWorkspaceReconcile = Trails.trail(
           checked: z.number().int().nonnegative(),
           failed: z.number().int().nonnegative(),
           pending: z.number().int().nonnegative(),
+          skipped: z
+            .boolean()
+            .describe(
+              'True when the host is not the one this process runs on, so no provider was called and stored outcomes were left for that host to retry'
+            ),
           synced: z.number().int().nonnegative(),
           unsupported: z.number().int().nonnegative(),
         })

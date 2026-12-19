@@ -1809,8 +1809,15 @@
           "properties": {
             "providerArchives": {
               "description": "Archived agents on this host whose provider sync was pending or failed, retried once, by new outcome",
-              "properties": {"checked":{"type":"number"},"failed":{"type":"number"},"pending":{"type":"number"},"synced":{"type":"number"},"unsupported":{"type":"number"}},
-              "required": ["checked","failed","pending","synced","unsupported"],
+              "properties": {
+                "checked": {"type":"number"},
+                "failed": {"type":"number"},
+                "pending": {"type":"number"},
+                "skipped": {"description":"True when the host is not the one this process runs on, so no provider was called and stored outcomes were left for that host to retry","type":"boolean"},
+                "synced": {"type":"number"},
+                "unsupported": {"type":"number"}
+              },
+              "required": ["checked","failed","pending","skipped","synced","unsupported"],
               "type": "object"
             },
             "recentClosures": {
@@ -3465,8 +3472,15 @@
             "properties": {
               "providerArchives": {
                 "description": "Archived agents on this host whose provider sync was pending or failed, retried once, by new outcome",
-                "properties": {"checked":{"type":"number"},"failed":{"type":"number"},"pending":{"type":"number"},"synced":{"type":"number"},"unsupported":{"type":"number"}},
-                "required": ["checked","failed","pending","synced","unsupported"],
+                "properties": {
+                  "checked": {"type":"number"},
+                  "failed": {"type":"number"},
+                  "pending": {"type":"number"},
+                  "skipped": {"description":"True when the host is not the one this process runs on, so no provider was called and stored outcomes were left for that host to retry","type":"boolean"},
+                  "synced": {"type":"number"},
+                  "unsupported": {"type":"number"}
+                },
+                "required": ["checked","failed","pending","skipped","synced","unsupported"],
                 "type": "object"
               },
               "recentClosures": {
@@ -3560,6 +3574,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "0c4d35672d885881e430a31e3e1630577ef44e927a56ca737b24650438c31ee6",
+  "topoGraphHash": "2088830d9f660b48e153e8be7d94db7226d51d2a4a284c65f327e5e9265792e8",
   "version": 5
 }

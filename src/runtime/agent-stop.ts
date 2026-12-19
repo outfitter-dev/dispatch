@@ -795,7 +795,11 @@ const archiveAfterStop = async (
 ): Promise<StopArchiveFields> => {
   const { conversationId } = request;
   if (request.archive !== true) {
-    return { archiveError: null, archived: false, providerArchive: null };
+    return {
+      archiveError: null,
+      archived: identity.isConversationArchived(conversationId),
+      providerArchive: null,
+    };
   }
   if (archiver === undefined) {
     return {
@@ -907,7 +911,7 @@ export const stopManagedAgent = async (
           return Trails.Result.ok({
             action: 'armed',
             archiveError: null,
-            archived: false,
+            archived: identity.isConversationArchived(request.conversationId),
             armed: true,
             blockId: request.expectedBlockId,
             childrenStopped: [],

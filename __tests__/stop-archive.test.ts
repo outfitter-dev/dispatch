@@ -262,6 +262,30 @@ describe('dispatch stop --archive', () => {
     }
   });
 
+  test('reports an agent archived before the stop as archived', async () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    try {
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
+      const convId = bindWorker(identity, host.id, CODEX_UUID_1, 'block:w1');
+      identity.archiveConversation({ conversationId: convId }).unwrap();
+      const archiver = scriptedArchiver({ status: 'synced' });
+
+      const receiptResult = await stopManagedAgent(
+        identity,
+        stopRequest(host.id, convId, { archive: false }),
+        exitingClient(),
+        undefined,
+        archiver
+      );
+      const receipt = receiptResult.unwrap();
+
+      expect(receipt.archived).toBe(true);
+      expect(archiver.requests).toHaveLength(0);
+    } finally {
+      identity.close();
+    }
+  });
+
   test('archives when an armed teardown runs at the end of the turn', async () => {
     const identity = openIdentityStore(':memory:').unwrap();
     const observations = new ObservationStore(identity, {
@@ -436,12 +460,15 @@ describe('provider archive reconciliation', () => {
         reason: 'remote host',
         status: 'unsupported',
       });
-      const archiver = archiverByConversation(
-        new Map<string, ProviderArchiveOutcome>([
-          [pending, { status: 'synced' }],
-          [failed, { error: 'still busy', status: 'failed' }],
-        ])
-      );
+      const archiver = {
+        ...archiverByConversation(
+          new Map<string, ProviderArchiveOutcome>([
+            [pending, { status: 'synced' }],
+            [failed, { error: 'still busy', status: 'failed' }],
+          ])
+        ),
+        localHostId: host.id,
+      };
 
       const counts = await reconcileProviderArchives(
         identity,
@@ -453,9 +480,13 @@ describe('provider archive reconciliation', () => {
         checked: 2,
         failed: 1,
         pending: 0,
+        skipped: false,
         synced: 1,
         unsupported: 0,
       });
+      expect(
+        archiver.requests.every((request) => request.localHost === true)
+      ).toBe(true);
       expect(
         archiver.requests.map((request) => request.conversationId).toSorted()
       ).toEqual([pending, failed].toSorted());
@@ -473,13 +504,14 @@ describe('provider archive reconciliation', () => {
 
       const again = await reconcileProviderArchives(
         identity,
-        scriptedArchiver({ status: 'synced' }),
+        { ...scriptedArchiver({ status: 'synced' }), localHostId: host.id },
         host.id
       );
       expect(again).toEqual({
         checked: 1,
         failed: 0,
         pending: 0,
+        skipped: false,
         synced: 1,
         unsupported: 0,
       });
@@ -522,6 +554,80 @@ describe('provider archive reconciliation', () => {
       expect(
         identity.getConversationArchive(convId).unwrap().providerArchive
       ).toBeNull();
+    } finally {
+      identity.close();
+    }
+  });
+  test('does not call the provider for an agent restored after the list was read', async () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    try {
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
+      const first = bindWorker(identity, host.id, CODEX_UUID_1, 'block:a');
+      const second = bindWorker(identity, host.id, CODEX_UUID_2, 'block:b');
+      archiveWith(identity, first, { reason: 'offline', status: 'pending' });
+      archiveWith(identity, second, { reason: 'offline', status: 'pending' });
+      const requests: ProviderArchiveRequest[] = [];
+      const archiver: ConversationArchiver = {
+        env: {},
+        registry: new ProviderArchiveRegistry([
+          {
+            provider: 'codex',
+            sync: (request) => {
+              requests.push(request);
+              // Whichever agent goes first, the other is restored while
+              // its provider call is in flight.
+              const other = request.conversationId === first ? second : first;
+              identity.unarchiveConversation(other).unwrap();
+              return Promise.resolve({ status: 'synced' });
+            },
+          },
+        ]),
+      };
+
+      const counts = await reconcileProviderArchives(
+        identity,
+        archiver,
+        host.id
+      );
+
+      expect(requests).toHaveLength(1);
+      expect(counts.checked).toBe(1);
+      expect(counts.synced).toBe(1);
+    } finally {
+      identity.close();
+    }
+  });
+
+  test('leaves stored outcomes alone when run from another host', async () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    try {
+      const host = identity.ensureHost({ name: 'local' }).unwrap();
+      const other = identity.ensureHost({ name: 'other' }).unwrap();
+      const convId = bindWorker(identity, host.id, CODEX_UUID_1, 'block:a');
+      archiveWith(identity, convId, { reason: 'offline', status: 'pending' });
+      const archiver = {
+        ...scriptedArchiver({ reason: 'remote host', status: 'unsupported' }),
+        localHostId: other.id,
+      };
+
+      const counts = await reconcileProviderArchives(
+        identity,
+        archiver,
+        host.id
+      );
+
+      expect(counts).toEqual({
+        checked: 0,
+        failed: 0,
+        pending: 0,
+        skipped: true,
+        synced: 0,
+        unsupported: 0,
+      });
+      expect(archiver.requests).toHaveLength(0);
+      expect(
+        identity.getConversationArchive(convId).unwrap().providerArchive?.status
+      ).toBe('pending');
     } finally {
       identity.close();
     }

@@ -546,6 +546,7 @@ export const startWorkerDaemon = (
         observations,
         options.archiver ?? {
           env: process.env,
+          localHostId: options.hostId,
           registry: createDefaultProviderArchiveRegistry(process.env),
         }
       );

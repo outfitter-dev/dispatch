@@ -62,8 +62,8 @@ export class IdentityStore {
   }
 
   /** The host this process runs on, from configuration or the only host. */
-  localHostId(env: LocalHostEnv): string | null {
-    return resolveLocalHostId(this.database, env);
+  localHostId(env: LocalHostEnv, explicitHostId?: string): string | null {
+    return resolveLocalHostId(this.database, env, explicitHostId);
   }
 
   hasHost(id: string): boolean {
