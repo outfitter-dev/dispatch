@@ -412,6 +412,7 @@ describe('agent.archive and agent.unarchive', () => {
     expect(adapter.requests[0]).toEqual({
       action: 'archive',
       conversationId: context.finished.id,
+      force: false,
       hostId: context.host.id,
       localHost: true,
       nativeKeys: [

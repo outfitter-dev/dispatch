@@ -93,6 +93,27 @@ left unknown: when `codex queue` answers "session <id> is archived", the attempt
 records `codex_queue_rejected:thread_archived` and the error says to run
 `dispatch unarchive`.
 
+The Antigravity adapter
+([DIS-169](https://linear.app/outfitter/issue/DIS-169)) sets the conversation's
+`archived` annotation through the profile's local language server: a Connect
+JSON `POST` to `/product.v1.ConversationService/UpdateConversation` with
+`{"conversationId", "annotations": {"archived": true | false}}` and the
+`Connect-Protocol-Version: 1` and `x-antigravity-csrf-token` headers. It finds
+the server from `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN` only when
+`basename(ANTIGRAVITY_APP_DATA_DIR)` names the conversation's profile and the
+address is on loopback, otherwise from a hub discovery file
+`~/.gemini/<profile>/daemon/hub_<pid>.json` whose process is alive. With no
+running server the outcome is `pending` (`antigravity_ls_unavailable`) and a
+later archive retries it. Before archiving it calls `GetConversation` and
+leaves a `RUN_STATE_RUNNING` conversation alone (`failed`, retryable) unless the
+archive was forced; Dispatch's own guard already refuses an enrollment that is
+`loading` without `force`. Errors keep only the Connect code, never the server
+message or the token. It handles only local agents, never writes under
+`~/.gemini/`, and never calls `DeleteConversation`. The endpoint, headers and
+payload follow the behavior recorded in DIS-169 against `agy 1.5.27`; tests use
+a local Connect stand-in, and the adapter has not yet been run against a real
+Antigravity language server.
+
 Claude and Antigravity adapters land separately
 ([DIS-170](https://linear.app/outfitter/issue/DIS-170),
 [DIS-169](https://linear.app/outfitter/issue/DIS-169)).

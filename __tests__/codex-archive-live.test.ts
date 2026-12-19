@@ -49,6 +49,7 @@ const request = (
 ): ProviderArchiveRequest => ({
   action,
   conversationId: 'cv_00000000000000000000000001',
+  force: false,
   hostId: 'ho_00000000000000000000000001',
   localHost: true,
   nativeKeys: [{ nativeConversationId: SESSION_ID, profileKey: 'default' }],

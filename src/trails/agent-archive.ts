@@ -96,12 +96,14 @@ const providerRequest = (
   action: ProviderArchiveRequest['action'],
   identity: IdentityStore,
   conversation: Conversation,
-  context: Trails.TrailContext
+  context: Trails.TrailContext,
+  force: boolean
 ): ProviderArchiveRequest => {
   const localHostId = identity.localHostId(context.env ?? {});
   return {
     action,
     conversationId: conversation.id,
+    force,
     hostId: conversation.hostId,
     localHost:
       localHostId === null ? null : localHostId === conversation.hostId,
@@ -114,10 +116,11 @@ const syncArchive = async (
   identity: IdentityStore,
   registry: ProviderArchiveRegistry,
   conversation: Conversation,
-  context: Trails.TrailContext
+  context: Trails.TrailContext,
+  force: boolean
 ): Promise<Trails.Result<ConversationArchive, Trails.TrailsError>> => {
   const outcome = await registry.sync(
-    providerRequest('archive', identity, conversation, context)
+    providerRequest('archive', identity, conversation, context, force)
   );
   return identity.recordProviderArchiveSync({
     conversationId: conversation.id,
@@ -169,7 +172,8 @@ const archiveAgent = async (
       identity,
       registry,
       conversation.value,
-      context
+      context,
+      input.force
     );
     if (synced.isErr()) {
       return synced;
@@ -214,7 +218,7 @@ const unarchiveAgent = async (
     // restore runs even when nothing changed here, so a retry or a session
     // archived only in the provider is still restored.
     const outcome = await registry.sync(
-      providerRequest('unarchive', identity, conversation.value, context)
+      providerRequest('unarchive', identity, conversation.value, context, false)
     );
     return Trails.Result.ok({
       ...output,
