@@ -15,7 +15,10 @@ import { defaultHookStateDir } from '../src/daemon/worker-daemon.js';
 import { authorizeClaudeChannelDelivery } from '../src/delivery/claude-channel-authorization.js';
 import { actorMessagingApp, createActorMcpBoundary } from '../src/mcp-actor.js';
 import { ActorService } from '../src/services/actor.js';
-import { identityStoreResource } from '../src/services/identity.js';
+import {
+  identityStoreResource,
+  openIdentityStoreScope,
+} from '../src/services/identity.js';
 import { createInboxServices } from '../src/services/inbox.js';
 
 const printChannelUsage = (): void => {
@@ -54,18 +57,13 @@ const runLocalLifecycleChannel = async (
   observeOnly: boolean
 ): Promise<void> => {
   const cwd = process.cwd();
-  const opened = await identityStoreResource.create({
-    config: undefined,
-    cwd,
-    env: process.env,
-    workspaceRoot: cwd,
-  });
+  const opened = await openIdentityStoreScope({ cwd, env: process.env });
   if (opened.isErr()) {
     process.stderr.write('Claude lifecycle channel store is unavailable.\n');
     process.exitCode = 1;
     return;
   }
-  const identityStore = opened.value;
+  const identityStore = opened.value.identity;
   try {
     const host = identityStore
       .ensureHost({
@@ -95,7 +93,7 @@ const runLocalLifecycleChannel = async (
     await shutdown;
     await shim.stop();
   } finally {
-    await identityStoreResource.dispose?.(identityStore);
+    await opened.value.drain();
   }
 };
 
@@ -143,18 +141,13 @@ const runActorChannel = async (): Promise<void> => {
     return;
   }
   const cwd = process.cwd();
-  const opened = await identityStoreResource.create({
-    config: undefined,
-    cwd,
-    env: process.env,
-    workspaceRoot: cwd,
-  });
+  const opened = await openIdentityStoreScope({ cwd, env: process.env });
   if (opened.isErr()) {
     process.stderr.write('Claude channel identity store is unavailable.\n');
     process.exitCode = 1;
     return;
   }
-  const identityStore = opened.value;
+  const identityStore = opened.value.identity;
   const actorService = new ActorService(identityStore);
   let surface: ClaudeChannelSurface | undefined;
   try {
@@ -207,7 +200,7 @@ const runActorChannel = async (): Promise<void> => {
         process.exitCode = 1;
       }
     }
-    await identityStoreResource.dispose?.(identityStore);
+    await opened.value.drain();
   }
 };
 
