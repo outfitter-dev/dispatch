@@ -92,24 +92,24 @@ const jump = (
 };
 
 export const runtimeWorkspaceActivity = trail('runtime.workspace.activity', {
+  allowedSurfaces: ['cli', 'mcp'],
   description:
     'Read Codex, Claude, and Antigravity OSC 7501 status and redacted OSC 7577 resume corroboration in one Dispatch-owned Rex session',
   implementation: activity,
   input: host,
   intent: 'read',
-  meta: { intendedSurface: 'cli-only' },
   output: activityOutput,
   permit: 'public',
   resources: [identityStoreResource],
 });
 
 export const runtimeWorkspaceJump = trail('runtime.workspace.jump', {
+  allowedSurfaces: ['cli'],
   description:
     'Explicitly focus an exact live agent pane in its owned Rex session',
   implementation: jump,
   input: jumpInput,
   intent: 'write',
-  meta: { intendedSurface: 'cli-only' },
   output: rexFocusReceipt,
   permit: 'public',
   resources: [identityStoreResource],

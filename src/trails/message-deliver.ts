@@ -95,6 +95,7 @@ const deliver = async (
 };
 
 export const messageDeliver = trail('message.deliver', {
+  allowedSurfaces: ['cli'],
   description:
     'Submit one actor-owned message through its frozen local provider target',
   examples: [
@@ -118,7 +119,6 @@ export const messageDeliver = trail('message.deliver', {
     messageId: messageIdInput,
   }),
   intent: 'write',
-  meta: { intendedSurface: 'cli-only' },
   output: attemptSchema,
   permit: 'public',
   resources: [identityStoreResource],

@@ -103,13 +103,13 @@ const implementation = async (
 export const runtimeWorkspaceReconcile = Trails.trail(
   'runtime.workspace.reconcile',
   {
+    allowedSurfaces: ['cli'],
     description:
       'Reconcile owned launch lifecycle from fresh Rex inventory without closing panes, and retry unsettled provider archives',
     idempotent: true,
     implementation,
     input,
     intent: 'write',
-    meta: { intendedSurface: 'cli-only' },
     output: z.object({
       providerArchives: z
         .object({

@@ -46,13 +46,13 @@ const ensureImplementation = (
 };
 
 export const runtimeWorkspaceEnsure = Trails.trail('runtime.workspace.ensure', {
+  allowedSurfaces: ['cli'],
   description:
     'Create or verify the dedicated Dispatch-owned Rex session on one local host',
   idempotent: true,
   implementation: ensureImplementation,
   input: workspaceInput,
   intent: 'write',
-  meta: { intendedSurface: 'cli-only' },
   output: z.object({
     created: z.boolean(),
     hostId: z.string(),

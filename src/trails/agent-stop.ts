@@ -146,12 +146,12 @@ const runStop = async (
 };
 
 export const runtimeAgentStop = Trails.trail('runtime.agent.stop', {
+  allowedSurfaces: ['cli', 'mcp'],
   description:
     'Safely stop a live managed agent session via graceful /exit, Stop-hook turn-boundary arming, or explicit --force block close with cross-session absence confirmation',
   implementation: runStop,
   input: stopInput,
   intent: 'write',
-  meta: { intendedSurface: 'cli-only' },
   output: stopOutput,
   permit: 'public',
   resources: [identityStoreResource, providerArchiveResource],

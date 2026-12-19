@@ -108,7 +108,7 @@ describe('message.deliver surface', () => {
     expect(messageDeliver.id).toBe('message.deliver');
     expect(messageDeliver.intent).toBe('write');
     expect(messageDeliver.permit).toBe('public');
-    expect(messageDeliver.meta).toEqual({ intendedSurface: 'cli-only' });
+    expect(messageDeliver.allowedSurfaces).toEqual(['cli']);
     expect(messageDeliver.resources).toEqual([identityStoreResource]);
     expect(Object.keys(messageDeliver.input.shape).toSorted()).toEqual([
       'actorId',

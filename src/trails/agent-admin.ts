@@ -153,6 +153,7 @@ const missingConversationId = `rs_${'0'.repeat(25)}1`;
 const exampleNativeSessionId = '018f1f04-95d1-7b31-b90f-fdfb913ad650';
 
 export const agentRegister = trail('agent.register', {
+  allowedSurfaces: ['cli'],
   description:
     'Register or resume an exact local native session as an observe-only logical identity',
   examples: [
@@ -171,13 +172,13 @@ export const agentRegister = trail('agent.register', {
   implementation: registerImplementation,
   input: agentRegisterInput,
   intent: 'write',
-  meta: { intendedSurface: 'cli-only' },
   output: agentRegistrationOutput,
   permit: 'public',
   resources: [identityStoreResource],
 });
 
 export const agentAuthorize = trail('agent.authorize', {
+  allowedSurfaces: ['cli'],
   description:
     'Record explicit local operator authority for one exact native identity generation',
   examples: [
@@ -200,7 +201,6 @@ export const agentAuthorize = trail('agent.authorize', {
   implementation: authorizeImplementation,
   input: agentAuthorizeInput,
   intent: 'write',
-  meta: { intendedSurface: 'cli-only' },
   output: authorizationEvidenceOutput,
   permit: 'public',
   resources: [identityStoreResource],

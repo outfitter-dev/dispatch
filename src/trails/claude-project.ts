@@ -9,6 +9,7 @@ import {
 import { identityStoreResource } from '../services/identity.js';
 
 export const claudeProjectEnroll = trail('runtime.claude-project.enroll', {
+  allowedSurfaces: ['cli'],
   description:
     'Explicitly enroll or relink a Claude project route and managed binding generation',
   implementation: (input, context) =>
@@ -30,12 +31,12 @@ export const claudeProjectEnroll = trail('runtime.claude-project.enroll', {
       { message: 'Thread ID is required only for thread routes' }
     ),
   intent: 'write',
-  meta: { intendedSurface: 'cli-only' },
   output: claudeProjectTargetSchema,
   permit: 'public',
   resources: [identityStoreResource],
 });
 export const claudeProjectShow = trail('runtime.claude-project.show', {
+  allowedSurfaces: ['cli'],
   description:
     'Inspect the enrolled route and explicit relink hold outside the provider conversation',
   implementation: (input, context) =>
@@ -51,7 +52,6 @@ export const claudeProjectShow = trail('runtime.claude-project.show', {
     conversationId: z.string().regex(/^rs_[0-7][0-9a-hjkmnp-tv-z]{25}$/),
   }),
   intent: 'read',
-  meta: { intendedSurface: 'cli-only' },
   output: claudeProjectTargetSchema,
   permit: 'public',
   resources: [identityStoreResource],
