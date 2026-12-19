@@ -78,7 +78,7 @@ Codex queue uses (validated UUID, absolute executable from `DISPATCH_CODEX_PATH`
 or `PATH`, 15-second deadline, 16 KiB output cap, `CODEX_HOME` passed through
 when set). It never writes Codex's state database or rollout files and never
 runs `codex delete`. It handles only local agents on the `default` profile;
-remote hosts and other profiles are `unsupported`. Codex refuses to archive an
+remote hosts and other profiles are `unsupported`. When this process cannot tell which host it is on (several hosts registered and no `DISPATCH_HOST_ID` or `DISPATCH_HOST_NAME`), the request is `pending` so it can be retried once the host is configured. Codex refuses to archive an
 archived session ("no rollout found") and to unarchive an active one ("no
 archived rollout found"); the adapter then checks, read-only, whether the
 rollout already sits under `archived_sessions/` or `sessions/` (plain or `.jsonl.zst`) and reports
