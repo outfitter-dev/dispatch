@@ -262,24 +262,61 @@ describe('dispatch stop --archive', () => {
     }
   });
 
-  test('reports an agent archived before the stop as archived', async () => {
+  test('reports an existing archive when stopping or arming without --archive', async () => {
     const identity = openIdentityStore(':memory:').unwrap();
+    const observations = new ObservationStore(identity, {
+      clock: () => '2026-12-19T03:00:00.000Z',
+    });
     try {
       const host = identity.ensureHost({ name: 'local' }).unwrap();
       const convId = bindWorker(identity, host.id, CODEX_UUID_1, 'block:w1');
       identity.archiveConversation({ conversationId: convId }).unwrap();
+      observations
+        .recordNativeObservation({
+          envelope: {
+            captured_at: '2026-12-19T03:00:00.000Z',
+            hook_event_name: 'UserPromptSubmit',
+            schema_version: 1,
+            session_id: CODEX_UUID_1,
+            source: 'codex',
+          },
+          nativeKey: {
+            hostId: host.id,
+            nativeConversationId: CODEX_UUID_1,
+            profileKey: 'default',
+            provider: 'codex',
+          },
+        })
+        .unwrap();
       const archiver = scriptedArchiver({ status: 'synced' });
 
-      const receiptResult = await stopManagedAgent(
+      const armedResult = await stopManagedAgent(
+        identity,
+        stopRequest(host.id, convId, {
+          archive: false,
+          armAtTurnEnd: true,
+          force: false,
+        }),
+        exitingClient(),
+        observations,
+        archiver
+      );
+      const armed = armedResult.unwrap();
+      expect(armed.action).toBe('armed');
+      expect(armed.archived).toBe(true);
+      expect(armed.providerArchive).toBeNull();
+
+      const stoppedResult = await stopManagedAgent(
         identity,
         stopRequest(host.id, convId, { archive: false }),
         exitingClient(),
-        undefined,
+        observations,
         archiver
       );
-      const receipt = receiptResult.unwrap();
-
-      expect(receipt.archived).toBe(true);
+      const stopped = stoppedResult.unwrap();
+      expect(stopped.tombstoned).toBe(true);
+      expect(stopped.archived).toBe(true);
+      expect(stopped.providerArchive).toBeNull();
       expect(archiver.requests).toHaveLength(0);
     } finally {
       identity.close();
@@ -520,7 +557,7 @@ describe('provider archive reconciliation', () => {
     }
   });
 
-  test('leaves an agent restored during the retry unarchived', async () => {
+  test('leaves an agent restored during the retry unarchived and restores provider', async () => {
     const identity = openIdentityStore(':memory:').unwrap();
     try {
       const host = identity.ensureHost({ name: 'local' }).unwrap();
@@ -529,13 +566,17 @@ describe('provider archive reconciliation', () => {
         reason: 'offline',
         status: 'pending',
       });
+      const actions: ProviderArchiveRequest['action'][] = [];
       const archiver: ConversationArchiver = {
         env: {},
         registry: new ProviderArchiveRegistry([
           {
             provider: 'codex',
-            sync: () => {
-              identity.unarchiveConversation(convId).unwrap();
+            sync: (request) => {
+              actions.push(request.action);
+              if (request.action === 'archive') {
+                identity.unarchiveConversation(convId).unwrap();
+              }
               return Promise.resolve({ status: 'synced' });
             },
           },
@@ -550,6 +591,7 @@ describe('provider archive reconciliation', () => {
 
       expect(counts.checked).toBe(1);
       expect(counts.synced).toBe(0);
+      expect(actions).toEqual(['archive', 'unarchive']);
       expect(identity.isConversationArchived(convId)).toBe(false);
       expect(
         identity.getConversationArchive(convId).unwrap().providerArchive

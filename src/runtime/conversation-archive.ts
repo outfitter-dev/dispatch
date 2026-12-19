@@ -115,10 +115,37 @@ const syncArchive = async (
       archiver.localHostId
     )
   );
-  return identity.recordProviderArchiveSync({
+  const recorded = identity.recordProviderArchiveSync({
     conversationId: conversation.id,
     outcome,
   });
+  if (
+    recorded.isErr() &&
+    outcome.status === 'synced' &&
+    !identity.isConversationArchived(conversation.id)
+  ) {
+    await archiver.registry.sync(
+      providerArchiveRequest(
+        'unarchive',
+        identity,
+        conversation,
+        archiver.env,
+        false,
+        archiver.localHostId
+      )
+    );
+    if (identity.isConversationArchived(conversation.id)) {
+      identity.recordProviderArchiveSync({
+        conversationId: conversation.id,
+        outcome: {
+          reason:
+            'A provider restore finished after the agent was archived again; archive again to re-sync',
+          status: 'pending',
+        },
+      });
+    }
+  }
+  return recorded;
 };
 
 /**
@@ -202,8 +229,10 @@ const stillUnsettled = (
 /**
  * Retries provider sync for archived conversations on one host whose last
  * outcome was `pending` or `failed`. Settled rows (`synced`, `unsupported`)
- * are never read. A conversation unarchived while the retry ran keeps its
- * restored state: the store refuses to record onto an active conversation.
+ * are never read. When this process is not on the target host, retries are
+ * skipped so remote reconciles do not settle retryable rows as `unsupported`.
+ * A conversation unarchived before or during a retry keeps its restored state
+ * in both Dispatch and the provider.
  */
 export const reconcileProviderArchives = async (
   identity: IdentityStore,
