@@ -9,6 +9,7 @@ import type {
   ConversationArchive,
   IdentityStoreDependencies,
   ProviderArchiveOutcome,
+  ProviderArchiveState,
   ProviderArchiveStatus,
 } from './types.js';
 
@@ -174,6 +175,21 @@ export class ConversationArchiveRepository {
         internalError('Could not unarchive agent', error)
       );
     }
+  }
+
+  /**
+   * Describes a provider outcome the way stored archive state reads, without
+   * storing it. Unarchive reports native restores this way, because an
+   * active conversation keeps no provider archive state.
+   */
+  describeProviderOutcome(
+    outcome: ProviderArchiveOutcome
+  ): ProviderArchiveState {
+    return {
+      error: outcomeDetail(outcome),
+      status: outcome.status,
+      syncedAt: outcome.status === 'synced' ? this.dependencies.clock() : null,
+    };
   }
 
   /** Records the provider adapter outcome for an archived conversation. */

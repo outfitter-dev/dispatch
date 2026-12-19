@@ -60,10 +60,16 @@ Provider-native archive is a separate, best-effort mirror. `src/providers/archiv
 defines the adapter contract and a registry keyed by provider, exposed as the
 `provider.archive` resource. With no adapter registered the outcome is
 `unsupported`; `pending` and `failed` outcomes are retried by archiving again
-with `syncProvider` left on. Stored provider errors are sanitized and bounded.
+with `syncProvider` left on, and so is `unsupported` once an adapter for that
+provider is registered. Unarchiving with `syncProvider` on always asks the
+provider to restore its copy, even when Dispatch had nothing to restore, so a
+failed restore can be retried and a session archived only in the provider can
+be brought back; the restore outcome is returned in `providerArchive` but not
+stored, because an active agent keeps no provider archive state. Stored provider errors are sanitized and bounded.
 Each request says whether the agent's host is the local host: `DISPATCH_HOST_ID`,
-then `DISPATCH_HOST_NAME` or `DISPATCH_STATION_NAME`, then the only registered
-host.
+then the legacy `DISPATCH_STATION_ID`, then `DISPATCH_HOST_NAME` or
+`DISPATCH_STATION_NAME`, then the only registered host. Hook import resolves
+its host the same way.
 
 The Codex adapter (`src/providers/codex-archive.ts`,
 [DIS-168](https://linear.app/outfitter/issue/DIS-168)) runs `codex archive

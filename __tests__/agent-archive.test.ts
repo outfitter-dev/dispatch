@@ -437,6 +437,68 @@ describe('agent.archive and agent.unarchive', () => {
     expect(adapter.requests).toHaveLength(2);
   });
 
+  test('retries an unsupported provider archive once an adapter exists', async () => {
+    const before = setup();
+    const first = await before.call('agent.archive', {
+      id: before.finished.id,
+    });
+    expect(first.providerArchive?.status).toBe('unsupported');
+
+    const adapter = recordingAdapter([{ status: 'synced' }]);
+    const after = await run(
+      app,
+      'agent.archive',
+      { id: before.finished.id },
+      {
+        resources: {
+          'provider.archive': new ProviderArchiveRegistry([adapter]),
+          'store.identity': before.identity,
+        },
+      }
+    );
+    expect(agentArchiveOutputSchema.parse(after.unwrap())).toMatchObject({
+      changed: true,
+      providerArchive: { status: 'synced' },
+    });
+    expect(adapter.requests).toHaveLength(1);
+  });
+
+  test('retries a native restore even when Dispatch has nothing to restore', async () => {
+    const adapter = recordingAdapter([
+      { status: 'synced' },
+      { error: 'Codex executable is unavailable', status: 'failed' },
+      { status: 'synced' },
+    ]);
+    const context = setup(new ProviderArchiveRegistry([adapter]));
+    await context.call('agent.archive', { id: context.finished.id });
+
+    const failed = await context.call('agent.unarchive', {
+      id: context.finished.id,
+    });
+    expect(failed).toMatchObject({
+      archivedAt: null,
+      changed: true,
+      providerArchive: {
+        error: 'Codex executable is unavailable',
+        status: 'failed',
+        syncedAt: null,
+      },
+    });
+
+    const retried = await context.call('agent.unarchive', {
+      id: context.finished.id,
+    });
+    expect(retried).toMatchObject({
+      changed: false,
+      providerArchive: { error: null, status: 'synced' },
+    });
+    expect(adapter.requests.map((request) => request.action)).toEqual([
+      'archive',
+      'unarchive',
+      'unarchive',
+    ]);
+  });
+
   test('tells the provider when the agent lives on another host', async () => {
     const adapter = recordingAdapter([]);
     const context = setup(new ProviderArchiveRegistry([adapter]));

@@ -2,13 +2,14 @@ import type { Database } from 'bun:sqlite';
 
 /**
  * Environment read for the host this Dispatch process runs on: the keys
- * `DISPATCH_HOST_ID`, `DISPATCH_HOST_NAME` and `DISPATCH_STATION_NAME`.
+ * `DISPATCH_HOST_ID`, `DISPATCH_STATION_ID` (the legacy alias),
+ * `DISPATCH_HOST_NAME` and `DISPATCH_STATION_NAME`.
  */
 export type LocalHostEnv = Readonly<Record<string, string | undefined>>;
 
 /**
  * Resolves the host this process runs on. An explicit or configured host id
- * wins, then a configured host name, then the only registered host. Returns
+ * (or legacy station id) wins, then a configured host name, then the only registered host. Returns
  * null when none of these identify exactly one known host.
  */
 export const resolveLocalHostId = (
@@ -16,7 +17,10 @@ export const resolveLocalHostId = (
   env: LocalHostEnv,
   explicitHostId?: string
 ): string | null => {
-  const configuredId = explicitHostId?.trim() || env.DISPATCH_HOST_ID?.trim();
+  const configuredId =
+    explicitHostId?.trim() ||
+    env.DISPATCH_HOST_ID?.trim() ||
+    env.DISPATCH_STATION_ID?.trim();
   if (configuredId !== undefined && configuredId.length > 0) {
     const row = database
       .query<{ id: string }, [string]>(

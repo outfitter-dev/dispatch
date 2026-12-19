@@ -18,6 +18,7 @@ import type {
   ConversationArchive,
   IdentityStoreDependencies,
   ProviderArchiveOutcome,
+  ProviderArchiveState,
   RegisterConversationInput,
   ResolveConversationInput,
   RuntimeBinding,
@@ -146,6 +147,12 @@ export class IdentityStore {
     IdentityStoreError
   > {
     return this.archives.archive(input);
+  }
+
+  describeProviderOutcome(
+    outcome: ProviderArchiveOutcome
+  ): ProviderArchiveState {
+    return this.archives.describeProviderOutcome(outcome);
   }
 
   unarchiveConversation(

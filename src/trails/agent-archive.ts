@@ -49,10 +49,22 @@ const outputFrom = (
   changed: boolean
 ): ArchiveOutput => ({ ...archive, changed, id });
 
-const needsProviderSync = (archive: ConversationArchive): boolean =>
-  archive.providerArchive === null ||
-  archive.providerArchive.status === 'pending' ||
-  archive.providerArchive.status === 'failed';
+/**
+ * Whether archiving again should retry provider sync. `unsupported` is
+ * retried once an adapter exists, because the earlier request may have been
+ * refused only for lack of one or from another host.
+ */
+const needsProviderSync = (
+  archive: ConversationArchive,
+  registry: ProviderArchiveRegistry,
+  provider: Conversation['provider']
+): boolean => {
+  const status = archive.providerArchive?.status;
+  if (status === undefined || status === 'pending' || status === 'failed') {
+    return true;
+  }
+  return status === 'unsupported' && registry.has(provider);
+};
 
 const sameProviderState = (
   before: ConversationArchive,
@@ -141,7 +153,10 @@ const archiveAgent = async (
       return archived;
     }
     const before = archived.value.archive;
-    if (!input.syncProvider || !needsProviderSync(before)) {
+    if (
+      !input.syncProvider ||
+      !needsProviderSync(before, registry, conversation.value.provider)
+    ) {
       return Trails.Result.ok(
         outputFrom(input.id, before, archived.value.changed)
       );
@@ -182,20 +197,25 @@ const unarchiveAgent = async (
     if (restored.isErr()) {
       return restored;
     }
-    if (
-      restored.value.changed &&
-      input.syncProvider &&
-      registry.has(conversation.value.provider)
-    ) {
-      // The canonical archive is the source of truth. A provider that cannot
-      // restore its own copy does not keep the agent archived in Dispatch.
-      await registry.sync(
-        providerRequest('unarchive', identity, conversation.value, context)
-      );
-    }
-    return Trails.Result.ok(
-      outputFrom(input.id, restored.value.archive, restored.value.changed)
+    const output = outputFrom(
+      input.id,
+      restored.value.archive,
+      restored.value.changed
     );
+    if (!input.syncProvider || !registry.has(conversation.value.provider)) {
+      return Trails.Result.ok(output);
+    }
+    // The canonical archive is the source of truth, so a provider that cannot
+    // restore its own copy does not keep the agent archived in Dispatch. The
+    // restore runs even when nothing changed here, so a retry or a session
+    // archived only in the provider is still restored.
+    const outcome = await registry.sync(
+      providerRequest('unarchive', identity, conversation.value, context)
+    );
+    return Trails.Result.ok({
+      ...output,
+      providerArchive: identity.describeProviderOutcome(outcome),
+    });
   } catch (error) {
     return Trails.Result.err(internalError('Could not unarchive agent', error));
   }
