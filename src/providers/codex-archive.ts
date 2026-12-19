@@ -141,6 +141,13 @@ const runStep = async (
 const precheck = (
   request: ProviderArchiveRequest
 ): ProviderArchiveOutcome | null => {
+  if (request.localHost === null) {
+    return {
+      reason:
+        'Local host could not be determined; set DISPATCH_HOST_ID or DISPATCH_HOST_NAME and retry',
+      status: 'pending',
+    };
+  }
   if (!request.localHost) {
     return unsupported(
       'Codex archive runs only on the host that owns the session'

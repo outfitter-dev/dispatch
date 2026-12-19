@@ -136,6 +136,20 @@ describe('Codex archive adapter', () => {
     expect(requests).toHaveLength(0);
   });
 
+  test('leaves an unknown local host pending so it can be retried once configured', async () => {
+    const { requests, runner } = recordingRunner(completed());
+    const adapter = createCodexArchiveAdapter({
+      codexPath: fakeCodex(),
+      runner,
+    });
+    expect(await adapter.sync(request({ localHost: null }))).toEqual({
+      reason:
+        'Local host could not be determined; set DISPATCH_HOST_ID or DISPATCH_HOST_NAME and retry',
+      status: 'pending',
+    });
+    expect(requests).toHaveLength(0);
+  });
+
   test('leaves an unmapped profile unsupported', async () => {
     const { requests, runner } = recordingRunner(completed());
     const adapter = createCodexArchiveAdapter({

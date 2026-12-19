@@ -515,6 +515,46 @@ describe('agent.archive and agent.unarchive', () => {
     expect(adapter.requests[0]?.localHost).toBe(false);
   });
 
+  test('passes null localHost when multiple hosts exist without configuration and retries once configured', async () => {
+    const adapter = recordingAdapter([
+      {
+        reason: 'Local host could not be determined',
+        status: 'pending',
+      },
+      { status: 'synced' },
+    ]);
+    const context = setup(new ProviderArchiveRegistry([adapter]));
+    context.identity
+      .ensureHost({ id: 'ho_00000000000000000000000099', name: 'Laptop' })
+      .unwrap();
+    const first = await run(
+      app,
+      'agent.archive',
+      { id: context.finished.id },
+      { ...context.options, ctx: { env: {} } }
+    );
+    expect(agentArchiveOutputSchema.parse(first.unwrap())).toMatchObject({
+      changed: true,
+      providerArchive: { status: 'pending' },
+    });
+    expect(adapter.requests[0]?.localHost).toBeNull();
+
+    const retried = await run(
+      app,
+      'agent.archive',
+      { id: context.finished.id },
+      {
+        ...context.options,
+        ctx: { env: { DISPATCH_HOST_ID: context.host.id } },
+      }
+    );
+    expect(agentArchiveOutputSchema.parse(retried.unwrap())).toMatchObject({
+      changed: true,
+      providerArchive: { status: 'synced' },
+    });
+    expect(adapter.requests[1]?.localHost).toBe(true);
+  });
+
   test('skips provider sync when asked', async () => {
     const adapter = recordingAdapter([]);
     const context = setup(new ProviderArchiveRegistry([adapter]));

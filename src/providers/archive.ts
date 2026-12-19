@@ -14,8 +14,11 @@ export type ProviderArchiveRequest = Readonly<{
   action: 'archive' | 'unarchive';
   conversationId: string;
   hostId: string;
-  /** Whether the conversation's host is the one this process runs on. */
-  localHost: boolean;
+  /**
+   * Whether the conversation's host is the one this process runs on, or null
+   * when this process's local host could not be resolved.
+   */
+  localHost: boolean | null;
   nativeKeys: readonly Readonly<{
     nativeConversationId: string;
     profileKey: string;

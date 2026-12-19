@@ -97,14 +97,18 @@ const providerRequest = (
   identity: IdentityStore,
   conversation: Conversation,
   context: Trails.TrailContext
-): ProviderArchiveRequest => ({
-  action,
-  conversationId: conversation.id,
-  hostId: conversation.hostId,
-  localHost: identity.localHostId(context.env ?? {}) === conversation.hostId,
-  nativeKeys: identity.conversationNativeKeys(conversation.id),
-  provider: conversation.provider,
-});
+): ProviderArchiveRequest => {
+  const localHostId = identity.localHostId(context.env ?? {});
+  return {
+    action,
+    conversationId: conversation.id,
+    hostId: conversation.hostId,
+    localHost:
+      localHostId === null ? null : localHostId === conversation.hostId,
+    nativeKeys: identity.conversationNativeKeys(conversation.id),
+    provider: conversation.provider,
+  };
+};
 
 const syncArchive = async (
   identity: IdentityStore,
