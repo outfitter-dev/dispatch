@@ -82,12 +82,13 @@ remote hosts and other profiles are `unsupported`. When this process cannot tell
 by 0.177.4 ("failed to archive session" instead of "no rollout found",
 [DIS-193](https://linear.app/outfitter/issue/DIS-193)). It checks, read-only,
 where the rollout is: already under `archived_sessions/` (archive) or
-`sessions/` (unarchive), plain or `.jsonl.zst`, is a repeat request and
-`synced`; in neither place is `failed` because Codex has no such session. A busy session, a
+`sessions/` (unarchive), plain or `.jsonl.zst`, with none left in the other
+place, is a repeat request and `synced`; a rollout in both places is not
+settled and stays `failed`; in neither place is `failed` because Codex has no such session. A busy session, a
 timeout, or any other refusal is `failed` with a fixed message; Codex's stderr
 is never stored. `__tests__/codex-archive-live.test.ts` round-trips a synthetic
 session through an installed `codex` in a temporary `CODEX_HOME` when
-`DISPATCH_CODEX_ARCHIVE_LIVE=1`; it has not yet been run against a real Codex.
+`DISPATCH_CODEX_ARCHIVE_LIVE=1`; it passed against codex-cli 0.177.4.
 
 Delivery to a Codex session archived outside Dispatch is rejected rather than
 left unknown: when `codex queue` answers "session <id> is archived", the attempt
@@ -103,7 +104,7 @@ JSON `POST` to `/product.v1.ConversationService/UpdateConversation` with
 the server from `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN` only when
 `basename(ANTIGRAVITY_APP_DATA_DIR)` names the conversation's profile and the
 address is on loopback, otherwise from a hub discovery file
-`~/.gemini/<profile>/daemon/hub_<pid>.json` whose process is alive. With no
+`~/.gemini/<profile>/daemon/hub_<n>.json` whose recorded `pid` is alive (the number in the name is not trusted). With no
 running server the outcome is `pending` (`antigravity_ls_unavailable`) and a
 later archive retries it. Before archiving it calls `GetConversation` and
 leaves a `RUN_STATE_RUNNING` conversation alone (`failed`, retryable) unless the

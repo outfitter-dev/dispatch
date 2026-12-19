@@ -163,21 +163,26 @@ describe('Antigravity endpoint discovery', () => {
     ).toBeNull();
   });
 
-  test('ignores a hub file whose pid does not match its name', () => {
+  test('reads a hub file named for its port by the pid inside it', () => {
     const root = temporaryDirectory();
     const directory = join(root, PROFILE, 'daemon');
     mkdirSync(directory, { recursive: true });
     writeFileSync(
-      join(directory, 'hub_77.json'),
+      join(directory, 'hub_6001.json'),
       JSON.stringify({ csrfToken: TOKEN, httpPort: 6001, pid: 78 })
     );
+    const alive: number[] = [];
     expect(
       discoverAntigravityEndpoint(PROFILE, {
         dataRoot: root,
         env: {},
-        isAlive: () => true,
+        isAlive: (pid) => {
+          alive.push(pid);
+          return true;
+        },
       })
-    ).toBeNull();
+    ).toEqual({ baseUrl: 'http://127.0.0.1:6001', csrfToken: TOKEN });
+    expect(alive).toEqual([78]);
   });
 });
 

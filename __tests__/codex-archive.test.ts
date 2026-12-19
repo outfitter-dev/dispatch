@@ -323,6 +323,23 @@ describe('Codex archive adapter', () => {
     });
   });
 
+  test('does not call a failed archive synced while the live rollout remains', async () => {
+    const codexHome = temporaryDirectory();
+    writeRollout(codexHome, 'archived_sessions');
+    writeRollout(codexHome, join('sessions', '2026', '12', '19'));
+    const adapter = createCodexArchiveAdapter({
+      codexHome,
+      codexPath: fakeCodex(),
+      runner: recordingRunner(
+        completed({ exitCode: 1, stderr: 'Error: failed to archive session\n' })
+      ).runner,
+    });
+    expect(await adapter.sync(request())).toEqual({
+      error: 'codex archive exited with code 1',
+      status: 'failed',
+    });
+  });
+
   test('classifies a busy session and keeps stderr out of the outcome', async () => {
     const codexHome = temporaryDirectory();
     writeRollout(codexHome, join('sessions', '2026', '12', '19'));

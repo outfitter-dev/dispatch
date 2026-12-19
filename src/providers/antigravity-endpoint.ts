@@ -20,7 +20,7 @@ export type AntigravityEndpointOptions = Readonly<{
   isAlive?: (pid: number) => boolean;
 }>;
 
-const HUB_FILE = /^hub_(\d+)\.json$/;
+const HUB_FILE = /^hub_\d+\.json$/;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 const hubSchema = z.object({
@@ -105,13 +105,13 @@ const fromHubFiles = (
     return null;
   }
   for (const name of names.toSorted()) {
-    const match = HUB_FILE.exec(name);
-    if (match === null) {
+    if (!HUB_FILE.test(name)) {
       continue;
     }
     const hub = readHub(join(directory, name));
-    // The file name and its contents must name the same live process.
-    if (hub === null || String(hub.pid) !== match[1] || !isAlive(hub.pid)) {
+    // The number in the file name is not reliably the pid (some builds use the
+    // port), so trust only the pid recorded inside, and only while it is alive.
+    if (hub === null || !isAlive(hub.pid)) {
       continue;
     }
     return {

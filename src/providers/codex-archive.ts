@@ -81,8 +81,9 @@ const hasRolloutIn = async (
 /**
  * Classifies a non-zero exit by where the rollout is, not by Codex's wording,
  * which changes between releases (0.177 says only "failed to archive
- * session"). A rollout already in the requested place means a repeat request,
- * so it is synced.
+ * session"). A rollout already in the requested place, with none left in the
+ * place it moves from, means a repeat request, so it is synced. A rollout in
+ * both places is not settled and stays a failure.
  */
 const classifyRefusal = async (
   action: Action,
@@ -90,8 +91,13 @@ const classifyRefusal = async (
   run: CodexQueueRunResult,
   codexHome: string
 ): Promise<Step> => {
+  const inSource = await hasRolloutIn(
+    join(codexHome, SOURCE_DIRECTORY[action]),
+    sessionId
+  );
   if (
-    await hasRolloutIn(join(codexHome, SETTLED_DIRECTORY[action]), sessionId)
+    !inSource &&
+    (await hasRolloutIn(join(codexHome, SETTLED_DIRECTORY[action]), sessionId))
   ) {
     return { ok: true };
   }
@@ -101,9 +107,7 @@ const classifyRefusal = async (
       ok: false,
     };
   }
-  if (
-    !(await hasRolloutIn(join(codexHome, SOURCE_DIRECTORY[action]), sessionId))
-  ) {
+  if (!inSource) {
     return { error: `Codex has no session ${sessionId}`, ok: false };
   }
   return {
