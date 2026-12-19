@@ -1,5 +1,7 @@
 import * as Trails from '@ontrails/core';
 
+import { createCodexArchiveAdapter } from './codex-archive.js';
+
 import type {
   ProviderArchiveOutcome,
   Provider,
@@ -12,6 +14,8 @@ export type ProviderArchiveRequest = Readonly<{
   action: 'archive' | 'unarchive';
   conversationId: string;
   hostId: string;
+  /** Whether the conversation's host is the one this process runs on. */
+  localHost: boolean;
   nativeKeys: readonly Readonly<{
     nativeConversationId: string;
     profileKey: string;
@@ -71,14 +75,25 @@ export class ProviderArchiveRegistry {
   }
 }
 
-/** Provider adapters shipped with Dispatch. None are registered yet. */
-export const createDefaultProviderArchiveRegistry =
-  (): ProviderArchiveRegistry => new ProviderArchiveRegistry();
+type ArchiveEnv = Readonly<Record<string, string | undefined>>;
+
+/** Provider adapters shipped with Dispatch, configured from the environment. */
+export const createDefaultProviderArchiveRegistry = (
+  env: ArchiveEnv = {}
+): ProviderArchiveRegistry =>
+  new ProviderArchiveRegistry([
+    createCodexArchiveAdapter({
+      codexHome: env.CODEX_HOME,
+      codexPath: env.DISPATCH_CODEX_PATH,
+    }),
+  ]);
 
 export const providerArchiveResource = Trails.resource<ProviderArchiveRegistry>(
   'provider.archive',
   {
-    create: () => Trails.Result.ok(createDefaultProviderArchiveRegistry()),
-    mock: () => createDefaultProviderArchiveRegistry(),
+    create: (context) =>
+      Trails.Result.ok(createDefaultProviderArchiveRegistry(context.env)),
+    // Tests run offline: the mock registers no adapter that spawns a process.
+    mock: () => new ProviderArchiveRegistry(),
   }
 );

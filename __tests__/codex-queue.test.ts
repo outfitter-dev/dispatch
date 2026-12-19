@@ -120,6 +120,32 @@ describe('submitCodexQueue', () => {
     expect(result.unwrap()).toEqual({ status: 'unknown' });
   });
 
+  test('rejects a session Codex reports as archived', async () => {
+    const executable = writeExecutable('process.exit(0);');
+    const refusal = (threadId: string) =>
+      completedRun({
+        exitCode: 1,
+        stderr: `Error: session ${threadId} is archived. Run 'codex unarchive ${threadId}' to unarchive it first.\n`,
+        stdout: '',
+      });
+    const archived = await submitCodexQueue(
+      { codexPath: executable, message: 'hello', threadId: THREAD_ID },
+      () => Promise.resolve(refusal(THREAD_ID))
+    );
+    expect(archived.isErr()).toBe(true);
+    if (archived.isErr()) {
+      expect(archived.error.kind).toBe('rejected');
+      expect(archived.error.reason).toBe('thread_archived');
+      expect(archived.error.message).toContain('dispatch unarchive');
+    }
+
+    const otherThread = await submitCodexQueue(
+      { codexPath: executable, message: 'hello', threadId: THREAD_ID },
+      () => Promise.resolve(refusal('11111111-1111-7111-8111-111111111111'))
+    );
+    expect(otherThread.unwrap()).toEqual({ status: 'unknown' });
+  });
+
   test('rejects an invalid UUID before invoking the runner', async () => {
     const executable = writeExecutable('process.exit(0);');
     let invoked = false;

@@ -413,6 +413,7 @@ describe('agent.archive and agent.unarchive', () => {
       action: 'archive',
       conversationId: context.finished.id,
       hostId: context.host.id,
+      localHost: true,
       nativeKeys: [
         { nativeConversationId: 'native-finished', profileKey: 'default' },
       ],
@@ -434,6 +435,22 @@ describe('agent.archive and agent.unarchive', () => {
     });
     expect(settled.changed).toBe(false);
     expect(adapter.requests).toHaveLength(2);
+  });
+
+  test('tells the provider when the agent lives on another host', async () => {
+    const adapter = recordingAdapter([]);
+    const context = setup(new ProviderArchiveRegistry([adapter]));
+    const other = context.identity
+      .ensureHost({ id: 'ho_00000000000000000000000099', name: 'Laptop' })
+      .unwrap();
+    const result = await run(
+      app,
+      'agent.archive',
+      { id: context.finished.id },
+      { ...context.options, ctx: { env: { DISPATCH_HOST_ID: other.id } } }
+    );
+    expect(result.isOk()).toBe(true);
+    expect(adapter.requests[0]?.localHost).toBe(false);
   });
 
   test('skips provider sync when asked', async () => {
