@@ -412,6 +412,7 @@ describe('agent.archive and agent.unarchive', () => {
     expect(adapter.requests[0]).toEqual({
       action: 'archive',
       conversationId: context.finished.id,
+      force: false,
       hostId: context.host.id,
       localHost: true,
       nativeKeys: [
@@ -497,6 +498,42 @@ describe('agent.archive and agent.unarchive', () => {
       'unarchive',
       'unarchive',
     ]);
+  });
+
+  test('leaves a newer archive pending when a restore finishes after it', async () => {
+    let concurrentArchive: (() => void) | null = null;
+    const adapter: ProviderArchiveAdapter = {
+      provider: 'codex',
+      sync: (request) => {
+        // Another process archives the agent, and records its provider
+        // archive as synced, while this restore is still in flight.
+        if (request.action === 'unarchive') {
+          concurrentArchive?.();
+        }
+        return Promise.resolve({ status: 'synced' });
+      },
+    };
+    const context = setup(new ProviderArchiveRegistry([adapter]));
+    await context.call('agent.archive', { id: context.finished.id });
+    concurrentArchive = () => {
+      context.identity
+        .archiveConversation({ conversationId: context.finished.id })
+        .unwrap();
+      context.identity
+        .recordProviderArchiveSync({
+          conversationId: context.finished.id,
+          outcome: { status: 'synced' },
+        })
+        .unwrap();
+    };
+    await context.call('agent.unarchive', { id: context.finished.id });
+
+    const shown = await context.call('agent.archive', {
+      id: context.finished.id,
+      syncProvider: false,
+    });
+    expect(shown.archivedAt).not.toBeNull();
+    expect(shown.providerArchive).toMatchObject({ status: 'pending' });
   });
 
   test('tells the provider when the agent lives on another host', async () => {

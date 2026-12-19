@@ -1,5 +1,6 @@
 import * as Trails from '@ontrails/core';
 
+import { createAntigravityArchiveAdapter } from './antigravity-archive.js';
 import { createCodexArchiveAdapter } from './codex-archive.js';
 
 import type {
@@ -13,6 +14,11 @@ export type { ProviderArchiveOutcome } from '../store/identity/types.js';
 export type ProviderArchiveRequest = Readonly<{
   action: 'archive' | 'unarchive';
   conversationId: string;
+  /**
+   * Whether the operator forced the archive past Dispatch's live guards.
+   * Adapters that can see a running native session skip that check too.
+   */
+  force: boolean;
   hostId: string;
   /**
    * Whether the conversation's host is the one this process runs on, or null
@@ -85,6 +91,7 @@ export const createDefaultProviderArchiveRegistry = (
   env: ArchiveEnv = {}
 ): ProviderArchiveRegistry =>
   new ProviderArchiveRegistry([
+    createAntigravityArchiveAdapter({ env }),
     createCodexArchiveAdapter({
       codexHome: env.CODEX_HOME,
       codexPath: env.DISPATCH_CODEX_PATH,

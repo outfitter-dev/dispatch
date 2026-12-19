@@ -65,7 +65,7 @@ provider is registered. Unarchiving with `syncProvider` on always asks the
 provider to restore its copy, even when Dispatch had nothing to restore, so a
 failed restore can be retried and a session archived only in the provider can
 be brought back; the restore outcome is returned in `providerArchive` but not
-stored, because an active agent keeps no provider archive state. Stored provider errors are sanitized and bounded.
+stored, because an active agent keeps no provider archive state. If another process archived the agent again while a restore was in flight, the restore marks that newer archive `pending` when it finishes, so archiving again re-syncs the provider; archive and unarchive are not serialized across processes, so a narrow window remains where a late restore lands after the newer archive records `synced`. Stored provider errors are sanitized and bounded.
 Each request says whether the agent's host is the local host: `DISPATCH_HOST_ID`,
 then the legacy `DISPATCH_STATION_ID`, then `DISPATCH_HOST_NAME` or
 `DISPATCH_STATION_NAME`, then the only registered host. Hook import resolves
@@ -78,20 +78,43 @@ Codex queue uses (validated UUID, absolute executable from `DISPATCH_CODEX_PATH`
 or `PATH`, 15-second deadline, 16 KiB output cap, `CODEX_HOME` passed through
 when set). It never writes Codex's state database or rollout files and never
 runs `codex delete`. It handles only local agents on the `default` profile;
-remote hosts and other profiles are `unsupported`. When this process cannot tell which host it is on (several hosts registered and no `DISPATCH_HOST_ID` or `DISPATCH_HOST_NAME`), the request is `pending` so it can be retried once the host is configured. Codex refuses to archive an
-archived session ("no rollout found") and to unarchive an active one ("no
-archived rollout found"); the adapter then checks, read-only, whether the
-rollout already sits under `archived_sessions/` or `sessions/` (plain or `.jsonl.zst`) and reports
-`synced`, or `failed` when Codex has no such session. A busy session, a
+remote hosts and other profiles are `unsupported`. When this process cannot tell which host it is on (several hosts registered and no `DISPATCH_HOST_ID` or `DISPATCH_HOST_NAME`), the request is `pending` so it can be retried once the host is configured. On a non-zero exit the adapter does not trust Codex's wording, which changed
+by 0.177.4 ("failed to archive session" instead of "no rollout found",
+[DIS-193](https://linear.app/outfitter/issue/DIS-193)). It checks, read-only,
+where the rollout is: already under `archived_sessions/` (archive) or
+`sessions/` (unarchive), plain or `.jsonl.zst`, with none left in the other
+place, is a repeat request and `synced`; a rollout in both places is not
+settled and stays `failed`; in neither place is `failed` because Codex has no such session. A busy session, a
 timeout, or any other refusal is `failed` with a fixed message; Codex's stderr
 is never stored. `__tests__/codex-archive-live.test.ts` round-trips a synthetic
 session through an installed `codex` in a temporary `CODEX_HOME` when
-`DISPATCH_CODEX_ARCHIVE_LIVE=1`; it has not yet been run against a real Codex.
+`DISPATCH_CODEX_ARCHIVE_LIVE=1`; it passed against codex-cli 0.177.4.
 
 Delivery to a Codex session archived outside Dispatch is rejected rather than
 left unknown: when `codex queue` answers "session <id> is archived", the attempt
 records `codex_queue_rejected:thread_archived` and the error says to run
 `dispatch unarchive`.
+
+The Antigravity adapter
+([DIS-169](https://linear.app/outfitter/issue/DIS-169)) sets the conversation's
+`archived` annotation through the profile's local language server: a Connect
+JSON `POST` to `/product.v1.ConversationService/UpdateConversation` with
+`{"conversationId", "annotations": {"archived": true | false}}` and the
+`Connect-Protocol-Version: 1` and `x-antigravity-csrf-token` headers. It finds
+the server from `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN` only when
+`basename(ANTIGRAVITY_APP_DATA_DIR)` names the conversation's profile and the
+address is on loopback, otherwise from a hub discovery file
+`~/.gemini/<profile>/daemon/hub_<n>.json` whose recorded `pid` is alive (the number in the name is not trusted). With no
+running server the outcome is `pending` (`antigravity_ls_unavailable`) and a
+later archive retries it. Before archiving it calls `GetConversation` and
+leaves a `RUN_STATE_RUNNING` conversation alone (`failed`, retryable) unless the
+archive was forced; Dispatch's own guard already refuses an enrollment that is
+`loading` without `force`. Errors keep only the Connect code, never the server
+message or the token. It handles only local agents, never writes under
+`~/.gemini/`, and never calls `DeleteConversation`. The endpoint, headers and
+payload follow the behavior recorded in DIS-169 against `agy 1.5.27`; tests use
+a local Connect stand-in, and the adapter has not yet been run against a real
+Antigravity language server.
 
 Claude and Antigravity adapters land separately
 ([DIS-170](https://linear.app/outfitter/issue/DIS-170),

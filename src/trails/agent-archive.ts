@@ -96,12 +96,14 @@ const providerRequest = (
   action: ProviderArchiveRequest['action'],
   identity: IdentityStore,
   conversation: Conversation,
-  context: Trails.TrailContext
+  context: Trails.TrailContext,
+  force: boolean
 ): ProviderArchiveRequest => {
   const localHostId = identity.localHostId(context.env ?? {});
   return {
     action,
     conversationId: conversation.id,
+    force,
     hostId: conversation.hostId,
     localHost:
       localHostId === null ? null : localHostId === conversation.hostId,
@@ -114,10 +116,11 @@ const syncArchive = async (
   identity: IdentityStore,
   registry: ProviderArchiveRegistry,
   conversation: Conversation,
-  context: Trails.TrailContext
+  context: Trails.TrailContext,
+  force: boolean
 ): Promise<Trails.Result<ConversationArchive, Trails.TrailsError>> => {
   const outcome = await registry.sync(
-    providerRequest('archive', identity, conversation, context)
+    providerRequest('archive', identity, conversation, context, force)
   );
   return identity.recordProviderArchiveSync({
     conversationId: conversation.id,
@@ -169,7 +172,8 @@ const archiveAgent = async (
       identity,
       registry,
       conversation.value,
-      context
+      context,
+      input.force
     );
     if (synced.isErr()) {
       return synced;
@@ -214,8 +218,21 @@ const unarchiveAgent = async (
     // restore runs even when nothing changed here, so a retry or a session
     // archived only in the provider is still restored.
     const outcome = await registry.sync(
-      providerRequest('unarchive', identity, conversation.value, context)
+      providerRequest('unarchive', identity, conversation.value, context, false)
     );
+    // Another process may have archived the agent again while this restore
+    // ran, and its archive write may have landed before this restore did.
+    // Leave that newer archive pending so archiving again re-syncs it.
+    if (identity.isConversationArchived(input.id)) {
+      identity.recordProviderArchiveSync({
+        conversationId: input.id,
+        outcome: {
+          reason:
+            'A provider restore finished after the agent was archived again; archive again to re-sync',
+          status: 'pending',
+        },
+      });
+    }
     return Trails.Result.ok({
       ...output,
       providerArchive: identity.describeProviderOutcome(outcome),

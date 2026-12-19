@@ -39,6 +39,7 @@ const request = (
 ): ProviderArchiveRequest => ({
   action: 'archive',
   conversationId: 'cv_00000000000000000000000001',
+  force: false,
   hostId: 'ho_00000000000000000000000001',
   localHost: true,
   nativeKeys: [{ nativeConversationId: SESSION_ID, profileKey: 'default' }],
@@ -291,8 +292,59 @@ describe('Codex archive adapter', () => {
     expect(existsSync(join(codexHome, 'archived_sessions'))).toBe(false);
   });
 
+  test('treats a repeat archive as synced whatever Codex prints', async () => {
+    const codexHome = temporaryDirectory();
+    writeRollout(codexHome, 'archived_sessions');
+    const adapter = createCodexArchiveAdapter({
+      codexHome,
+      codexPath: fakeCodex(),
+      runner: recordingRunner(
+        completed({ exitCode: 1, stderr: 'Error: failed to archive session\n' })
+      ).runner,
+    });
+    expect(await adapter.sync(request())).toEqual({ status: 'synced' });
+  });
+
+  test('treats a repeat unarchive as synced whatever Codex prints', async () => {
+    const codexHome = temporaryDirectory();
+    writeRollout(codexHome, join('sessions', '2026', '12', '19'));
+    const adapter = createCodexArchiveAdapter({
+      codexHome,
+      codexPath: fakeCodex(),
+      runner: recordingRunner(
+        completed({
+          exitCode: 1,
+          stderr: 'Error: failed to unarchive session\n',
+        })
+      ).runner,
+    });
+    expect(await adapter.sync(request({ action: 'unarchive' }))).toEqual({
+      status: 'synced',
+    });
+  });
+
+  test('does not call a failed archive synced while the live rollout remains', async () => {
+    const codexHome = temporaryDirectory();
+    writeRollout(codexHome, 'archived_sessions');
+    writeRollout(codexHome, join('sessions', '2026', '12', '19'));
+    const adapter = createCodexArchiveAdapter({
+      codexHome,
+      codexPath: fakeCodex(),
+      runner: recordingRunner(
+        completed({ exitCode: 1, stderr: 'Error: failed to archive session\n' })
+      ).runner,
+    });
+    expect(await adapter.sync(request())).toEqual({
+      error: 'codex archive exited with code 1',
+      status: 'failed',
+    });
+  });
+
   test('classifies a busy session and keeps stderr out of the outcome', async () => {
+    const codexHome = temporaryDirectory();
+    writeRollout(codexHome, join('sessions', '2026', '12', '19'));
     const busy = createCodexArchiveAdapter({
+      codexHome,
       codexPath: fakeCodex(),
       runner: recordingRunner(
         completed({
@@ -306,6 +358,7 @@ describe('Codex archive adapter', () => {
       status: 'failed',
     });
     const other = createCodexArchiveAdapter({
+      codexHome,
       codexPath: fakeCodex(),
       runner: recordingRunner(
         completed({ exitCode: 2, stderr: 'token=hunter2 something broke\n' })

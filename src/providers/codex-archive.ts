@@ -22,21 +22,18 @@ const DEFAULT_PROFILE = 'default';
 
 type Action = ProviderArchiveRequest['action'];
 
-/**
- * Codex refuses to archive a session it cannot find among active rollouts,
- * and to unarchive one it cannot find among archived rollouts. Either refusal
- * also covers a session already in the requested state.
- */
-const ALREADY_IN_STATE: Record<Action, RegExp> = {
-  archive: /\bno rollout found\b/i,
-  unarchive: /\bno archived rollout found\b/i,
-};
 const BUSY = /\b(?:lock(?:ed)?|busy|in use|active turn)\b/i;
 
 /** Where a session's rollout lives once it is in the requested state. */
 const SETTLED_DIRECTORY: Record<Action, string> = {
   archive: 'archived_sessions',
   unarchive: 'sessions',
+};
+
+/** Where its rollout lives before the action moves it. */
+const SOURCE_DIRECTORY: Record<Action, string> = {
+  archive: 'sessions',
+  unarchive: 'archived_sessions',
 };
 
 export type CodexArchiveAdapterOptions = Readonly<{
@@ -81,26 +78,37 @@ const hasRolloutIn = async (
   return false;
 };
 
+/**
+ * Classifies a non-zero exit by where the rollout is, not by Codex's wording,
+ * which changes between releases (0.177 says only "failed to archive
+ * session"). A rollout already in the requested place, with none left in the
+ * place it moves from, means a repeat request, so it is synced. A rollout in
+ * both places is not settled and stays a failure.
+ */
 const classifyRefusal = async (
   action: Action,
   sessionId: string,
   run: CodexQueueRunResult,
   codexHome: string
 ): Promise<Step> => {
-  if (!run.stderrTruncated && ALREADY_IN_STATE[action].test(run.stderr)) {
-    const settled = await hasRolloutIn(
-      join(codexHome, SETTLED_DIRECTORY[action]),
-      sessionId
-    );
-    return settled
-      ? { ok: true }
-      : { error: `Codex has no session ${sessionId}`, ok: false };
+  const inSource = await hasRolloutIn(
+    join(codexHome, SOURCE_DIRECTORY[action]),
+    sessionId
+  );
+  if (
+    !inSource &&
+    (await hasRolloutIn(join(codexHome, SETTLED_DIRECTORY[action]), sessionId))
+  ) {
+    return { ok: true };
   }
   if (BUSY.test(run.stderr)) {
     return {
       error: `Codex session ${sessionId} is busy; retry once its turn ends`,
       ok: false,
     };
+  }
+  if (!inSource) {
+    return { error: `Codex has no session ${sessionId}`, ok: false };
   }
   return {
     error: `codex ${action} exited with code ${run.exitCode}`,
