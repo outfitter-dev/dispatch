@@ -17,9 +17,10 @@ const agentCursorSchema = z
   .object({
     afterCreatedAt: z.string().datetime({ offset: true }),
     afterId: z.string().regex(conversationId),
+    includeArchived: z.boolean(),
     scope: z.literal('agent.list'),
     snapshotRowId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-    version: z.literal(1),
+    version: z.literal(2),
   })
   .strict();
 

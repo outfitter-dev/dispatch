@@ -109,6 +109,9 @@ export const createLocalCorrespondenceAuthority = (
     if (!currentMatches(current, binding)) {
       return deny('target_changed');
     }
+    if (options.identity.isConversationArchived(target.id)) {
+      return deny('target_changed');
+    }
     return {
       attemptScope: attemptScope(binding, envelope.receipt.body),
       binding,

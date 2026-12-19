@@ -171,6 +171,13 @@ const reserveLaunch = (
 ): Trails.Result<void, Trails.TrailsError> => {
   const database = identity.databaseConnection();
   return transactionResult(database, () => {
+    if (identity.isConversationArchived(request.canonicalConversationId)) {
+      return Trails.Result.err(
+        new Trails.ConflictError(
+          'Agent is archived; unarchive it before launching it again'
+        )
+      );
+    }
     const binding = identity.currentBinding(request.canonicalConversationId);
     if (binding.isErr()) {
       return binding;

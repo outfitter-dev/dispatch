@@ -27,7 +27,7 @@ const readerFrom = (context: Parameters<typeof observationStoreFrom>[0]) => {
 
 export const agentList = trail('agent.list', {
   description:
-    'List a bounded snapshot of locally registered agents and evidence-qualified state',
+    'List a bounded snapshot of locally registered agents and evidence-qualified state; archived agents are hidden unless requested',
   examples: [
     {
       expected: { agents: [], nextCursor: null },
@@ -42,12 +42,19 @@ export const agentList = trail('agent.list', {
     }
     const listed = reader.value.listAgents({
       cursor: input.cursor,
+      includeArchived: input.includeArchived,
       limit: input.limit,
     });
     return listed.isErr() ? Result.err(listed.error) : Result.ok(listed.value);
   },
   input: z.object({
     cursor: cursorInput,
+    includeArchived: z
+      .boolean()
+      .default(false)
+      .describe(
+        'Include archived agents; a cursor only continues the listing it came from'
+      ),
     limit: z
       .number()
       .int()

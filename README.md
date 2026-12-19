@@ -88,8 +88,10 @@ dispatch new codex --name reviewer --cwd /path/to/repo --text "Review the branch
 ### 4. Flat operator commands & structured Trails groups
 
 ```bash
-dispatch list
+dispatch list [--include-archived]
 dispatch get <agent-id>
+dispatch archive <agent-id>
+dispatch unarchive <agent-id>
 dispatch send ...
 dispatch stop ...
 dispatch tail ...

@@ -701,6 +701,10 @@ export const startWorkerDaemon = (
            AND m.recipient_profile_key = 'default'
            ${hostedOwned}
            AND NOT EXISTS (
+             SELECT 1 FROM conversations c
+             WHERE c.id = m.recipient_actor_id AND c.archived_at IS NOT NULL
+           )
+           AND NOT EXISTS (
              SELECT 1 FROM inbox_delivery_attempts a
              WHERE a.message_id = m.id
                AND (

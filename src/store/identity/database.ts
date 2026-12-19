@@ -4,6 +4,7 @@ import { closeSync, constants, fchmodSync, fstatSync, openSync } from 'node:fs';
 import * as Trails from '@ontrails/core';
 
 import { migrateAcpProvider } from './acp-provider-migration.js';
+import { migrateConversationArchive } from './archive-migration.js';
 import { internalError } from './errors.js';
 import { migrateStationToHost } from './host-migration.js';
 import { createIdentityId } from './ids.js';
@@ -98,6 +99,7 @@ export const openIdentityDatabase = (
     migrateIdentityDatabase(database);
     migrateAcpProvider(database);
     migrateStationToHost(database);
+    migrateConversationArchive(database);
     if (!inMemory) {
       secureDatabaseFile(path, false);
       secureSidecars(path);

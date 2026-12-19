@@ -296,3 +296,26 @@ test('fences competing authorization and direct bindings until the launch is aud
     rmSync(directory, { force: true, recursive: true });
   }
 });
+
+test('refuses a fresh launch of an archived agent before provider I/O', () => {
+  const f = fixture();
+  try {
+    f.identity
+      .archiveConversation({
+        conversationId: f.request.canonicalConversationId,
+      })
+      .unwrap();
+    expect(launchManagedAgent(f.identity, f.request, f.client).isErr()).toBe(
+      true
+    );
+    expect(f.launches()).toBe(0);
+    f.identity
+      .unarchiveConversation(f.request.canonicalConversationId)
+      .unwrap();
+    expect(launchManagedAgent(f.identity, f.request, f.client).isOk()).toBe(
+      true
+    );
+  } finally {
+    f.identity.close();
+  }
+});
