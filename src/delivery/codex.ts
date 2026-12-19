@@ -1,11 +1,9 @@
-import { accessSync, constants, statSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
-
 import { ConflictError, Result } from '@ontrails/core';
 import type { Result as TrailsResult } from '@ontrails/core';
 
 import {
   isCodexQueueThreadId,
+  resolveCodexExecutable,
   submitCodexQueue,
 } from '../providers/codex-queue.js';
 import type {
@@ -75,21 +73,6 @@ const validateMessage = (
   return Result.ok();
 };
 
-const executablePath = (configuredPath: string): string | null => {
-  const resolved = isAbsolute(configuredPath)
-    ? configuredPath
-    : Bun.which(configuredPath);
-  if (resolved === null) {
-    return null;
-  }
-  try {
-    accessSync(resolved, constants.X_OK);
-    return statSync(resolved).isFile() ? resolved : null;
-  } catch {
-    return null;
-  }
-};
-
 const priorAttempt = (
   attempts: readonly DeliveryAttempt[],
   idempotencyKey: string
@@ -155,7 +138,7 @@ export const deliverCodexMessage = async (
     return Result.ok(existing);
   }
 
-  const codexPath = executablePath(input.codexPath ?? 'codex');
+  const codexPath = resolveCodexExecutable(input.codexPath);
   if (codexPath === null) {
     return unsupported('Codex queue executable is unavailable');
   }

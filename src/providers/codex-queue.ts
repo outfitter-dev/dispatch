@@ -9,12 +9,36 @@ const OUTPUT_LIMIT_BYTES = 64 * 1024;
 const UUID_PATTERN =
   '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}';
 const UUID_EXACT = new RegExp(`^${UUID_PATTERN}$`);
+const ARCHIVED_REFUSAL = new RegExp(
+  `\\bsession (${UUID_PATTERN}) is archived\\. Run 'codex unarchive `
+);
 const RECEIPT_EXACT = new RegExp(
   `^Queued message (${UUID_PATTERN}) for thread (${UUID_PATTERN})\\.\\r?\\n?$`
 );
 
 export const isCodexQueueThreadId = (value: string): boolean =>
   UUID_EXACT.test(value);
+
+/**
+ * Resolves a configured Codex executable to an absolute, executable file,
+ * looking a bare name up on PATH. Returns null when none is usable.
+ */
+export const resolveCodexExecutable = (
+  configuredPath = 'codex'
+): string | null => {
+  const resolved = isAbsolute(configuredPath)
+    ? configuredPath
+    : Bun.which(configuredPath);
+  if (resolved === null) {
+    return null;
+  }
+  try {
+    accessSync(resolved, constants.X_OK);
+    return statSync(resolved).isFile() ? resolved : null;
+  } catch {
+    return null;
+  }
+};
 
 export type CodexQueueInput = Readonly<{
   codexPath: string;
@@ -38,7 +62,8 @@ export type CodexQueueErrorReason =
   | 'executable_not_absolute'
   | 'executable_not_available'
   | 'invalid_message'
-  | 'invalid_thread_id';
+  | 'invalid_thread_id'
+  | 'thread_archived';
 
 export class CodexQueueError extends Error {
   readonly kind: CodexQueueErrorKind;
@@ -59,6 +84,8 @@ export class CodexQueueError extends Error {
 export type CodexQueueRunRequest = Readonly<{
   argv: readonly string[];
   deadlineMs: number;
+  /** Extra environment for the child, layered over this process's own. */
+  env?: Readonly<Record<string, string>>;
   outputLimitBytes: number;
   stdin?: string;
 }>;
@@ -148,6 +175,9 @@ export const runCodexQueueCommand: CodexQueueCommandRunner = async (
   request
 ) => {
   const child = Bun.spawn([...request.argv], {
+    ...(request.env === undefined
+      ? {}
+      : { env: { ...process.env, ...request.env } }),
     stderr: 'pipe',
     stdin: request.stdin === undefined ? 'ignore' : new Blob([request.stdin]),
     stdout: 'pipe',
@@ -267,6 +297,22 @@ const validateInput = (
   return Result.ok();
 };
 
+/**
+ * Codex refuses to queue into a session archived outside Dispatch. That
+ * refusal is definite: nothing was queued, so the attempt is rejected rather
+ * than left unknown.
+ */
+const isArchivedRefusal = (
+  run: CodexQueueRunResult,
+  threadId: string
+): boolean => {
+  if (run.timedOut || run.exitCode === 0 || run.stderrTruncated) {
+    return false;
+  }
+  const refused = ARCHIVED_REFUSAL.exec(run.stderr)?.[1];
+  return refused?.toLowerCase() === threadId.toLowerCase();
+};
+
 export const submitCodexQueue = async (
   input: CodexQueueInput,
   runner: CodexQueueCommandRunner = runCodexQueueCommand
@@ -292,6 +338,16 @@ export const submitCodexQueue = async (
     });
   } catch {
     return Result.ok({ status: 'unknown' });
+  }
+
+  if (isArchivedRefusal(runResult, input.threadId)) {
+    return Result.err(
+      new CodexQueueError(
+        'rejected',
+        'thread_archived',
+        'Codex session is archived; run `dispatch unarchive <agent>` (or `codex unarchive <session>`) before sending'
+      )
+    );
   }
 
   if (

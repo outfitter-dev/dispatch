@@ -5,6 +5,7 @@ import * as Trails from '@ontrails/core';
 
 import { mapObservationToLifecycleKind } from '../daemon/worker-daemon.js';
 import type { DispatchLifecycleEvent } from '../daemon/worker-daemon.js';
+import { resolveLocalHostId } from '../store/identity/local-host.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import type { Provider } from '../store/identity/types.js';
 import { isBlockingNotificationType } from '../store/observations/records.js';
@@ -142,33 +143,7 @@ const readCurrentCursor = (database: Database): LifecycleCursor => {
 const resolveHookImportHostId = (
   database: Database,
   explicitHostId?: string
-): string | null => {
-  const configuredId =
-    explicitHostId?.trim() || process.env.DISPATCH_HOST_ID?.trim();
-  if (configuredId !== undefined && configuredId.length > 0) {
-    const row = database
-      .query<{ id: string }, [string]>(
-        'SELECT id FROM hosts WHERE id = ? LIMIT 1'
-      )
-      .get(configuredId);
-    return row?.id ?? null;
-  }
-  const configuredName =
-    process.env.DISPATCH_HOST_NAME?.trim() ||
-    process.env.DISPATCH_STATION_NAME?.trim();
-  if (configuredName !== undefined && configuredName.length > 0) {
-    const row = database
-      .query<{ id: string }, [string]>(
-        'SELECT id FROM hosts WHERE name_norm = ? LIMIT 1'
-      )
-      .get(configuredName.toLocaleLowerCase('en-US'));
-    return row?.id ?? null;
-  }
-  const rows = database
-    .query<{ id: string }, []>('SELECT id FROM hosts LIMIT 2')
-    .all();
-  return rows.length === 1 ? (rows[0]?.id ?? null) : null;
-};
+): string | null => resolveLocalHostId(database, process.env, explicitHostId);
 
 const readConversationHostId = (
   identity: IdentityStore,

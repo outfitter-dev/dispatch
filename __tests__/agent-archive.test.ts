@@ -413,6 +413,7 @@ describe('agent.archive and agent.unarchive', () => {
       action: 'archive',
       conversationId: context.finished.id,
       hostId: context.host.id,
+      localHost: true,
       nativeKeys: [
         { nativeConversationId: 'native-finished', profileKey: 'default' },
       ],
@@ -434,6 +435,124 @@ describe('agent.archive and agent.unarchive', () => {
     });
     expect(settled.changed).toBe(false);
     expect(adapter.requests).toHaveLength(2);
+  });
+
+  test('retries an unsupported provider archive once an adapter exists', async () => {
+    const before = setup();
+    const first = await before.call('agent.archive', {
+      id: before.finished.id,
+    });
+    expect(first.providerArchive?.status).toBe('unsupported');
+
+    const adapter = recordingAdapter([{ status: 'synced' }]);
+    const after = await run(
+      app,
+      'agent.archive',
+      { id: before.finished.id },
+      {
+        resources: {
+          'provider.archive': new ProviderArchiveRegistry([adapter]),
+          'store.identity': before.identity,
+        },
+      }
+    );
+    expect(agentArchiveOutputSchema.parse(after.unwrap())).toMatchObject({
+      changed: true,
+      providerArchive: { status: 'synced' },
+    });
+    expect(adapter.requests).toHaveLength(1);
+  });
+
+  test('retries a native restore even when Dispatch has nothing to restore', async () => {
+    const adapter = recordingAdapter([
+      { status: 'synced' },
+      { error: 'Codex executable is unavailable', status: 'failed' },
+      { status: 'synced' },
+    ]);
+    const context = setup(new ProviderArchiveRegistry([adapter]));
+    await context.call('agent.archive', { id: context.finished.id });
+
+    const failed = await context.call('agent.unarchive', {
+      id: context.finished.id,
+    });
+    expect(failed).toMatchObject({
+      archivedAt: null,
+      changed: true,
+      providerArchive: {
+        error: 'Codex executable is unavailable',
+        status: 'failed',
+        syncedAt: null,
+      },
+    });
+
+    const retried = await context.call('agent.unarchive', {
+      id: context.finished.id,
+    });
+    expect(retried).toMatchObject({
+      changed: false,
+      providerArchive: { error: null, status: 'synced' },
+    });
+    expect(adapter.requests.map((request) => request.action)).toEqual([
+      'archive',
+      'unarchive',
+      'unarchive',
+    ]);
+  });
+
+  test('tells the provider when the agent lives on another host', async () => {
+    const adapter = recordingAdapter([]);
+    const context = setup(new ProviderArchiveRegistry([adapter]));
+    const other = context.identity
+      .ensureHost({ id: 'ho_00000000000000000000000099', name: 'Laptop' })
+      .unwrap();
+    const result = await run(
+      app,
+      'agent.archive',
+      { id: context.finished.id },
+      { ...context.options, ctx: { env: { DISPATCH_HOST_ID: other.id } } }
+    );
+    expect(result.isOk()).toBe(true);
+    expect(adapter.requests[0]?.localHost).toBe(false);
+  });
+
+  test('passes null localHost when multiple hosts exist without configuration and retries once configured', async () => {
+    const adapter = recordingAdapter([
+      {
+        reason: 'Local host could not be determined',
+        status: 'pending',
+      },
+      { status: 'synced' },
+    ]);
+    const context = setup(new ProviderArchiveRegistry([adapter]));
+    context.identity
+      .ensureHost({ id: 'ho_00000000000000000000000099', name: 'Laptop' })
+      .unwrap();
+    const first = await run(
+      app,
+      'agent.archive',
+      { id: context.finished.id },
+      { ...context.options, ctx: { env: {} } }
+    );
+    expect(agentArchiveOutputSchema.parse(first.unwrap())).toMatchObject({
+      changed: true,
+      providerArchive: { status: 'pending' },
+    });
+    expect(adapter.requests[0]?.localHost).toBeNull();
+
+    const retried = await run(
+      app,
+      'agent.archive',
+      { id: context.finished.id },
+      {
+        ...context.options,
+        ctx: { env: { DISPATCH_HOST_ID: context.host.id } },
+      }
+    );
+    expect(agentArchiveOutputSchema.parse(retried.unwrap())).toMatchObject({
+      changed: true,
+      providerArchive: { status: 'synced' },
+    });
+    expect(adapter.requests[1]?.localHost).toBe(true);
   });
 
   test('skips provider sync when asked', async () => {

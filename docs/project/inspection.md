@@ -60,10 +60,41 @@ Provider-native archive is a separate, best-effort mirror. `src/providers/archiv
 defines the adapter contract and a registry keyed by provider, exposed as the
 `provider.archive` resource. With no adapter registered the outcome is
 `unsupported`; `pending` and `failed` outcomes are retried by archiving again
-with `syncProvider` left on. Stored provider errors are sanitized and bounded.
-Codex, Claude, and Antigravity adapters land separately
-([DIS-168](https://linear.app/outfitter/issue/DIS-168),
-[DIS-170](https://linear.app/outfitter/issue/DIS-170),
+with `syncProvider` left on, and so is `unsupported` once an adapter for that
+provider is registered. Unarchiving with `syncProvider` on always asks the
+provider to restore its copy, even when Dispatch had nothing to restore, so a
+failed restore can be retried and a session archived only in the provider can
+be brought back; the restore outcome is returned in `providerArchive` but not
+stored, because an active agent keeps no provider archive state. Stored provider errors are sanitized and bounded.
+Each request says whether the agent's host is the local host: `DISPATCH_HOST_ID`,
+then the legacy `DISPATCH_STATION_ID`, then `DISPATCH_HOST_NAME` or
+`DISPATCH_STATION_NAME`, then the only registered host. Hook import resolves
+its host the same way.
+
+The Codex adapter (`src/providers/codex-archive.ts`,
+[DIS-168](https://linear.app/outfitter/issue/DIS-168)) runs `codex archive
+<session>` and `codex unarchive <session>` through the bounded runner that the
+Codex queue uses (validated UUID, absolute executable from `DISPATCH_CODEX_PATH`
+or `PATH`, 15-second deadline, 16 KiB output cap, `CODEX_HOME` passed through
+when set). It never writes Codex's state database or rollout files and never
+runs `codex delete`. It handles only local agents on the `default` profile;
+remote hosts and other profiles are `unsupported`. When this process cannot tell which host it is on (several hosts registered and no `DISPATCH_HOST_ID` or `DISPATCH_HOST_NAME`), the request is `pending` so it can be retried once the host is configured. Codex refuses to archive an
+archived session ("no rollout found") and to unarchive an active one ("no
+archived rollout found"); the adapter then checks, read-only, whether the
+rollout already sits under `archived_sessions/` or `sessions/` (plain or `.jsonl.zst`) and reports
+`synced`, or `failed` when Codex has no such session. A busy session, a
+timeout, or any other refusal is `failed` with a fixed message; Codex's stderr
+is never stored. `__tests__/codex-archive-live.test.ts` round-trips a synthetic
+session through an installed `codex` in a temporary `CODEX_HOME` when
+`DISPATCH_CODEX_ARCHIVE_LIVE=1`; it has not yet been run against a real Codex.
+
+Delivery to a Codex session archived outside Dispatch is rejected rather than
+left unknown: when `codex queue` answers "session <id> is archived", the attempt
+records `codex_queue_rejected:thread_archived` and the error says to run
+`dispatch unarchive`.
+
+Claude and Antigravity adapters land separately
+([DIS-170](https://linear.app/outfitter/issue/DIS-170),
 [DIS-169](https://linear.app/outfitter/issue/DIS-169)).
 
 ## Pagination and recovery

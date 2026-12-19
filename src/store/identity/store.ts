@@ -5,6 +5,8 @@ import * as Trails from '@ontrails/core';
 import { ConversationArchiveRepository } from './archive.js';
 import { RuntimeBindingRepository } from './bindings.js';
 import { ConversationRepository } from './conversations.js';
+import { resolveLocalHostId } from './local-host.js';
+import type { LocalHostEnv } from './local-host.js';
 import {
   defaultIdentityStoreDependencies,
   openIdentityDatabase,
@@ -16,6 +18,7 @@ import type {
   ConversationArchive,
   IdentityStoreDependencies,
   ProviderArchiveOutcome,
+  ProviderArchiveState,
   RegisterConversationInput,
   ResolveConversationInput,
   RuntimeBinding,
@@ -56,6 +59,11 @@ export class IdentityStore {
    */
   databaseConnection(): Database {
     return this.database;
+  }
+
+  /** The host this process runs on, from configuration or the only host. */
+  localHostId(env: LocalHostEnv): string | null {
+    return resolveLocalHostId(this.database, env);
   }
 
   hasHost(id: string): boolean {
@@ -139,6 +147,12 @@ export class IdentityStore {
     IdentityStoreError
   > {
     return this.archives.archive(input);
+  }
+
+  describeProviderOutcome(
+    outcome: ProviderArchiveOutcome
+  ): ProviderArchiveState {
+    return this.archives.describeProviderOutcome(outcome);
   }
 
   unarchiveConversation(
