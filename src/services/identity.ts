@@ -78,3 +78,38 @@ export const identityStoreResource = Trails.resource<IdentityStore>(
     mock: () => openIdentityStore(':memory:').unwrap(),
   }
 );
+
+/** An identity store opened through Trails resource resolution. */
+export interface IdentityStoreScope {
+  /** Release the scope and dispose the store it created. */
+  readonly drain: () => Promise<
+    Trails.Result<Trails.ResourceDrainReport, Error>
+  >;
+  readonly identity: IdentityStore;
+}
+
+/**
+ * Open the identity store for a host-owned lifecycle (CLI command, daemon,
+ * server) with `createResources`, so the caller ends it with `drain()`
+ * instead of pairing `create` and `dispose` by hand.
+ */
+export const openIdentityStoreScope = async (options: {
+  readonly cwd: string;
+  readonly env: Record<string, string | undefined>;
+}): Promise<Trails.Result<IdentityStoreScope, Error>> => {
+  const scope = await Trails.createResources(
+    { resources: [identityStoreResource] },
+    Trails.createTrailContext({
+      cwd: options.cwd,
+      env: options.env,
+      workspaceRoot: options.cwd,
+    })
+  );
+  if (scope.isErr()) {
+    return scope;
+  }
+  return Trails.Result.ok({
+    drain: scope.value.drain,
+    identity: identityStoreResource.from(scope.value.ctx),
+  });
+};

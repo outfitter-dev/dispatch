@@ -12,7 +12,10 @@ import { join, resolve } from 'node:path';
 import { executeTrail } from '@ontrails/core';
 
 import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
-import { identityStoreResource } from '../services/identity.js';
+import {
+  identityStoreResource,
+  openIdentityStoreScope,
+} from '../services/identity.js';
 import { runtimeAgentStart } from '../trails/codex-start.js';
 import { runtimeWorkspaceEnsure } from '../trails/runtime-admin.js';
 import { readDispatchConfig } from './config.js';
@@ -623,17 +626,12 @@ const launchNewCodex = async (
     return 0;
   }
 
-  const opened = await identityStoreResource.create({
-    config: undefined,
-    cwd: parsed.cwd,
-    env,
-    workspaceRoot: parsed.cwd,
-  });
+  const opened = await openIdentityStoreScope({ cwd: parsed.cwd, env });
   if (opened.isErr()) {
     process.stderr.write(`${opened.error.message}\n`);
     return 1;
   }
-  const identity = opened.value;
+  const { identity } = opened.value;
   try {
     const host = identity.ensureHost({ name: hostName }).unwrap();
     if (getOwnedRexWorkspace(identity, host.id).isErr()) {
@@ -662,7 +660,7 @@ const launchNewCodex = async (
     process.stdout.write(`${JSON.stringify(result.value, null, 2)}\n`);
     return 0;
   } finally {
-    await identityStoreResource.dispose?.(identity);
+    await opened.value.drain();
   }
 };
 

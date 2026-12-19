@@ -9,7 +9,7 @@ import {
 import { createLifecycleWebhookEmitter } from '../events/webhooks.js';
 import { startOperatorMcpHttpServer } from '../http/operator-mcp.js';
 import type { OperatorMcpHttpServerHandle } from '../http/operator-mcp.js';
-import { identityStoreResource } from '../services/identity.js';
+import { openIdentityStoreScope } from '../services/identity.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import {
   ensureServerConfig,
@@ -306,19 +306,14 @@ const startForegroundServer = async (
   const cfg = resolved.value;
 
   const cwd = process.cwd();
-  const opened = await identityStoreResource.create({
-    config: undefined,
-    cwd,
-    env,
-    workspaceRoot: cwd,
-  });
+  const opened = await openIdentityStoreScope({ cwd, env });
   if (opened.isErr()) {
     process.stderr.write(
       `Could not open Dispatch identity store: ${opened.error.message}\n`
     );
     return 1;
   }
-  const identity = opened.value;
+  const { identity } = opened.value;
   const instanceId = randomUUID();
   let stateOwned = false;
   let mcpServer: OperatorMcpHttpServerHandle | null = null;
@@ -407,7 +402,7 @@ const startForegroundServer = async (
     if (stateOwned && readServerState(env)?.instanceId === instanceId) {
       removeServerState(env);
     }
-    await identityStoreResource.dispose?.(identity);
+    await opened.value.drain();
   }
 };
 

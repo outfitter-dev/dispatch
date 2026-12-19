@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { identityStoreResource } from '../services/identity.js';
+import { openIdentityStoreScope } from '../services/identity.js';
 import { readDispatchConfig, resolveDispatchConfigPath } from './config.js';
 import { getServerStatus } from './server.js';
 
@@ -167,12 +167,7 @@ const checkCliBinary = (
 
 const checkDatabase = async (env: NodeJS.ProcessEnv): Promise<DoctorCheck> => {
   const cwd = process.cwd();
-  const storeResult = await identityStoreResource.create({
-    config: undefined,
-    cwd,
-    env,
-    workspaceRoot: cwd,
-  });
+  const storeResult = await openIdentityStoreScope({ cwd, env });
   if (storeResult.isErr()) {
     return {
       detail: storeResult.error.message,
@@ -180,7 +175,7 @@ const checkDatabase = async (env: NodeJS.ProcessEnv): Promise<DoctorCheck> => {
       status: 'fail',
     };
   }
-  const store = storeResult.value;
+  const store = storeResult.value.identity;
   try {
     const health = store.health();
     return {
@@ -191,7 +186,7 @@ const checkDatabase = async (env: NodeJS.ProcessEnv): Promise<DoctorCheck> => {
       status: health.isOk() ? 'pass' : 'fail',
     };
   } finally {
-    await identityStoreResource.dispose?.(store);
+    await storeResult.value.drain();
   }
 };
 

@@ -11,7 +11,7 @@ import { invocationId } from '../src/hosted/gateway.js';
 import { hostedSocketPath, startDispatchServer } from '../src/hosted/server.js';
 import { startOperatorMcpHttpServer } from '../src/http/operator-mcp.js';
 import type { OperatorMcpHttpServerHandle } from '../src/http/operator-mcp.js';
-import { identityStoreResource } from '../src/services/identity.js';
+import { openIdentityStoreScope } from '../src/services/identity.js';
 import { validateIdentityId } from '../src/store/identity/ids.js';
 
 const [command, id, ...rest] = process.argv.slice(2);
@@ -74,13 +74,9 @@ try {
     rest.length === 0
   ) {
     const cwd = process.cwd();
-    const opened = await identityStoreResource.create({
-      config: undefined,
-      cwd,
-      env: process.env,
-      workspaceRoot: cwd,
-    });
-    const identity = opened.unwrap();
+    const opened = await openIdentityStoreScope({ cwd, env: process.env });
+    const scope = opened.unwrap();
+    const { identity } = scope;
     let mcpServer: OperatorMcpHttpServerHandle | null = null;
     try {
       const ensuredHost = identity
@@ -155,7 +151,7 @@ try {
       if (mcpServer !== null) {
         await mcpServer.stop();
       }
-      identity.close();
+      await scope.drain();
     }
   } else if (!directory || rest.length > 0) {
     throw new Error(
@@ -173,19 +169,15 @@ try {
         throw new Error('DISPATCH_HOSTED_HOST_ID must be a canonical host ID');
       }
       const cwd = process.cwd();
-      const opened = await identityStoreResource.create({
-        config: undefined,
-        cwd,
-        env: process.env,
-        workspaceRoot: cwd,
-      });
-      const identity = opened.unwrap();
+      const opened = await openIdentityStoreScope({ cwd, env: process.env });
+      const scope = opened.unwrap();
+      const { identity } = scope;
       try {
         if (!identity.hasHost(host)) {
           throw new Error('The hosted host is not enrolled on this machine');
         }
       } finally {
-        identity.close();
+        await scope.drain();
       }
     }
     const server = await startDispatchServer(directory, gateway, token, host);
