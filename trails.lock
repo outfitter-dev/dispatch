@@ -41,6 +41,7 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli"],
         "cli": {"path":["agent","authorize"],"routes":[{"kind":"canonical","path":["agent","authorize"],"source":"derived","target":"agent.authorize"}]},
         "description": "Record explicit local operator authority for one exact native identity generation",
         "exampleCount": 1,
@@ -64,7 +65,14 @@
         ],
         "forces": [
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "agent.authorize",
         "idempotent": true,
@@ -88,7 +96,6 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
             "authorizedAt": {"type":"string"},
@@ -254,6 +261,7 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli"],
         "cli": {"path":["agent","register"],"routes":[{"kind":"canonical","path":["agent","register"],"source":"derived","target":"agent.register"}]},
         "description": "Register or resume an exact local native session as an observe-only logical identity",
         "exampleCount": 1,
@@ -270,7 +278,16 @@
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"hostId\" added","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"stationId\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"stationId\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "agent.register",
         "idempotent": true,
@@ -286,7 +303,6 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {"authority":{"const":"observe"},"canonicalConversationId":{"type":"string"},"created":{"type":"boolean"},"hostId":{"type":"string"},"nativeSessionId":{"type":"string"},"profileKey":{"type":"string"},"provider":{"enum":["claude","codex"],"type":"string"}},
           "required": ["authority","canonicalConversationId","created","hostId","nativeSessionId","profileKey","provider"],
@@ -695,15 +711,22 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli"],
         "cli": {"path":["host","ensure"],"routes":[{"kind":"canonical","path":["host","ensure"],"source":"derived","target":"host.ensure"}]},
         "description": "Create or return one canonical local host identity without discovery or native I/O",
         "exampleCount": 1,
         "examples": [{"expectedMatch":{"name":"local"},"input":{},"kind":"success","name":"Ensure the default local host","provenance":{"source":"trail.examples"}}],
+        "forces": [
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"}
+        ],
         "id": "host.ensure",
         "idempotent": true,
         "input": {"properties":{"name":{"default":"local","description":"Local host name containing 1-80 characters","type":"string"}},"type":"object"},
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {"properties":{"createdAt":{"type":"string"},"id":{"type":"string"},"name":{"type":"string"}},"required":["createdAt","id","name"],"type":"object"},
         "permit": "public",
         "resources": ["store.identity"],
@@ -853,6 +876,7 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli"],
         "cli": {"path":["message","deliver"],"routes":[{"kind":"canonical","path":["message","deliver"],"source":"derived","target":"message.deliver"}]},
         "description": "Submit one actor-owned message through its frozen local provider target",
         "exampleCount": 1,
@@ -867,7 +891,14 @@
         ],
         "forces": [
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"localHostId\" added","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"localStationId\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"localStationId\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"localStationId\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"localHostId\" added","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "message.deliver",
         "input": {
@@ -882,7 +913,6 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
             "acceptedNativeMessageId": {"anyOf":[{"type":"string"},{"type":"null"}]},
@@ -1161,12 +1191,19 @@
       },
       {"exampleCount":0,"id":"provider.archive","kind":"resource","surfaces":[]},
       {
+        "allowedSurfaces": ["cli","mcp"],
         "cli": {"path":["runtime","agent","attach"],"routes":[{"kind":"canonical","path":["runtime","agent","attach"],"source":"derived","target":"runtime.agent.attach"},{"kind":"alias","path":["attach"],"source":"surface","target":"runtime.agent.attach"}]},
         "description": "Attach, float-toggle, split-place, or transfer a live Rex agent block without restarting its process",
         "exampleCount": 0,
         "forces": [
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.attach",
         "input": {
@@ -1187,7 +1224,6 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
             "action": {"enum":["floated","minimized","split","transferred"],"type":"string"},
@@ -1205,12 +1241,19 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli","mcp"],
         "cli": {"path":["runtime","agent","detach"],"routes":[{"kind":"canonical","path":["runtime","agent","detach"],"source":"derived","target":"runtime.agent.detach"},{"kind":"alias","path":["detach"],"source":"surface","target":"runtime.agent.detach"}]},
         "description": "Detach or minimize a live Rex agent block while keeping its process running",
         "exampleCount": 0,
         "forces": [
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.detach",
         "idempotent": true,
@@ -1224,7 +1267,6 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {"action":{"enum":["detached","minimized"],"type":"string"},"blockId":{"type":"string"},"layerId":{"anyOf":[{"type":"string"},{"type":"null"}]},"sessionId":{"type":"string"},"windowId":{"anyOf":[{"type":"string"},{"type":"null"}]}},
           "required": ["action","blockId","layerId","sessionId","windowId"],
@@ -1235,12 +1277,19 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli","mcp"],
         "cli": {"path":["runtime","agent","focus"],"routes":[{"kind":"canonical","path":["runtime","agent","focus"],"source":"derived","target":"runtime.agent.focus"},{"kind":"alias","path":["focus"],"source":"surface","target":"runtime.agent.focus"}]},
         "description": "Resolve a block’s current session via target.resolve, focus it on the server, and optionally invoke single-shot client surfacing",
         "exampleCount": 0,
         "forces": [
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.focus",
         "idempotent": true,
@@ -1256,7 +1305,6 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
             "blockId": {"type":"string"},
@@ -1285,6 +1333,7 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli","mcp"],
         "cli": {"path":["runtime","agent","launch"],"routes":[{"kind":"canonical","path":["runtime","agent","launch"],"source":"derived","target":"runtime.agent.launch"}]},
         "description": "Resume one exact registered native conversation in its host’s owned Rex workspace",
         "exampleCount": 0,
@@ -1293,7 +1342,16 @@
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"hostId\" added","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"stationId\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"stationId\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Description updated","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.launch",
         "idempotent": true,
@@ -1315,7 +1373,6 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
             "canonicalConversationId": {"type":"string"},
@@ -1345,12 +1402,19 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli","mcp"],
         "cli": {"path":["runtime","agent","output"],"routes":[{"kind":"canonical","path":["runtime","agent","output"],"source":"derived","target":"runtime.agent.output"},{"kind":"alias","path":["tail"],"source":"surface","target":"runtime.agent.output"}]},
         "description": "Read tiered agent output: actor reply (primary), opt-in bounded last turn from transcript_path, or explicit Rex terminal.format screen debug",
         "exampleCount": 0,
         "forces": [
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Optional input field \"hostId\" added","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Optional input field \"hostId\" added","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.output",
         "input": {
@@ -1366,7 +1430,6 @@
         },
         "intent": "read",
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "anyOf": [
             {"properties":{"messageId":{"anyOf":[{"type":"string"},{"type":"null"}]},"source":{"const":"reply"},"text":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["messageId","source","text"],"type":"object"},
@@ -1387,6 +1450,7 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli","mcp"],
         "cli": {"path":["runtime","agent","start"],"routes":[{"kind":"canonical","path":["runtime","agent","start"],"source":"derived","target":"runtime.agent.start"}]},
         "description": "Cold-start a fresh Codex worker in a detached or minimized-float Rex block with readiness gating, actor-MCP wiring, and parent ownership",
         "exampleCount": 0,
@@ -1394,7 +1458,15 @@
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"hostId\" added","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"stationId\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"stationId\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.start",
         "idempotent": true,
@@ -1417,7 +1489,6 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
             "artifactPath": {"anyOf":[{"type":"string"},{"type":"null"}]},
@@ -1448,12 +1519,19 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli","mcp"],
         "cli": {"path":["runtime","agent","stop"],"routes":[{"kind":"canonical","path":["runtime","agent","stop"],"source":"derived","target":"runtime.agent.stop"},{"kind":"alias","path":["stop"],"source":"surface","target":"runtime.agent.stop"}]},
         "description": "Safely stop a live managed agent session via graceful /exit, Stop-hook turn-boundary arming, or explicit --force block close with cross-session absence confirmation",
         "exampleCount": 0,
         "forces": [
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.stop",
         "input": {
@@ -1476,7 +1554,6 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
             "action": {"enum":["armed","forced","graceful"],"type":"string"},
@@ -1503,6 +1580,7 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli"],
         "cli": {"path":["runtime","antigravity","launch"],"routes":[{"kind":"canonical","path":["runtime","antigravity","launch"],"source":"derived","target":"runtime.antigravity.launch"}]},
         "description": "Launch or reload one named Antigravity session through the local agy CLI",
         "exampleCount": 0,
@@ -1510,7 +1588,16 @@
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"hostId\" added","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"stationId\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"stationId\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.antigravity.launch",
         "idempotent": true,
@@ -1525,7 +1612,6 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
             "created": {"type":"boolean"},
@@ -1547,6 +1633,7 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli"],
         "cli": {"path":["runtime","antigravity","status"],"routes":[{"kind":"canonical","path":["runtime","antigravity","status"],"source":"derived","target":"runtime.antigravity.status"}]},
         "description": "Inspect a named Antigravity enrollment and its local ownership state",
         "exampleCount": 0,
@@ -1554,13 +1641,21 @@
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"hostId\" added","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"stationId\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"stationId\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.antigravity.status",
         "input": {"properties":{"hostId":{"description":"Exact Dispatch host ID","type":"string"},"name":{"description":"Name within this Dispatch host","type":"string"}},"required":["hostId","name"],"type":"object"},
         "intent": "read",
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
             "cwd": {"type":"string"},
@@ -1581,9 +1676,17 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli"],
         "cli": {"path":["runtime","claude-project","enroll"],"routes":[{"kind":"canonical","path":["runtime","claude-project","enroll"],"source":"derived","target":"runtime.claude-project.enroll"}]},
         "description": "Explicitly enroll or relink a Claude project route and managed binding generation",
         "exampleCount": 0,
+        "forces": [
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"}
+        ],
         "id": "runtime.claude-project.enroll",
         "input": {
           "properties": {
@@ -1601,7 +1704,6 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
             "bindingGeneration": {"type":"number"},
@@ -1623,14 +1725,21 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli"],
         "cli": {"path":["runtime","claude-project","show"],"routes":[{"kind":"canonical","path":["runtime","claude-project","show"],"source":"derived","target":"runtime.claude-project.show"}]},
         "description": "Inspect the enrolled route and explicit relink hold outside the provider conversation",
         "exampleCount": 0,
+        "forces": [
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"}
+        ],
         "id": "runtime.claude-project.show",
         "input": {"properties":{"conversationId":{"type":"string"}},"required":["conversationId"],"type":"object"},
         "intent": "read",
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
             "bindingGeneration": {"type":"number"},
@@ -1652,18 +1761,24 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli","mcp"],
         "cli": {"path":["runtime","workspace","activity"],"routes":[{"kind":"canonical","path":["runtime","workspace","activity"],"source":"derived","target":"runtime.workspace.activity"}]},
         "description": "Read Codex, Claude, and Antigravity OSC 7501 status and redacted OSC 7577 resume corroboration in one Dispatch-owned Rex session",
         "exampleCount": 0,
         "forces": [
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.workspace.activity",
         "input": {"properties":{"hostId":{"description":"Host with a Dispatch-owned Rex workspace","type":"string"}},"required":["hostId"],"type":"object"},
         "intent": "read",
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
             "agents": {
@@ -1732,13 +1847,22 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli"],
         "cli": {"path":["runtime","workspace","ensure"],"routes":[{"kind":"canonical","path":["runtime","workspace","ensure"],"source":"derived","target":"runtime.workspace.ensure"}]},
         "description": "Create or verify the dedicated Dispatch-owned Rex session on one local host",
         "exampleCount": 0,
         "forces": [
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Description updated","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"hostId\" added","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"stationId\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Output field \"stationId\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Description updated","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.workspace.ensure",
         "idempotent": true,
@@ -1748,7 +1872,6 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {"created":{"type":"boolean"},"hostId":{"type":"string"},"instanceId":{"type":"string"},"server":{"type":"string"},"sessionId":{"type":"string"},"sessionLabel":{"type":"string"},"starterBlockId":{"type":"string"},"starterWindowId":{"type":"string"}},
           "required": ["created","hostId","instanceId","server","sessionId","sessionLabel","starterBlockId","starterWindowId"],
@@ -1759,12 +1882,20 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli"],
         "cli": {"path":["runtime","workspace","jump"],"routes":[{"kind":"canonical","path":["runtime","workspace","jump"],"source":"derived","target":"runtime.workspace.jump"}]},
         "description": "Explicitly focus an exact live agent pane in its owned Rex session",
         "exampleCount": 0,
         "forces": [
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.workspace.jump",
         "input": {
@@ -1778,19 +1909,26 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {"properties":{"blockId":{"type":"string"},"windowId":{"type":"string"}},"required":["blockId","windowId"],"type":"object"},
         "permit": "public",
         "resources": ["store.identity"],
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli"],
         "cli": {"path":["runtime","workspace","reconcile"],"routes":[{"kind":"canonical","path":["runtime","workspace","reconcile"],"source":"derived","target":"runtime.workspace.reconcile"}]},
         "description": "Reconcile owned launch lifecycle from fresh Rex inventory without closing panes, and retry unsettled provider archives",
         "exampleCount": 0,
         "forces": [
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"stationId\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"http\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.workspace.reconcile",
         "idempotent": true,
@@ -1804,7 +1942,6 @@
           "type": "object"
         },
         "kind": "trail",
-        "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
             "providerArchives": {
@@ -1959,65 +2096,6 @@
           "trailId": "agent.archive"
         },
         {
-          "description": "Record explicit local operator authority for one exact native identity generation",
-          "exportName": "agentAuthorize",
-          "input": {
-            "properties": {
-              "canonicalConversationId": {"description":"Full canonical logical conversation ID to authorize","type":"string"},
-              "confirm": {"description":"Explicit operator confirmation; must be true","type":"boolean"},
-              "expectedGeneration": {"description":"Current binding generation for compare-and-set fencing","type":"number"},
-              "hostId": {"description":"Exact registered local host ID","type":"string"},
-              "nativeSessionId": {"description":"Exact provider-native session UUID selected by the operator","type":"string"},
-              "operatorReference": {"description":"Bounded reference to the operator approval or local action","type":"string"},
-              "processPid": {"description":"Optional corroborated process PID association; never liveness proof","type":"number"},
-              "profileKey": {"description":"Exact local provider profile or account key","type":"string"},
-              "provider": {"description":"Native provider that owns the selected conversation","enum":["claude","codex"],"type":"string"},
-              "rexBlockId": {"description":"Optional corroborated Rex block ID; not a verification claim","type":"string"},
-              "rexInstanceId": {"description":"Optional corroborated Rex instance ID; not a verification claim","type":"string"},
-              "rexServer": {"description":"Optional corroborated Rex server name; not a verification claim","type":"string"},
-              "rexSessionId": {"description":"Optional corroborated Rex session ID; not a verification claim","type":"string"}
-            },
-            "required": ["canonicalConversationId","confirm","expectedGeneration","hostId","nativeSessionId","operatorReference","profileKey","provider"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "authorizedAt": {"type":"string"},
-              "binding": {
-                "properties": {
-                  "authority": {"const":"manage"},
-                  "boundAt": {"type":"string"},
-                  "conversationId": {"type":"string"},
-                  "endedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                  "generation": {"type":"number"},
-                  "hostId": {"type":"string"},
-                  "nativeConversationId": {"type":"string"},
-                  "processPid": {"anyOf":[{"type":"number"},{"type":"null"}]},
-                  "profileKey": {"type":"string"},
-                  "provider": {"enum":["claude","codex"],"type":"string"},
-                  "rexBlockId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                  "rexInstanceId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                  "rexServer": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                  "rexSessionId": {"anyOf":[{"type":"string"},{"type":"null"}]}
-                },
-                "required": ["authority","boundAt","conversationId","endedAt","generation","hostId","nativeConversationId","processPid","profileKey","provider","rexBlockId","rexInstanceId","rexServer","rexSessionId"],
-                "type": "object"
-              },
-              "currentAssociationProvesLiveness": {"const":false},
-              "nativeIdentityEvidence": {"const":"operator-attestation"},
-              "operatorReference": {"type":"string"},
-              "processLivenessVerified": {"const":false},
-              "rexAssociationVerified": {"const":false}
-            },
-            "required": ["authorizedAt","binding","currentAssociationProvesLiveness","nativeIdentityEvidence","operatorReference","processLivenessVerified","rexAssociationVerified"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "agent.authorize"
-        },
-        {
           "description": "List a bounded snapshot of locally registered agents and evidence-qualified state; archived agents are hidden unless requested",
           "exportName": "agentList",
           "input": {
@@ -2140,30 +2218,6 @@
           },
           "resources": ["store.identity"],
           "trailId": "agent.list"
-        },
-        {
-          "description": "Register or resume an exact local native session as an observe-only logical identity",
-          "exportName": "agentRegister",
-          "input": {
-            "properties": {
-              "alias": {"description":"Optional 1-80 character local alias using letters, numbers, dots, underscores, or hyphens; one leading @ is ignored, rs_ is reserved, and aliases never grant authority","type":"string"},
-              "hostId": {"description":"Exact registered local host ID","type":"string"},
-              "nativeSessionId": {"description":"Exact provider-native session UUID selected by the operator","type":"string"},
-              "profileKey": {"description":"Exact local provider profile or account key","type":"string"},
-              "provider": {"description":"Native provider that owns the selected conversation","enum":["claude","codex"],"type":"string"}
-            },
-            "required": ["hostId","nativeSessionId","profileKey","provider"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {"authority":{"const":"observe"},"canonicalConversationId":{"type":"string"},"created":{"type":"boolean"},"hostId":{"type":"string"},"nativeSessionId":{"type":"string"},"profileKey":{"type":"string"},"provider":{"enum":["claude","codex"],"type":"string"}},
-            "required": ["authority","canonicalConversationId","created","hostId","nativeSessionId","profileKey","provider"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "agent.register"
         },
         {
           "description": "Show one exact local agent identity, native scope, binding, and observation state",
@@ -2538,16 +2592,6 @@
           "trailId": "event.wait"
         },
         {
-          "description": "Create or return one canonical local host identity without discovery or native I/O",
-          "exportName": "hostEnsure",
-          "input": {"properties":{"name":{"default":"local","description":"Local host name containing 1-80 characters","type":"string"}},"type":"object"},
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {"properties":{"createdAt":{"type":"string"},"id":{"type":"string"},"name":{"type":"string"}},"required":["createdAt","id","name"],"type":"object"},
-          "resources": ["store.identity"],
-          "trailId": "host.ensure"
-        },
-        {
           "description": "List a bounded page from one actor inbox as a local operator",
           "exportName": "inboxList",
           "input": {
@@ -2677,47 +2721,6 @@
           },
           "resources": ["store.identity"],
           "trailId": "message.attempts"
-        },
-        {
-          "description": "Submit one actor-owned message through its frozen local provider target",
-          "exportName": "messageDeliver",
-          "input": {
-            "properties": {
-              "actorId": {"description":"Logical actor ID for this operation","type":"string"},
-              "idempotencyKey": {"description":"Stable idempotency key for this actor and operation","type":"string"},
-              "localHostId": {"description":"Exact canonical ID of the local host performing delivery","type":"string"},
-              "messageId": {"description":"Message ID","type":"string"},
-              "operatorReference": {"description":"Bounded local operator evidence reference","type":"string"}
-            },
-            "required": ["actorId","operatorReference","idempotencyKey","localHostId","messageId"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "acceptedNativeMessageId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "acceptedReceiptId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "attemptScope": {"type":"string"},
-              "bindingGeneration": {"type":"number"},
-              "id": {"type":"string"},
-              "idempotencyKey": {"type":"string"},
-              "messageId": {"type":"string"},
-              "profileKey": {"type":"string"},
-              "provider": {"enum":["antigravity","claude","codex"],"type":"string"},
-              "reservedAt": {"type":"string"},
-              "status": {"enum":["accepted_pending","rejected","reserved","submitting","unknown"],"type":"string"},
-              "submissionStartedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "targetActorId": {"type":"string"},
-              "targetNativeConversationId": {"type":"string"},
-              "terminalEvidence": {"anyOf":[{"properties":{"kind":{"enum":["native_tool","operator","provider_evidence"],"type":"string"},"reference":{"type":"string"}},"required":["kind","reference"],"type":"object"},{"type":"null"}]},
-              "unknownReason": {"anyOf":[{"enum":["connection_lost","process_interrupted","provider_result_unavailable","timeout"],"type":"string"},{"type":"null"}]}
-            },
-            "required": ["acceptedNativeMessageId","acceptedReceiptId","attemptScope","bindingGeneration","id","idempotencyKey","messageId","profileKey","provider","reservedAt","status","submissionStartedAt","targetActorId","targetNativeConversationId","terminalEvidence","unknownReason"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "message.deliver"
         },
         {
           "description": "Record a read fact as an explicit local operator",
@@ -2941,598 +2944,6 @@
           "trailId": "observation.import"
         },
         {
-          "description": "Attach, float-toggle, split-place, or transfer a live Rex agent block without restarting its process",
-          "exportName": "runtimeAgentAttach",
-          "input": {
-            "properties": {
-              "anchorBlockId": {"description":"Placed anchor block ID for split attachment or floating lift","type":"string"},
-              "blockId": {"description":"Server-side Rex block ID to attach","type":"string"},
-              "bounds": {"description":"Optional normalized floating-layer bounds [0..1]","properties":{"h":{"type":"number"},"w":{"type":"number"},"x":{"type":"number"},"y":{"type":"number"}},"required":["h","w","x","y"],"type":"object"},
-              "direction": {"description":"Split direction when attaching in split mode","enum":["horizontal","vertical"],"type":"string"},
-              "focus": {"description":"Whether to focus the attached block","type":"boolean"},
-              "hostId": {"description":"Exact host with an existing Dispatch-owned Rex workspace","type":"string"},
-              "layerState": {"description":"Target floating-layer state (defaults to toggle when floating)","enum":["minimized","normal","toggle"],"type":"string"},
-              "mode": {"default":"float","description":"Attachment mode: float (toggle/lift floating layer), split (anchored move_block), or transfer (session.transfer_window)","enum":["float","split","transfer"],"type":"string"},
-              "ratio": {"description":"Split ratio between 0 and 1 when attaching in split mode","type":"number"},
-              "side": {"description":"Split side relative to anchorBlockId","enum":["after","before"],"type":"string"},
-              "toSessionId": {"description":"Destination Rex session ID when mode is transfer","type":"string"}
-            },
-            "required": ["blockId","hostId"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "action": {"enum":["floated","minimized","split","transferred"],"type":"string"},
-              "blockId": {"type":"string"},
-              "layerId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "layerState": {"anyOf":[{"enum":["minimized","normal"],"type":"string"},{"type":"null"}]},
-              "sessionId": {"type":"string"},
-              "windowId": {"anyOf":[{"type":"string"},{"type":"null"}]}
-            },
-            "required": ["action","blockId","layerId","layerState","sessionId","windowId"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "runtime.agent.attach"
-        },
-        {
-          "description": "Detach or minimize a live Rex agent block while keeping its process running",
-          "exportName": "runtimeAgentDetach",
-          "input": {
-            "properties": {
-              "blockId": {"description":"Server-side Rex block ID to detach or minimize without stopping its process","type":"string"},
-              "hostId": {"description":"Exact host with an existing Dispatch-owned Rex workspace","type":"string"},
-              "mode": {"default":"detach","description":"Park mode: detach (session.detach_block) or minimize (floating layer minimized)","enum":["detach","minimize"],"type":"string"}
-            },
-            "required": ["blockId","hostId"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {"action":{"enum":["detached","minimized"],"type":"string"},"blockId":{"type":"string"},"layerId":{"anyOf":[{"type":"string"},{"type":"null"}]},"sessionId":{"type":"string"},"windowId":{"anyOf":[{"type":"string"},{"type":"null"}]}},
-            "required": ["action","blockId","layerId","sessionId","windowId"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "runtime.agent.detach"
-        },
-        {
-          "description": "Resolve a block’s current session via target.resolve, focus it on the server, and optionally invoke single-shot client surfacing",
-          "exportName": "runtimeAgentFocus",
-          "input": {
-            "properties": {
-              "blockId": {"description":"Server-side Rex block ID resolved transfer-safely via target.resolve","type":"string"},
-              "clientAction": {"description":"Optional single-shot client.perform action name for decoupled client surfacing","type":"string"},
-              "clientId": {"description":"Optional target Rex client ID for decoupled surfacing","type":"string"},
-              "clientTimeoutMs": {"description":"Timeout for the single-shot client.perform surfacing call","type":"number"},
-              "hostId": {"description":"Exact host with an existing Dispatch-owned Rex workspace","type":"string"}
-            },
-            "required": ["blockId","hostId"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "blockId": {"type":"string"},
-              "clientSurface": {
-                "properties": {
-                  "action": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                  "attempted": {"type":"boolean"},
-                  "clientId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                  "performedBy": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                  "retried": {"const":false},
-                  "status": {"enum":["failed","performed","skipped","timed_out","unavailable","unsupported_action"],"type":"string"}
-                },
-                "required": ["action","attempted","clientId","performedBy","retried","status"],
-                "type": "object"
-              },
-              "layerId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "restoredLayer": {"type":"boolean"},
-              "sessionId": {"type":"string"},
-              "windowId": {"type":"string"}
-            },
-            "required": ["blockId","clientSurface","layerId","restoredLayer","sessionId","windowId"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "runtime.agent.focus"
-        },
-        {
-          "description": "Resume one exact registered native conversation in its host’s owned Rex workspace",
-          "exportName": "runtimeAgentLaunch",
-          "input": {
-            "properties": {
-              "canonicalConversationId": {"description":"Exact registered logical conversation to resume","type":"string"},
-              "confirm": {"description":"Confirm authority to launch this exact native conversation","type":"boolean"},
-              "cwd": {"description":"Absolute local working directory for the native harness","type":"string"},
-              "expectedGeneration": {"description":"Current binding generation for compare-and-set fencing","type":"number"},
-              "hostId": {"description":"Exact host with an existing Dispatch-owned Rex workspace","type":"string"},
-              "idempotencyKey": {"description":"Stable local launch key, reused when inspecting a repeated call","type":"string"},
-              "nativeSessionId": {"description":"Independently verified native conversation UUID to resume","type":"string"},
-              "operatorReference": {"description":"Reference to the operator approval for this launch","type":"string"},
-              "placement": {"default":"window","description":"Initial Rex placement: window (new tab), detached (headless block), or float (minimized floating layer)","enum":["window","detached","float"],"type":"string"},
-              "profileKey": {"const":"default","default":"default","description":"Verified local native profile"},
-              "provider": {"description":"Native harness that owns this conversation","enum":["claude","codex"],"type":"string"}
-            },
-            "required": ["canonicalConversationId","confirm","cwd","expectedGeneration","hostId","idempotencyKey","nativeSessionId","operatorReference","provider"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "canonicalConversationId": {"type":"string"},
-              "created": {"type":"boolean"},
-              "cwd": {"type":"string"},
-              "generation": {"type":"number"},
-              "hostId": {"type":"string"},
-              "nativeSessionId": {"type":"string"},
-              "profileKey": {"type":"string"},
-              "provider": {"enum":["claude","codex"],"type":"string"},
-              "runtime": {
-                "properties": {"blockId":{"type":"string"},"layerId":{"anyOf":[{"type":"string"},{"type":"null"}]},"placement":{"enum":["window","detached","float"],"type":"string"},"processGeneration":{"type":"string"},"processPid":{"type":"number"},"windowId":{"anyOf":[{"type":"string"},{"type":"null"}]}},
-                "required": ["blockId","processGeneration","processPid","windowId"],
-                "type": "object"
-              },
-              "workspace": {
-                "properties": {"hostId":{"type":"string"},"instanceId":{"type":"string"},"server":{"type":"string"},"sessionId":{"type":"string"},"sessionLabel":{"type":"string"},"starterBlockId":{"type":"string"},"starterWindowId":{"type":"string"}},
-                "required": ["hostId","instanceId","server","sessionId","sessionLabel","starterBlockId","starterWindowId"],
-                "type": "object"
-              }
-            },
-            "required": ["canonicalConversationId","created","cwd","generation","hostId","nativeSessionId","profileKey","provider","runtime","workspace"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "runtime.agent.launch"
-        },
-        {
-          "description": "Read tiered agent output: actor reply (primary), opt-in bounded last turn from transcript_path, or explicit Rex terminal.format screen debug",
-          "exportName": "runtimeAgentOutput",
-          "input": {
-            "properties": {
-              "blockId": {"description":"Target Rex block ID when mode is screen","type":"string"},
-              "conversationId": {"description":"Target canonical conversation ID when mode is reply","type":"string"},
-              "hostId": {"description":"Exact host with an existing Dispatch-owned Rex workspace","type":"string"},
-              "maxBytes": {"description":"Maximum UTF-8 bytes returned for transcript or screen modes","type":"number"},
-              "mode": {"default":"reply","description":"Tiered output read: reply (actor MCP message.reply primary), transcript (opt-in bounded last turn), or screen (explicit Rex terminal.format debug)","enum":["reply","transcript","screen"],"type":"string"},
-              "transcriptPath": {"description":"Local provider transcript JSONL path when mode is transcript","type":"string"}
-            },
-            "type": "object"
-          },
-          "intent": "read",
-          "nameSource": "derived",
-          "output": {
-            "anyOf": [
-              {"properties":{"messageId":{"anyOf":[{"type":"string"},{"type":"null"}]},"source":{"const":"reply"},"text":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["messageId","source","text"],"type":"object"},
-              {
-                "properties": {"bytesRead":{"type":"number"},"source":{"const":"transcript"},"text":{"anyOf":[{"type":"string"},{"type":"null"}]},"truncated":{"type":"boolean"},"turnId":{"anyOf":[{"type":"string"},{"type":"null"}]}},
-                "required": ["bytesRead","source","text","truncated","turnId"],
-                "type": "object"
-              },
-              {
-                "properties": {"blockId":{"type":"string"},"liveScreenOnly":{"type":"boolean"},"sessionId":{"type":"string"},"source":{"const":"screen"},"text":{"type":"string"},"truncated":{"type":"boolean"}},
-                "required": ["blockId","liveScreenOnly","sessionId","source","text","truncated"],
-                "type": "object"
-              }
-            ]
-          },
-          "resources": ["store.identity"],
-          "trailId": "runtime.agent.output"
-        },
-        {
-          "description": "Cold-start a fresh Codex worker in a detached or minimized-float Rex block with readiness gating, actor-MCP wiring, and parent ownership",
-          "exportName": "runtimeAgentStart",
-          "input": {
-            "properties": {
-              "confirm": {"description":"Confirm authority to cold-start a new Codex worker","type":"boolean"},
-              "cwd": {"description":"Canonical absolute working directory for the new Codex worker","type":"string"},
-              "hostId": {"description":"Exact host with an existing Dispatch-owned Rex workspace","type":"string"},
-              "idempotencyKey": {"description":"Stable idempotency key for this cold-start invocation","type":"string"},
-              "initialPrompt": {"description":"Optional opening prompt delivered only after the readiness gate succeeds","type":"string"},
-              "mode": {"default":"interactive","description":"Worker mode: interactive (stays open) or oneshot (persists markdown artifact and auto-closes)","enum":["interactive","oneshot"],"type":"string"},
-              "oneshotWaitMs": {"default":15000,"description":"Maximum short sync wait for oneshot output before closing","type":"number"},
-              "operatorReference": {"description":"Reference to operator approval for starting this worker","type":"string"},
-              "outliveParent": {"default":false,"description":"When true, keep this child worker running after its parent conversation ends","type":"boolean"},
-              "parentConversationId": {"description":"Optional orchestrating parent conversation that owns this child","type":"string"},
-              "placement": {"default":"detached","description":"Initial Rex placement: detached (headless block), float (minimized floating layer), or window","enum":["detached","float","window"],"type":"string"},
-              "readinessTimeoutMs": {"default":30000,"description":"Readiness gate deadline waiting for SessionStart / OSC 7501 before returning firstMessageSent: false","type":"number"}
-            },
-            "required": ["confirm","cwd","hostId","idempotencyKey","operatorReference"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "artifactPath": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "blockId": {"type":"string"},
-              "canonicalConversationId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "created": {"type":"boolean"},
-              "cwd": {"type":"string"},
-              "firstMessageSent": {"type":"boolean"},
-              "generation": {"anyOf":[{"type":"number"},{"type":"null"}]},
-              "hostId": {"type":"string"},
-              "launchToken": {"type":"string"},
-              "layerId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "mode": {"enum":["interactive","oneshot"],"type":"string"},
-              "nativeSessionId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "outliveParent": {"type":"boolean"},
-              "parentConversationId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "placement": {"enum":["detached","float","window"],"type":"string"},
-              "processGeneration": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "processPid": {"anyOf":[{"type":"number"},{"type":"null"}]},
-              "readiness": {"enum":["ready","timed_out"],"type":"string"},
-              "windowId": {"anyOf":[{"type":"string"},{"type":"null"}]}
-            },
-            "required": ["artifactPath","blockId","canonicalConversationId","created","cwd","firstMessageSent","generation","hostId","launchToken","layerId","mode","nativeSessionId","outliveParent","parentConversationId","placement","processGeneration","processPid","readiness","windowId"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "runtime.agent.start"
-        },
-        {
-          "description": "Safely stop a live managed agent session via graceful /exit, Stop-hook turn-boundary arming, or explicit --force block close with cross-session absence confirmation",
-          "exportName": "runtimeAgentStop",
-          "input": {
-            "properties": {
-              "archive": {"default":false,"description":"Also archive the agent once it has stopped (on an armed stop, when the teardown runs)","type":"boolean"},
-              "armAtTurnEnd": {"default":false,"description":"When true and the agent is mid-turn, arm Stop-hook teardown instead of interrupting active work","type":"boolean"},
-              "confirm": {"description":"Confirm authority to stop this live managed agent session","type":"boolean"},
-              "conversationId": {"description":"Exact canonical agent conversation ID to stop","type":"string"},
-              "expectedBlockId": {"description":"Exact Rex block ID currently bound to this conversation","type":"string"},
-              "expectedInstanceId": {"description":"Exact Rex server instance ID hosting the live block","type":"string"},
-              "expectedProcessGeneration": {"description":"Exact live process generation observed on the target block","type":"string"},
-              "expectedProcessPid": {"description":"Exact live process PID observed on the target block","type":"number"},
-              "expectedSessionId": {"description":"Expected Rex session ID (transfer-safe across sessions on the same instance)","type":"string"},
-              "force": {"default":false,"description":"Explicit forced block.close for stuck sessions, bypassing active-turn and inbox checks","type":"boolean"},
-              "gracefulTimeoutMs": {"default":5000,"description":"Wait timeout for cross-session block absence confirmation","type":"number"},
-              "hostId": {"description":"Exact host with an existing Dispatch-owned Rex workspace","type":"string"},
-              "operatorReference": {"description":"Reference to operator approval for stopping this session","type":"string"}
-            },
-            "required": ["confirm","conversationId","expectedBlockId","expectedInstanceId","expectedProcessGeneration","expectedProcessPid","expectedSessionId","hostId","operatorReference"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "action": {"enum":["armed","forced","graceful"],"type":"string"},
-              "archiveError": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "archived": {"type":"boolean"},
-              "armed": {"type":"boolean"},
-              "blockId": {"type":"string"},
-              "childrenStopped": {"items":{"properties":{"action":{"enum":["already_absent","failed","stopped"],"type":"string"},"childConversationId":{"type":"string"},"reason":{"type":"string"}},"required":["action","childConversationId"],"type":"object"},"type":"array"},
-              "confirmedAbsent": {"type":"boolean"},
-              "conversationId": {"type":"string"},
-              "exitMethod": {"enum":["force_close","none","send_and_enter","send_submit"],"type":"string"},
-              "historyPreserved": {"const":true},
-              "providerArchive": {
-                "anyOf": [{"properties":{"error":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"enum":["failed","pending","synced","unsupported"],"type":"string"},"syncedAt":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["error","status","syncedAt"],"type":"object"},{"type":"null"}]
-              },
-              "sessionId": {"type":"string"},
-              "tombstoned": {"type":"boolean"}
-            },
-            "required": ["action","archiveError","archived","armed","blockId","childrenStopped","confirmedAbsent","conversationId","exitMethod","historyPreserved","providerArchive","sessionId","tombstoned"],
-            "type": "object"
-          },
-          "resources": ["provider.archive","store.identity"],
-          "trailId": "runtime.agent.stop"
-        },
-        {
-          "description": "Launch or reload one named Antigravity session through the local agy CLI",
-          "exportName": "runtimeAntigravityLaunch",
-          "input": {
-            "properties": {
-              "cwd": {"description":"Absolute workspace directory","type":"string"},
-              "hostId": {"description":"Exact Dispatch host ID","type":"string"},
-              "name": {"description":"Name within this Dispatch host","type":"string"},
-              "profile": {"description":"Antigravity CLI app-data profile name","type":"string"}
-            },
-            "required": ["hostId","name","cwd","profile"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "created": {"type":"boolean"},
-              "cwd": {"type":"string"},
-              "executable": {"type":"string"},
-              "hostId": {"description":"Exact Dispatch host ID","type":"string"},
-              "id": {"type":"string"},
-              "name": {"description":"Name within this Dispatch host","type":"string"},
-              "nativeSessionId": {"type":"string"},
-              "profile": {"type":"string"},
-              "provider": {"const":"antigravity"},
-              "state": {"const":"ready"}
-            },
-            "required": ["hostId","name","cwd","executable","id","nativeSessionId","profile","provider","state","created"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "runtime.antigravity.launch"
-        },
-        {
-          "description": "Inspect a named Antigravity enrollment and its local ownership state",
-          "exportName": "runtimeAntigravityStatus",
-          "input": {"properties":{"hostId":{"description":"Exact Dispatch host ID","type":"string"},"name":{"description":"Name within this Dispatch host","type":"string"}},"required":["hostId","name"],"type":"object"},
-          "intent": "read",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "cwd": {"type":"string"},
-              "executable": {"type":"string"},
-              "hostId": {"description":"Exact Dispatch host ID","type":"string"},
-              "id": {"type":"string"},
-              "name": {"description":"Name within this Dispatch host","type":"string"},
-              "nativeSessionId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "profile": {"type":"string"},
-              "provider": {"const":"antigravity"},
-              "state": {"enum":["pending","ready","loading"],"type":"string"}
-            },
-            "required": ["hostId","name","cwd","executable","id","nativeSessionId","profile","provider","state"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "runtime.antigravity.status"
-        },
-        {
-          "description": "Explicitly enroll or relink a Claude project route and managed binding generation",
-          "exportName": "runtimeClaudeProjectEnroll",
-          "input": {
-            "properties": {
-              "confirm": {"type":"boolean"},
-              "conversationId": {"type":"string"},
-              "expectedGeneration": {"type":"number"},
-              "hostId": {"type":"string"},
-              "nativeSessionId": {"type":"string"},
-              "operatorReference": {"type":"string"},
-              "projectId": {"type":"string"},
-              "role": {"enum":["coordinator","thread"],"type":"string"},
-              "threadId": {"type":"string"}
-            },
-            "required": ["expectedGeneration","hostId","nativeSessionId","operatorReference","projectId","role","confirm"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "bindingGeneration": {"type":"number"},
-              "conversationId": {"type":"string"},
-              "hostId": {"type":"string"},
-              "nativeSessionId": {"type":"string"},
-              "operatorReference": {"type":"string"},
-              "projectId": {"type":"string"},
-              "role": {"enum":["coordinator","thread"],"type":"string"},
-              "state": {"enum":["active","relink_required"],"type":"string"},
-              "threadId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "verifiedAt": {"type":"string"}
-            },
-            "required": ["bindingGeneration","conversationId","hostId","nativeSessionId","operatorReference","projectId","role","state","threadId","verifiedAt"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "runtime.claude-project.enroll"
-        },
-        {
-          "description": "Inspect the enrolled route and explicit relink hold outside the provider conversation",
-          "exportName": "runtimeClaudeProjectShow",
-          "input": {"properties":{"conversationId":{"type":"string"}},"required":["conversationId"],"type":"object"},
-          "intent": "read",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "bindingGeneration": {"type":"number"},
-              "conversationId": {"type":"string"},
-              "hostId": {"type":"string"},
-              "nativeSessionId": {"type":"string"},
-              "operatorReference": {"type":"string"},
-              "projectId": {"type":"string"},
-              "role": {"enum":["coordinator","thread"],"type":"string"},
-              "state": {"enum":["active","relink_required"],"type":"string"},
-              "threadId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-              "verifiedAt": {"type":"string"}
-            },
-            "required": ["bindingGeneration","conversationId","hostId","nativeSessionId","operatorReference","projectId","role","state","threadId","verifiedAt"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "runtime.claude-project.show"
-        },
-        {
-          "description": "Read Codex, Claude, and Antigravity OSC 7501 status and redacted OSC 7577 resume corroboration in one Dispatch-owned Rex session",
-          "exportName": "runtimeWorkspaceActivity",
-          "input": {"properties":{"hostId":{"description":"Host with a Dispatch-owned Rex workspace","type":"string"}},"required":["hostId"],"type":"object"},
-          "intent": "read",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "agents": {
-                "items": {
-                  "properties": {
-                    "attention": {"anyOf":[{"enum":["auth","permission","question"],"type":"string"},{"type":"null"}]},
-                    "blockId": {"type":"string"},
-                    "children": {
-                      "items": {
-                        "properties": {
-                          "attention": {"anyOf":[{"enum":["auth","permission","question"],"type":"string"},{"type":"null"}]},
-                          "id": {"type":"string"},
-                          "progress": {"anyOf":[{"type":"number"},{"type":"null"}]},
-                          "reportedAt": {"type":"string"},
-                          "state": {"enum":["idle","working","done","blocked","error"],"type":"string"}
-                        },
-                        "required": ["attention","id","progress","reportedAt","state"],
-                        "type": "object"
-                      },
-                      "type": "array"
-                    },
-                    "processGeneration": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                    "processPid": {"anyOf":[{"type":"number"},{"type":"null"}]},
-                    "progress": {"anyOf":[{"type":"number"},{"type":"null"}]},
-                    "provider": {"enum":["antigravity","claude","codex"],"type":"string"},
-                    "reportedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                    "resume": {
-                      "anyOf": [
-                        {
-                          "properties": {
-                            "authority": {"enum":["trusted_rule","unverified_evidence"],"type":"string"},
-                            "chosen": {"type":"boolean"},
-                            "corroboratedNativeSessionId": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                            "cwd": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                            "envVarNames": {"items":{"type":"string"},"type":"array"},
-                            "ownerName": {"type":"string"},
-                            "ownerPid": {"type":"number"},
-                            "program": {"type":"string"},
-                            "reportedAt": {"type":"string"},
-                            "rule": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                            "source": {"enum":["detected","reported","unknown"],"type":"string"},
-                            "trusted": {"type":"boolean"},
-                            "untrustedReason": {"anyOf":[{"type":"string"},{"type":"null"}]}
-                          },
-                          "required": ["authority","chosen","corroboratedNativeSessionId","cwd","envVarNames","ownerName","ownerPid","program","reportedAt","rule","source","trusted","untrustedReason"],
-                          "type": "object"
-                        },
-                        {"type":"null"}
-                      ]
-                    },
-                    "state": {"enum":["idle","working","done","blocked","error","exited","unknown"],"type":"string"},
-                    "windowId": {"type":"string"}
-                  },
-                  "required": ["blockId","windowId","attention","children","processGeneration","processPid","progress","provider","reportedAt","resume","state"],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "partial": {"type":"boolean"}
-            },
-            "required": ["agents","partial"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "runtime.workspace.activity"
-        },
-        {
-          "description": "Create or verify the dedicated Dispatch-owned Rex session on one local host",
-          "exportName": "runtimeWorkspaceEnsure",
-          "input": {
-            "properties": {"name":{"default":"local","description":"Local host name","type":"string"},"server":{"description":"Explicit local Rex Unix socket URL","type":"string"},"sessionLabel":{"default":"dispatch","description":"Dedicated Rex session label","type":"string"}},
-            "required": ["server"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {"created":{"type":"boolean"},"hostId":{"type":"string"},"instanceId":{"type":"string"},"server":{"type":"string"},"sessionId":{"type":"string"},"sessionLabel":{"type":"string"},"starterBlockId":{"type":"string"},"starterWindowId":{"type":"string"}},
-            "required": ["created","hostId","instanceId","server","sessionId","sessionLabel","starterBlockId","starterWindowId"],
-            "type": "object"
-          },
-          "resources": ["store.identity"],
-          "trailId": "runtime.workspace.ensure"
-        },
-        {
-          "description": "Explicitly focus an exact live agent pane in its owned Rex session",
-          "exportName": "runtimeWorkspaceJump",
-          "input": {
-            "properties": {
-              "blockId": {"description":"Exact pane ID returned by workspace activity","type":"string"},
-              "hostId": {"description":"Host with a Dispatch-owned Rex workspace","type":"string"},
-              "processGeneration": {"description":"Process generation returned by workspace activity","type":"string"},
-              "processPid": {"description":"Process ID returned by workspace activity","type":"number"}
-            },
-            "required": ["hostId","blockId","processGeneration","processPid"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {"properties":{"blockId":{"type":"string"},"windowId":{"type":"string"}},"required":["blockId","windowId"],"type":"object"},
-          "resources": ["store.identity"],
-          "trailId": "runtime.workspace.jump"
-        },
-        {
-          "description": "Reconcile owned launch lifecycle from fresh Rex inventory without closing panes, and retry unsettled provider archives",
-          "exportName": "runtimeWorkspaceReconcile",
-          "input": {
-            "properties": {
-              "hostId": {"description":"Exact host with an owned Rex workspace","type":"string"},
-              "intervalMs": {"default":1000,"description":"Delay between bounded read-only Rex inventory sweeps","type":"number"},
-              "sweeps": {"default":1,"description":"Number of sweeps, beginning immediately","type":"number"}
-            },
-            "required": ["hostId"],
-            "type": "object"
-          },
-          "intent": "write",
-          "nameSource": "derived",
-          "output": {
-            "properties": {
-              "providerArchives": {
-                "description": "Archived agents on this host whose provider sync was pending or failed, retried once, by new outcome",
-                "properties": {
-                  "checked": {"type":"number"},
-                  "failed": {"type":"number"},
-                  "pending": {"type":"number"},
-                  "skipped": {"description":"True when the host is not the one this process runs on, or this process cannot tell which host it is (set DISPATCH_HOST_ID or DISPATCH_HOST_NAME); no provider was called and stored outcomes were left to retry","type":"boolean"},
-                  "synced": {"type":"number"},
-                  "unsupported": {"type":"number"}
-                },
-                "required": ["checked","failed","pending","skipped","synced","unsupported"],
-                "type": "object"
-              },
-              "recentClosures": {
-                "items": {
-                  "properties": {
-                    "conversationId": {"type":"string"},
-                    "exitCode": {"anyOf":[{"type":"number"},{"type":"null"}]},
-                    "exitVerified": {"type":"boolean"},
-                    "generation": {"type":"number"},
-                    "idempotencyKey": {"type":"string"},
-                    "lifecycleClosed": {"type":"boolean"},
-                    "state": {"enum":["running","exited","missing","stale","unknown"],"type":"string"}
-                  },
-                  "required": ["conversationId","exitCode","exitVerified","generation","idempotencyKey","lifecycleClosed","state"],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "sweeps": {
-                "items": {
-                  "properties": {
-                    "results": {
-                      "items": {
-                        "properties": {
-                          "conversationId": {"type":"string"},
-                          "exitCode": {"anyOf":[{"type":"number"},{"type":"null"}]},
-                          "exitVerified": {"type":"boolean"},
-                          "generation": {"type":"number"},
-                          "idempotencyKey": {"type":"string"},
-                          "lifecycleClosed": {"type":"boolean"},
-                          "state": {"enum":["running","exited","missing","stale","unknown"],"type":"string"}
-                        },
-                        "required": ["conversationId","exitCode","exitVerified","generation","idempotencyKey","lifecycleClosed","state"],
-                        "type": "object"
-                      },
-                      "type": "array"
-                    },
-                    "sweep": {"type":"number"}
-                  },
-                  "required": ["results","sweep"],
-                  "type": "object"
-                },
-                "type": "array"
-              }
-            },
-            "required": ["providerArchives","recentClosures","sweeps"],
-            "type": "object"
-          },
-          "resources": ["provider.archive","store.identity"],
-          "trailId": "runtime.workspace.reconcile"
-        },
-        {
           "description": "Report implemented local messaging routes without claiming native owner readiness",
           "exportName": "systemStatus",
           "input": {"default":{},"properties":{},"type":"object"},
@@ -3574,6 +2985,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "11f420d27e44c315a689ea08b88a2fbf430194767c9a3fdcc5275b632188ee3e",
+  "topoGraphHash": "344138f9aaaf4395fcdf3141e0c0d8ed19b60a89f7c2a6333f751c4b48217bec",
   "version": 5
 }

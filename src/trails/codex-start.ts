@@ -385,25 +385,25 @@ const runOutput = (
 };
 
 export const runtimeAgentStart = Trails.trail('runtime.agent.start', {
+  allowedSurfaces: ['cli', 'mcp'],
   description:
     'Cold-start a fresh Codex worker in a detached or minimized-float Rex block with readiness gating, actor-MCP wiring, and parent ownership',
   idempotent: true,
   implementation: runStart,
   input: startInput,
   intent: 'write',
-  meta: { intendedSurface: 'cli-only' },
   output: startOutput,
   permit: 'public',
   resources: [identityStoreResource],
 });
 
 export const runtimeAgentOutput = Trails.trail('runtime.agent.output', {
+  allowedSurfaces: ['cli', 'mcp'],
   description:
     'Read tiered agent output: actor reply (primary), opt-in bounded last turn from transcript_path, or explicit Rex terminal.format screen debug',
   implementation: runOutput,
   input: outputInput,
   intent: 'read',
-  meta: { intendedSurface: 'cli-only' },
   output: outputResultSchema,
   permit: 'public',
   resources: [identityStoreResource],

@@ -75,6 +75,7 @@ const workspaceDirectory = (path: string) => {
 export const runtimeAntigravityLaunch = Trails.trail(
   'runtime.antigravity.launch',
   {
+    allowedSurfaces: ['cli'],
     description:
       'Launch or reload one named Antigravity session through the local agy CLI',
     idempotent: true,
@@ -127,7 +128,6 @@ export const runtimeAntigravityLaunch = Trails.trail(
     },
     input: launchInput,
     intent: 'write',
-    meta: { intendedSurface: 'cli-only' },
     output: launchOutput,
     permit: 'public',
     resources: [identityStoreResource],
@@ -137,6 +137,7 @@ export const runtimeAntigravityLaunch = Trails.trail(
 export const runtimeAntigravityStatus = Trails.trail(
   'runtime.antigravity.status',
   {
+    allowedSurfaces: ['cli'],
     description:
       'Inspect a named Antigravity enrollment and its local ownership state',
     implementation: (input, context) => {
@@ -152,7 +153,6 @@ export const runtimeAntigravityStatus = Trails.trail(
     },
     input: namedActor,
     intent: 'read',
-    meta: { intendedSurface: 'cli-only' },
     output: enrollment,
     permit: 'public',
     resources: [identityStoreResource],

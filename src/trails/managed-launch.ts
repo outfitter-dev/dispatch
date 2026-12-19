@@ -89,13 +89,13 @@ const implementation = (
 };
 
 export const runtimeAgentLaunch = Trails.trail('runtime.agent.launch', {
+  allowedSurfaces: ['cli', 'mcp'],
   description:
     'Resume one exact registered native conversation in its host’s owned Rex workspace',
   idempotent: true,
   implementation,
   input,
   intent: 'write',
-  meta: { intendedSurface: 'cli-only' },
   output: z.object({
     canonicalConversationId: z.string(),
     created: z.boolean(),

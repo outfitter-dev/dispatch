@@ -11,7 +11,7 @@ describe('host admin trail', () => {
     expect(hostEnsure.id).toBe('host.ensure');
     expect(hostEnsure.intent).toBe('write');
     expect(hostEnsure.idempotent).toBe(true);
-    expect(hostEnsure.meta).toEqual({ intendedSurface: 'cli-only' });
+    expect(hostEnsure.allowedSurfaces).toEqual(['cli']);
     expect(hostEnsure.permit).toBe('public');
     expect(hostEnsure.resources).toEqual([identityStoreResource]);
   });

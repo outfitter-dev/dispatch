@@ -299,38 +299,38 @@ const focus = (
 };
 
 export const runtimeAgentAttach = Trails.trail('runtime.agent.attach', {
+  allowedSurfaces: ['cli', 'mcp'],
   description:
     'Attach, float-toggle, split-place, or transfer a live Rex agent block without restarting its process',
   implementation: attach,
   input: attachInput,
   intent: 'write',
-  meta: { intendedSurface: 'cli-only' },
   output: attachOutput,
   permit: 'public',
   resources: [identityStoreResource],
 });
 
 export const runtimeAgentDetach = Trails.trail('runtime.agent.detach', {
+  allowedSurfaces: ['cli', 'mcp'],
   description:
     'Detach or minimize a live Rex agent block while keeping its process running',
   idempotent: true,
   implementation: detach,
   input: detachInput,
   intent: 'write',
-  meta: { intendedSurface: 'cli-only' },
   output: detachOutput,
   permit: 'public',
   resources: [identityStoreResource],
 });
 
 export const runtimeAgentFocus = Trails.trail('runtime.agent.focus', {
+  allowedSurfaces: ['cli', 'mcp'],
   description:
     'Resolve a block’s current session via target.resolve, focus it on the server, and optionally invoke single-shot client surfacing',
   idempotent: true,
   implementation: focus,
   input: focusInput,
   intent: 'write',
-  meta: { intendedSurface: 'cli-only' },
   output: focusOutput,
   permit: 'public',
   resources: [identityStoreResource],

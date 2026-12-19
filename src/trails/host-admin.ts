@@ -30,6 +30,7 @@ const ensureImplementation = (
   identityStoreResource.from(context).ensureHost({ name: input.name });
 
 export const hostEnsure = trail('host.ensure', {
+  allowedSurfaces: ['cli'],
   description:
     'Create or return one canonical local host identity without discovery or native I/O',
   examples: [
@@ -43,7 +44,6 @@ export const hostEnsure = trail('host.ensure', {
   implementation: ensureImplementation,
   input: hostEnsureInput,
   intent: 'write',
-  meta: { intendedSurface: 'cli-only' },
   output: hostOutput,
   permit: 'public',
   resources: [identityStoreResource],
