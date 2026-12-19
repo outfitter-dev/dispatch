@@ -103,7 +103,10 @@ const callService = async (
   try {
     return { body: await response.json(), ok: true };
   } catch {
-    return { body: {}, ok: true };
+    // Only a lookup needs the body; an update that answered 2xx applied.
+    return method === 'GetConversation'
+      ? { code: 'unreadable_response', ok: false }
+      : { body: {}, ok: true };
   }
 };
 

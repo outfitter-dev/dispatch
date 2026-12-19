@@ -232,6 +232,21 @@ describe('Antigravity archive adapter', () => {
     expect(server.received.at(-1)?.path).toEndWith('/UpdateConversation');
   });
 
+  test('does not archive when the run state cannot be read', async () => {
+    const server = connectServer((path) =>
+      path.endsWith('/GetConversation')
+        ? new Response('{"state": {"runSt', {
+            headers: { 'content-type': 'application/json' },
+          })
+        : Response.json({})
+    );
+    expect(await adapterFor(server.port).sync(request())).toEqual({
+      error: 'Antigravity GetConversation failed: unreadable_response',
+      status: 'failed',
+    });
+    expect(server.received).toHaveLength(1);
+  });
+
   test('is pending when no language server runs for the profile', async () => {
     const adapter = createAntigravityArchiveAdapter({
       dataRoot: temporaryDirectory(),

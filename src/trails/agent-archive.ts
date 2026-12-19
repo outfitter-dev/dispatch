@@ -220,6 +220,19 @@ const unarchiveAgent = async (
     const outcome = await registry.sync(
       providerRequest('unarchive', identity, conversation.value, context, false)
     );
+    // Another process may have archived the agent again while this restore
+    // ran, and its archive write may have landed before this restore did.
+    // Leave that newer archive pending so archiving again re-syncs it.
+    if (identity.isConversationArchived(input.id)) {
+      identity.recordProviderArchiveSync({
+        conversationId: input.id,
+        outcome: {
+          reason:
+            'A provider restore finished after the agent was archived again; archive again to re-sync',
+          status: 'pending',
+        },
+      });
+    }
     return Trails.Result.ok({
       ...output,
       providerArchive: identity.describeProviderOutcome(outcome),
