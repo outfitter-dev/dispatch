@@ -12,6 +12,8 @@ import {
   rexSessionIdSchema,
 } from '../runtime/rex-block-lifecycle.js';
 import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
+import { providerArchiveSchema } from '../inspection/schemas.js';
+import { providerArchiveResource } from '../providers/archive.js';
 import { identityStoreResource } from '../services/identity.js';
 import { observationStoreFrom } from '../services/observations.js';
 import { internalError } from '../store/identity/errors.js';
@@ -27,6 +29,12 @@ const conversationIdSchema = z
   .describe('Exact canonical agent conversation ID to stop');
 
 const stopInput = z.object({
+  archive: z
+    .boolean()
+    .default(false)
+    .describe(
+      'Also archive the agent once it has stopped (on an armed stop, when the teardown runs)'
+    ),
   armAtTurnEnd: z
     .boolean()
     .default(false)
@@ -85,6 +93,8 @@ const stopInput = z.object({
 
 const stopOutput = z.object({
   action: z.enum(['armed', 'forced', 'graceful']),
+  archiveError: z.string().nullable(),
+  archived: z.boolean(),
   armed: z.boolean(),
   blockId: z.string(),
   childrenStopped: z.array(
@@ -98,6 +108,7 @@ const stopOutput = z.object({
   conversationId: z.string(),
   exitMethod: z.enum(['force_close', 'none', 'send_and_enter', 'send_submit']),
   historyPreserved: z.literal(true),
+  providerArchive: providerArchiveSchema.nullable(),
   sessionId: z.string(),
   tombstoned: z.boolean(),
 });
@@ -121,7 +132,11 @@ const runStop = async (
       identity,
       request,
       client,
-      observations.value
+      observations.value,
+      {
+        env: context.env ?? {},
+        registry: providerArchiveResource.from(context),
+      }
     );
   } catch (error) {
     return Trails.Result.err(
@@ -139,5 +154,5 @@ export const runtimeAgentStop = Trails.trail('runtime.agent.stop', {
   meta: { intendedSurface: 'cli-only' },
   output: stopOutput,
   permit: 'public',
-  resources: [identityStoreResource],
+  resources: [identityStoreResource, providerArchiveResource],
 });

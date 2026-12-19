@@ -62,8 +62,8 @@ export class IdentityStore {
   }
 
   /** The host this process runs on, from configuration or the only host. */
-  localHostId(env: LocalHostEnv): string | null {
-    return resolveLocalHostId(this.database, env);
+  localHostId(env: LocalHostEnv, explicitHostId?: string): string | null {
+    return resolveLocalHostId(this.database, env, explicitHostId);
   }
 
   hasHost(id: string): boolean {
@@ -133,6 +133,11 @@ export class IdentityStore {
     conversationId: string
   ): { nativeConversationId: string; profileKey: string }[] {
     return this.archives.nativeKeys(conversationId);
+  }
+
+  /** Archived conversations on a host whose provider sync is unsettled. */
+  unsettledProviderArchives(hostId: string): string[] {
+    return this.archives.unsettledProviderArchives(hostId);
   }
 
   hasLoadingEnrollment(conversationId: string): boolean {

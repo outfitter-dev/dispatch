@@ -1458,6 +1458,7 @@
         "id": "runtime.agent.stop",
         "input": {
           "properties": {
+            "archive": {"default":false,"description":"Also archive the agent once it has stopped (on an armed stop, when the teardown runs)","type":"boolean"},
             "armAtTurnEnd": {"default":false,"description":"When true and the agent is mid-turn, arm Stop-hook teardown instead of interrupting active work","type":"boolean"},
             "confirm": {"description":"Confirm authority to stop this live managed agent session","type":"boolean"},
             "conversationId": {"description":"Exact canonical agent conversation ID to stop","type":"string"},
@@ -1479,6 +1480,8 @@
         "output": {
           "properties": {
             "action": {"enum":["armed","forced","graceful"],"type":"string"},
+            "archiveError": {"anyOf":[{"type":"string"},{"type":"null"}]},
+            "archived": {"type":"boolean"},
             "armed": {"type":"boolean"},
             "blockId": {"type":"string"},
             "childrenStopped": {"items":{"properties":{"action":{"enum":["already_absent","failed","stopped"],"type":"string"},"childConversationId":{"type":"string"},"reason":{"type":"string"}},"required":["action","childConversationId"],"type":"object"},"type":"array"},
@@ -1486,14 +1489,17 @@
             "conversationId": {"type":"string"},
             "exitMethod": {"enum":["force_close","none","send_and_enter","send_submit"],"type":"string"},
             "historyPreserved": {"const":true},
+            "providerArchive": {
+              "anyOf": [{"properties":{"error":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"enum":["failed","pending","synced","unsupported"],"type":"string"},"syncedAt":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["error","status","syncedAt"],"type":"object"},{"type":"null"}]
+            },
             "sessionId": {"type":"string"},
             "tombstoned": {"type":"boolean"}
           },
-          "required": ["action","armed","blockId","childrenStopped","confirmedAbsent","conversationId","exitMethod","historyPreserved","sessionId","tombstoned"],
+          "required": ["action","archiveError","archived","armed","blockId","childrenStopped","confirmedAbsent","conversationId","exitMethod","historyPreserved","providerArchive","sessionId","tombstoned"],
           "type": "object"
         },
         "permit": "public",
-        "resources": ["store.identity"],
+        "resources": ["provider.archive","store.identity"],
         "surfaces": []
       },
       {
@@ -1780,7 +1786,7 @@
       },
       {
         "cli": {"path":["runtime","workspace","reconcile"],"routes":[{"kind":"canonical","path":["runtime","workspace","reconcile"],"source":"derived","target":"runtime.workspace.reconcile"}]},
-        "description": "Reconcile owned launch lifecycle from fresh Rex inventory without closing panes",
+        "description": "Reconcile owned launch lifecycle from fresh Rex inventory without closing panes, and retry unsettled provider archives",
         "exampleCount": 0,
         "forces": [
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Required input field \"hostId\" added","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
@@ -1801,6 +1807,19 @@
         "meta": {"intendedSurface":"cli-only"},
         "output": {
           "properties": {
+            "providerArchives": {
+              "description": "Archived agents on this host whose provider sync was pending or failed, retried once, by new outcome",
+              "properties": {
+                "checked": {"type":"number"},
+                "failed": {"type":"number"},
+                "pending": {"type":"number"},
+                "skipped": {"description":"True when the host is not the one this process runs on, or this process cannot tell which host it is (set DISPATCH_HOST_ID or DISPATCH_HOST_NAME); no provider was called and stored outcomes were left to retry","type":"boolean"},
+                "synced": {"type":"number"},
+                "unsupported": {"type":"number"}
+              },
+              "required": ["checked","failed","pending","skipped","synced","unsupported"],
+              "type": "object"
+            },
             "recentClosures": {
               "items": {
                 "properties": {
@@ -1844,11 +1863,11 @@
               "type": "array"
             }
           },
-          "required": ["recentClosures","sweeps"],
+          "required": ["providerArchives","recentClosures","sweeps"],
           "type": "object"
         },
         "permit": "public",
-        "resources": ["store.identity"],
+        "resources": ["provider.archive","store.identity"],
         "surfaces": []
       },
       {"exampleCount":0,"healthcheck":true,"id":"store.identity","kind":"resource","surfaces":[]},
@@ -3161,6 +3180,7 @@
           "exportName": "runtimeAgentStop",
           "input": {
             "properties": {
+              "archive": {"default":false,"description":"Also archive the agent once it has stopped (on an armed stop, when the teardown runs)","type":"boolean"},
               "armAtTurnEnd": {"default":false,"description":"When true and the agent is mid-turn, arm Stop-hook teardown instead of interrupting active work","type":"boolean"},
               "confirm": {"description":"Confirm authority to stop this live managed agent session","type":"boolean"},
               "conversationId": {"description":"Exact canonical agent conversation ID to stop","type":"string"},
@@ -3182,6 +3202,8 @@
           "output": {
             "properties": {
               "action": {"enum":["armed","forced","graceful"],"type":"string"},
+              "archiveError": {"anyOf":[{"type":"string"},{"type":"null"}]},
+              "archived": {"type":"boolean"},
               "armed": {"type":"boolean"},
               "blockId": {"type":"string"},
               "childrenStopped": {"items":{"properties":{"action":{"enum":["already_absent","failed","stopped"],"type":"string"},"childConversationId":{"type":"string"},"reason":{"type":"string"}},"required":["action","childConversationId"],"type":"object"},"type":"array"},
@@ -3189,13 +3211,16 @@
               "conversationId": {"type":"string"},
               "exitMethod": {"enum":["force_close","none","send_and_enter","send_submit"],"type":"string"},
               "historyPreserved": {"const":true},
+              "providerArchive": {
+                "anyOf": [{"properties":{"error":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"enum":["failed","pending","synced","unsupported"],"type":"string"},"syncedAt":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["error","status","syncedAt"],"type":"object"},{"type":"null"}]
+              },
               "sessionId": {"type":"string"},
               "tombstoned": {"type":"boolean"}
             },
-            "required": ["action","armed","blockId","childrenStopped","confirmedAbsent","conversationId","exitMethod","historyPreserved","sessionId","tombstoned"],
+            "required": ["action","archiveError","archived","armed","blockId","childrenStopped","confirmedAbsent","conversationId","exitMethod","historyPreserved","providerArchive","sessionId","tombstoned"],
             "type": "object"
           },
-          "resources": ["store.identity"],
+          "resources": ["provider.archive","store.identity"],
           "trailId": "runtime.agent.stop"
         },
         {
@@ -3430,7 +3455,7 @@
           "trailId": "runtime.workspace.jump"
         },
         {
-          "description": "Reconcile owned launch lifecycle from fresh Rex inventory without closing panes",
+          "description": "Reconcile owned launch lifecycle from fresh Rex inventory without closing panes, and retry unsettled provider archives",
           "exportName": "runtimeWorkspaceReconcile",
           "input": {
             "properties": {
@@ -3445,6 +3470,19 @@
           "nameSource": "derived",
           "output": {
             "properties": {
+              "providerArchives": {
+                "description": "Archived agents on this host whose provider sync was pending or failed, retried once, by new outcome",
+                "properties": {
+                  "checked": {"type":"number"},
+                  "failed": {"type":"number"},
+                  "pending": {"type":"number"},
+                  "skipped": {"description":"True when the host is not the one this process runs on, or this process cannot tell which host it is (set DISPATCH_HOST_ID or DISPATCH_HOST_NAME); no provider was called and stored outcomes were left to retry","type":"boolean"},
+                  "synced": {"type":"number"},
+                  "unsupported": {"type":"number"}
+                },
+                "required": ["checked","failed","pending","skipped","synced","unsupported"],
+                "type": "object"
+              },
               "recentClosures": {
                 "items": {
                   "properties": {
@@ -3488,10 +3526,10 @@
                 "type": "array"
               }
             },
-            "required": ["recentClosures","sweeps"],
+            "required": ["providerArchives","recentClosures","sweeps"],
             "type": "object"
           },
-          "resources": ["store.identity"],
+          "resources": ["provider.archive","store.identity"],
           "trailId": "runtime.workspace.reconcile"
         },
         {
@@ -3536,6 +3574,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "0652142e42d1b6ea292d49caa712918dd86dce50e402cebe477cd416bcb99309",
+  "topoGraphHash": "11f420d27e44c315a689ea08b88a2fbf430194767c9a3fdcc5275b632188ee3e",
   "version": 5
 }
