@@ -119,7 +119,7 @@ export const runtimeWorkspaceReconcile = Trails.trail(
           skipped: z
             .boolean()
             .describe(
-              'True when the host is not the one this process runs on, so no provider was called and stored outcomes were left for that host to retry'
+              'True when the host is not the one this process runs on, or this process cannot tell which host it is (set DISPATCH_HOST_ID or DISPATCH_HOST_NAME); no provider was called and stored outcomes were left to retry'
             ),
           synced: z.number().int().nonnegative(),
           unsupported: z.number().int().nonnegative(),

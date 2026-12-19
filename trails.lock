@@ -1813,7 +1813,7 @@
                 "checked": {"type":"number"},
                 "failed": {"type":"number"},
                 "pending": {"type":"number"},
-                "skipped": {"description":"True when the host is not the one this process runs on, so no provider was called and stored outcomes were left for that host to retry","type":"boolean"},
+                "skipped": {"description":"True when the host is not the one this process runs on, or this process cannot tell which host it is (set DISPATCH_HOST_ID or DISPATCH_HOST_NAME); no provider was called and stored outcomes were left to retry","type":"boolean"},
                 "synced": {"type":"number"},
                 "unsupported": {"type":"number"}
               },
@@ -3476,7 +3476,7 @@
                   "checked": {"type":"number"},
                   "failed": {"type":"number"},
                   "pending": {"type":"number"},
-                  "skipped": {"description":"True when the host is not the one this process runs on, so no provider was called and stored outcomes were left for that host to retry","type":"boolean"},
+                  "skipped": {"description":"True when the host is not the one this process runs on, or this process cannot tell which host it is (set DISPATCH_HOST_ID or DISPATCH_HOST_NAME); no provider was called and stored outcomes were left to retry","type":"boolean"},
                   "synced": {"type":"number"},
                   "unsupported": {"type":"number"}
                 },
@@ -3574,6 +3574,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "2088830d9f660b48e153e8be7d94db7226d51d2a4a284c65f327e5e9265792e8",
+  "topoGraphHash": "11f420d27e44c315a689ea08b88a2fbf430194767c9a3fdcc5275b632188ee3e",
   "version": 5
 }

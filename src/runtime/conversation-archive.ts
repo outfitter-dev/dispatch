@@ -248,7 +248,7 @@ export const reconcileProviderArchives = async (
     unsupported: 0,
   };
   // Only the host's own process can reach its provider history. From any
-  // other host the adapters would answer `unsupported` and settle a row that
+  // other host, or when this process cannot tell which host it is, the adapters would answer `unsupported` and settle a row that
   // is still retryable, so leave the stored outcomes alone.
   if (identity.localHostId(archiver.env, archiver.localHostId) !== hostId) {
     return { ...counts, skipped: true };
