@@ -78,11 +78,12 @@ Codex queue uses (validated UUID, absolute executable from `DISPATCH_CODEX_PATH`
 or `PATH`, 15-second deadline, 16 KiB output cap, `CODEX_HOME` passed through
 when set). It never writes Codex's state database or rollout files and never
 runs `codex delete`. It handles only local agents on the `default` profile;
-remote hosts and other profiles are `unsupported`. When this process cannot tell which host it is on (several hosts registered and no `DISPATCH_HOST_ID` or `DISPATCH_HOST_NAME`), the request is `pending` so it can be retried once the host is configured. Codex refuses to archive an
-archived session ("no rollout found") and to unarchive an active one ("no
-archived rollout found"); the adapter then checks, read-only, whether the
-rollout already sits under `archived_sessions/` or `sessions/` (plain or `.jsonl.zst`) and reports
-`synced`, or `failed` when Codex has no such session. A busy session, a
+remote hosts and other profiles are `unsupported`. When this process cannot tell which host it is on (several hosts registered and no `DISPATCH_HOST_ID` or `DISPATCH_HOST_NAME`), the request is `pending` so it can be retried once the host is configured. On a non-zero exit the adapter does not trust Codex's wording, which changed
+by 0.177.4 ("failed to archive session" instead of "no rollout found",
+[DIS-193](https://linear.app/outfitter/issue/DIS-193)). It checks, read-only,
+where the rollout is: already under `archived_sessions/` (archive) or
+`sessions/` (unarchive), plain or `.jsonl.zst`, is a repeat request and
+`synced`; in neither place is `failed` because Codex has no such session. A busy session, a
 timeout, or any other refusal is `failed` with a fixed message; Codex's stderr
 is never stored. `__tests__/codex-archive-live.test.ts` round-trips a synthetic
 session through an installed `codex` in a temporary `CODEX_HOME` when
