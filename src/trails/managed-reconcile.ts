@@ -11,6 +11,9 @@ import {
 import type { ManagedReconciliation } from '../runtime/managed-reconcile.js';
 import { createRexManagedReconcileClient } from '../runtime/rex-managed-reconcile.js';
 import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
+import { providerArchiveResource } from '../providers/archive.js';
+import { reconcileProviderArchives } from '../runtime/conversation-archive.js';
+import type { ProviderArchiveReconciliation } from '../runtime/conversation-archive.js';
 import { identityStoreResource } from '../services/identity.js';
 import { internalError } from '../store/identity/errors.js';
 
@@ -41,6 +44,7 @@ const implementation = async (
 ): Promise<
   Trails.Result<
     Readonly<{
+      providerArchives: ProviderArchiveReconciliation;
       recentClosures: readonly ManagedReconciliation[];
       sweeps: readonly Readonly<{
         sweep: number;
@@ -74,7 +78,18 @@ const implementation = async (
       }
       sweeps.push({ results: result.value, sweep: index + 1 });
     }
+    // Archives whose provider sync is still pending or failed are retried
+    // once per run, after the inventory sweeps.
+    const providerArchives = await reconcileProviderArchives(
+      identity,
+      {
+        env: context.env ?? {},
+        registry: providerArchiveResource.from(context),
+      },
+      request.hostId
+    );
     return Trails.Result.ok({
+      providerArchives,
       recentClosures: recentManagedClosures(identity, request.hostId),
       sweeps,
     });
@@ -89,13 +104,24 @@ export const runtimeWorkspaceReconcile = Trails.trail(
   'runtime.workspace.reconcile',
   {
     description:
-      'Reconcile owned launch lifecycle from fresh Rex inventory without closing panes',
+      'Reconcile owned launch lifecycle from fresh Rex inventory without closing panes, and retry unsettled provider archives',
     idempotent: true,
     implementation,
     input,
     intent: 'write',
     meta: { intendedSurface: 'cli-only' },
     output: z.object({
+      providerArchives: z
+        .object({
+          checked: z.number().int().nonnegative(),
+          failed: z.number().int().nonnegative(),
+          pending: z.number().int().nonnegative(),
+          synced: z.number().int().nonnegative(),
+          unsupported: z.number().int().nonnegative(),
+        })
+        .describe(
+          'Archived agents on this host whose provider sync was pending or failed, retried once, by new outcome'
+        ),
       recentClosures: z.array(managedReconciliationSchema),
       sweeps: z.array(
         z.object({
@@ -105,6 +131,6 @@ export const runtimeWorkspaceReconcile = Trails.trail(
       ),
     }),
     permit: 'public',
-    resources: [identityStoreResource],
+    resources: [identityStoreResource, providerArchiveResource],
   }
 );

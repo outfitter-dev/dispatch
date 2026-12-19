@@ -135,6 +135,11 @@ export class IdentityStore {
     return this.archives.nativeKeys(conversationId);
   }
 
+  /** Archived conversations on a host whose provider sync is unsettled. */
+  unsettledProviderArchives(hostId: string): string[] {
+    return this.archives.unsettledProviderArchives(hostId);
+  }
+
   hasLoadingEnrollment(conversationId: string): boolean {
     return this.archives.hasLoadingEnrollment(conversationId);
   }

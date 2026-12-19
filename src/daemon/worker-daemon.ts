@@ -11,6 +11,8 @@ import {
 } from '../ingress/hook-file.js';
 import { isCodexQueueThreadId } from '../providers/codex-queue.js';
 import type { AgentStopClient } from '../runtime/agent-stop.js';
+import { createDefaultProviderArchiveRegistry } from '../providers/archive.js';
+import type { ConversationArchiver } from '../runtime/conversation-archive.js';
 import {
   executeArmedTeardownIfPending,
   getArmedTeardown,
@@ -87,6 +89,8 @@ export type ScreenTailProbe = (
 ) => { attached: boolean; screenTail: string | null };
 
 export type WorkerDaemonOptions = Readonly<{
+  /** Archives an agent whose armed teardown asked for it; defaults to the shipped adapters. */
+  archiver?: ConversationArchiver;
   approvedSenderActorIds?: ReadonlySet<string>;
   clock?: () => Date;
   codexPath?: string;
@@ -539,7 +543,11 @@ export const startWorkerDaemon = (
         options.identity,
         conversationId,
         stopClient,
-        observations
+        observations,
+        options.archiver ?? {
+          env: process.env,
+          registry: createDefaultProviderArchiveRegistry(process.env),
+        }
       );
     }
   };

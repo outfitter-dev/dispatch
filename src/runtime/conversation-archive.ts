@@ -1,0 +1,221 @@
+import * as Trails from '@ontrails/core';
+
+import type {
+  ProviderArchiveRegistry,
+  ProviderArchiveRequest,
+} from '../providers/archive.js';
+import type { IdentityStore } from '../store/identity/store.js';
+import type {
+  Conversation,
+  ConversationArchive,
+} from '../store/identity/types.js';
+
+/** The environment used to tell which host this process runs on. */
+export type ArchiveEnv = Readonly<Record<string, string | undefined>>;
+
+/** What an archive needs beyond the identity store. */
+export type ConversationArchiver = Readonly<{
+  env: ArchiveEnv;
+  registry: ProviderArchiveRegistry;
+}>;
+
+export type ArchiveConversationResult = Readonly<{
+  archive: ConversationArchive;
+  changed: boolean;
+}>;
+
+const liveBindingMessage =
+  'Agent has a live runtime binding; stop it first with `dispatch stop`, or pass force to archive anyway';
+const loadingEnrollmentMessage =
+  'Agent has an Antigravity delivery in progress; wait for it to finish, or pass force to archive anyway';
+
+/**
+ * Whether archiving again should retry provider sync. `unsupported` is
+ * retried once an adapter exists, because the earlier request may have been
+ * refused only for lack of one or from another host.
+ */
+const needsProviderSync = (
+  archive: ConversationArchive,
+  registry: ProviderArchiveRegistry,
+  provider: Conversation['provider']
+): boolean => {
+  const status = archive.providerArchive?.status;
+  if (status === undefined || status === 'pending' || status === 'failed') {
+    return true;
+  }
+  return status === 'unsupported' && registry.has(provider);
+};
+
+const sameProviderState = (
+  before: ConversationArchive,
+  after: ConversationArchive
+): boolean =>
+  before.providerArchive?.status === after.providerArchive?.status &&
+  before.providerArchive?.error === after.providerArchive?.error;
+
+const guardLive = (
+  identity: IdentityStore,
+  conversation: Conversation
+): Trails.Result<void, Trails.TrailsError> => {
+  const binding = identity.currentBinding(conversation.id);
+  if (binding.isErr()) {
+    return binding;
+  }
+  if (binding.value !== null && binding.value.endedAt === null) {
+    return Trails.Result.err(new Trails.ConflictError(liveBindingMessage));
+  }
+  if (identity.hasLoadingEnrollment(conversation.id)) {
+    return Trails.Result.err(
+      new Trails.ConflictError(loadingEnrollmentMessage)
+    );
+  }
+  return Trails.Result.ok();
+};
+
+/** The request a provider adapter receives for one conversation. */
+export const providerArchiveRequest = (
+  action: ProviderArchiveRequest['action'],
+  identity: IdentityStore,
+  conversation: Conversation,
+  env: ArchiveEnv,
+  force: boolean
+): ProviderArchiveRequest => {
+  const localHostId = identity.localHostId(env);
+  return {
+    action,
+    conversationId: conversation.id,
+    force,
+    hostId: conversation.hostId,
+    localHost:
+      localHostId === null ? null : localHostId === conversation.hostId,
+    nativeKeys: identity.conversationNativeKeys(conversation.id),
+    provider: conversation.provider,
+  };
+};
+
+const syncArchive = async (
+  identity: IdentityStore,
+  archiver: ConversationArchiver,
+  conversation: Conversation,
+  force: boolean
+): Promise<Trails.Result<ConversationArchive, Trails.TrailsError>> => {
+  const outcome = await archiver.registry.sync(
+    providerArchiveRequest(
+      'archive',
+      identity,
+      conversation,
+      archiver.env,
+      force
+    )
+  );
+  return identity.recordProviderArchiveSync({
+    conversationId: conversation.id,
+    outcome,
+  });
+};
+
+/**
+ * Archives a conversation in Dispatch, then mirrors the archive into the
+ * provider's own history when asked. The Dispatch archive stands whatever the
+ * provider reports; a `pending` or `failed` provider outcome is stored for a
+ * later archive or reconcile to retry.
+ */
+export const archiveConversation = async (
+  identity: IdentityStore,
+  archiver: ConversationArchiver,
+  input: Readonly<{
+    conversationId: string;
+    force: boolean;
+    reason?: string;
+    syncProvider: boolean;
+  }>
+): Promise<Trails.Result<ArchiveConversationResult, Trails.TrailsError>> => {
+  const conversation = identity.getConversation(input.conversationId);
+  if (conversation.isErr()) {
+    return conversation;
+  }
+  // An agent already archived (perhaps forced while live) only retries
+  // provider sync, so the live guard applies to the first archive.
+  if (!input.force && !identity.isConversationArchived(input.conversationId)) {
+    const live = guardLive(identity, conversation.value);
+    if (live.isErr()) {
+      return live;
+    }
+  }
+  const archived = identity.archiveConversation({
+    conversationId: input.conversationId,
+    reason: input.reason,
+  });
+  if (archived.isErr()) {
+    return archived;
+  }
+  const before = archived.value.archive;
+  if (
+    !input.syncProvider ||
+    !needsProviderSync(before, archiver.registry, conversation.value.provider)
+  ) {
+    return Trails.Result.ok(archived.value);
+  }
+  const synced = await syncArchive(
+    identity,
+    archiver,
+    conversation.value,
+    input.force
+  );
+  if (synced.isErr()) {
+    return synced;
+  }
+  return Trails.Result.ok({
+    archive: synced.value,
+    changed: archived.value.changed || !sameProviderState(before, synced.value),
+  });
+};
+
+export type ProviderArchiveReconciliation = Readonly<{
+  checked: number;
+  failed: number;
+  pending: number;
+  synced: number;
+  unsupported: number;
+}>;
+
+/**
+ * Retries provider sync for archived conversations on one host whose last
+ * outcome was `pending` or `failed`. Settled rows (`synced`, `unsupported`)
+ * are never read. A conversation unarchived while the retry ran keeps its
+ * restored state: the store refuses to record onto an active conversation.
+ */
+export const reconcileProviderArchives = async (
+  identity: IdentityStore,
+  archiver: ConversationArchiver,
+  hostId: string
+): Promise<ProviderArchiveReconciliation> => {
+  const counts = {
+    checked: 0,
+    failed: 0,
+    pending: 0,
+    synced: 0,
+    unsupported: 0,
+  };
+  for (const conversationId of identity.unsettledProviderArchives(hostId)) {
+    const conversation = identity.getConversation(conversationId);
+    if (conversation.isErr()) {
+      continue;
+    }
+    counts.checked += 1;
+    const synced = await syncArchive(
+      identity,
+      archiver,
+      conversation.value,
+      false
+    );
+    if (synced.isErr()) {
+      continue;
+    }
+    const status = synced.value.providerArchive?.status;
+    if (status !== undefined) {
+      counts[status] += 1;
+    }
+  }
+  return counts;
+};

@@ -230,6 +230,22 @@ export class ConversationArchiveRepository {
     }
   }
 
+  /**
+   * Archived conversations on one host whose provider sync is still `pending`
+   * or `failed`, oldest archive first. `synced` and `unsupported` are settled.
+   */
+  unsettledProviderArchives(hostId: string): string[] {
+    return this.database
+      .query<{ id: string }, [string]>(
+        `SELECT id FROM conversations
+         WHERE host_id = ? AND archived_at IS NOT NULL
+           AND provider_archive_status IN ('pending', 'failed')
+         ORDER BY archived_at ASC, id ASC`
+      )
+      .all(hostId)
+      .map((row) => row.id);
+  }
+
   /** Native identities a provider adapter needs to find its own history. */
   nativeKeys(
     conversationId: string

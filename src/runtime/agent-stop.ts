@@ -6,8 +6,13 @@ import * as Trails from '@ontrails/core';
 import { normalizeOperatorReference } from '../admin/validation.js';
 import { internalError } from '../store/identity/errors.js';
 import type { IdentityStore } from '../store/identity/store.js';
-import type { Provider } from '../store/identity/types.js';
+import type {
+  Provider,
+  ProviderArchiveState,
+} from '../store/identity/types.js';
 import { ObservationStore } from '../store/observations/store.js';
+import { archiveConversation } from './conversation-archive.js';
+import type { ConversationArchiver } from './conversation-archive.js';
 import { listChildrenToTeardown } from './worker-ownership.js';
 
 export const DEFAULT_GRACEFUL_STOP_TIMEOUT_MS = 5000;
@@ -41,6 +46,14 @@ export const migrateAgentStopTables = (database: Database): void => {
       tombstoned_at TEXT NOT NULL
     ) STRICT
   `);
+  const armColumns = database
+    .query<{ name: string }, []>('PRAGMA table_info(managed_teardown_arms)')
+    .all();
+  if (!armColumns.some((column) => column.name === 'archive_on_stop')) {
+    database.run(
+      'ALTER TABLE managed_teardown_arms ADD COLUMN archive_on_stop INTEGER NOT NULL DEFAULT 0 CHECK(archive_on_stop IN (0, 1))'
+    );
+  }
   database.run(`
     CREATE INDEX IF NOT EXISTS managed_session_tombstones_native
       ON managed_session_tombstones(provider, native_session_id)
@@ -78,6 +91,7 @@ export type AgentStopClient = Readonly<{
 }>;
 
 export type StopAgentRequest = Readonly<{
+  archive?: boolean;
   armAtTurnEnd?: boolean;
   confirm: boolean;
   conversationId: string;
@@ -100,6 +114,10 @@ export type ChildTeardownOutcome = Readonly<{
 
 export type StopAgentReceipt = Readonly<{
   action: 'armed' | 'forced' | 'graceful';
+  /** Why the requested archive did not happen; null otherwise. */
+  archiveError: string | null;
+  /** Whether the conversation is archived in Dispatch after this stop. */
+  archived: boolean;
   armed: boolean;
   blockId: string;
   childrenStopped: readonly ChildTeardownOutcome[];
@@ -107,6 +125,8 @@ export type StopAgentReceipt = Readonly<{
   conversationId: string;
   exitMethod: 'force_close' | 'none' | 'send_and_enter' | 'send_submit';
   historyPreserved: true;
+  /** The provider-native archive outcome when an archive was requested. */
+  providerArchive: ProviderArchiveState | null;
   sessionId: string;
   tombstoned: boolean;
 }>;
@@ -123,6 +143,7 @@ export type SessionTombstoneRecord = Readonly<{
 }>;
 
 export type TeardownArmRecord = Readonly<{
+  archiveOnStop: boolean;
   armedAt: string;
   conversationId: string;
   expectedBlockId: string;
@@ -138,6 +159,7 @@ export type TeardownArmRecord = Readonly<{
 }>;
 
 interface ArmRow {
+  archive_on_stop: number;
   armed_at: string;
   conversation_id: string;
   expected_block_id: string;
@@ -164,6 +186,7 @@ interface TombstoneRow {
 }
 
 const toArmRecord = (row: ArmRow): TeardownArmRecord => ({
+  archiveOnStop: row.archive_on_stop === 1,
   armedAt: row.armed_at,
   conversationId: row.conversation_id,
   expectedBlockId: row.expected_block_id,
@@ -723,8 +746,8 @@ const persistTeardownArm = (
        conversation_id, host_id, operator_reference, expected_instance_id,
        expected_session_id, expected_block_id, expected_process_pid,
        expected_process_generation, graceful_timeout_ms, armed_at,
-       triggered_at, state
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'armed')
+       triggered_at, state, archive_on_stop
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'armed', ?)
      ON CONFLICT(conversation_id) DO UPDATE SET
        operator_reference = excluded.operator_reference,
        expected_instance_id = excluded.expected_instance_id,
@@ -735,7 +758,8 @@ const persistTeardownArm = (
        graceful_timeout_ms = excluded.graceful_timeout_ms,
        armed_at = excluded.armed_at,
        triggered_at = NULL,
-       state = 'armed'`,
+       state = 'armed',
+       archive_on_stop = excluded.archive_on_stop`,
     [
       request.conversationId,
       request.hostId,
@@ -747,8 +771,65 @@ const persistTeardownArm = (
       request.expectedProcessGeneration,
       timeoutMs,
       now,
+      request.archive === true ? 1 : 0,
     ]
   );
+};
+
+type StopArchiveFields = Pick<
+  StopAgentReceipt,
+  'archiveError' | 'archived' | 'providerArchive'
+>;
+
+/**
+ * Archives a conversation after its stop has been recorded. The stop already
+ * happened, so a failed or unavailable archive is reported in the receipt and
+ * never undoes it; a `pending` or `failed` provider outcome stays stored for a
+ * later archive or reconcile to retry.
+ */
+const archiveAfterStop = async (
+  identity: IdentityStore,
+  archiver: ConversationArchiver | undefined,
+  request: StopAgentRequest,
+  force: boolean
+): Promise<StopArchiveFields> => {
+  const { conversationId } = request;
+  if (request.archive !== true) {
+    return { archiveError: null, archived: false, providerArchive: null };
+  }
+  if (archiver === undefined) {
+    return {
+      archiveError: 'Archiving is not available to this stop',
+      archived: identity.isConversationArchived(conversationId),
+      providerArchive: null,
+    };
+  }
+  try {
+    const result = await archiveConversation(identity, archiver, {
+      conversationId,
+      force,
+      reason: 'Stopped with dispatch stop --archive',
+      syncProvider: true,
+    });
+    if (result.isErr()) {
+      return {
+        archiveError: result.error.message,
+        archived: identity.isConversationArchived(conversationId),
+        providerArchive: null,
+      };
+    }
+    return {
+      archiveError: null,
+      archived: true,
+      providerArchive: result.value.archive.providerArchive,
+    };
+  } catch {
+    return {
+      archiveError: 'Could not archive the stopped agent',
+      archived: identity.isConversationArchived(conversationId),
+      providerArchive: null,
+    };
+  }
 };
 
 /**
@@ -760,7 +841,8 @@ export const stopManagedAgent = async (
   identity: IdentityStore,
   request: StopAgentRequest,
   client: AgentStopClient,
-  observations?: ObservationStore
+  observations?: ObservationStore,
+  archiver?: ConversationArchiver
 ): Promise<Trails.Result<StopAgentReceipt, Trails.TrailsError>> => {
   if (!request.confirm) {
     return Trails.Result.err(
@@ -824,6 +906,8 @@ export const stopManagedAgent = async (
           persistTeardownArm(database, request, opRef.value, timeoutMs);
           return Trails.Result.ok({
             action: 'armed',
+            archiveError: null,
+            archived: false,
             armed: true,
             blockId: request.expectedBlockId,
             childrenStopped: [],
@@ -831,6 +915,7 @@ export const stopManagedAgent = async (
             conversationId: request.conversationId,
             exitMethod: 'none',
             historyPreserved: true,
+            providerArchive: null,
             sessionId: liveSessionId,
             tombstoned: false,
           });
@@ -905,6 +990,8 @@ export const stopManagedAgent = async (
       force
     );
 
+    const archived = await archiveAfterStop(identity, archiver, request, force);
+
     return Trails.Result.ok({
       action: force ? 'forced' : 'graceful',
       armed: false,
@@ -916,6 +1003,7 @@ export const stopManagedAgent = async (
       historyPreserved: true,
       sessionId: liveSessionId,
       tombstoned: true,
+      ...archived,
     });
   } catch (error) {
     return Trails.Result.err(
@@ -931,7 +1019,8 @@ export const executeArmedTeardownIfPending = async (
   identity: IdentityStore,
   conversationId: string,
   client: AgentStopClient,
-  observations?: ObservationStore
+  observations?: ObservationStore,
+  archiver?: ConversationArchiver
 ): Promise<Trails.Result<StopAgentReceipt | null, Trails.TrailsError>> => {
   const arm = getArmedTeardown(identity, conversationId);
   if (arm === null) {
@@ -940,6 +1029,7 @@ export const executeArmedTeardownIfPending = async (
   return await stopManagedAgent(
     identity,
     {
+      archive: arm.archiveOnStop,
       armAtTurnEnd: false,
       confirm: true,
       conversationId: arm.conversationId,
@@ -954,6 +1044,7 @@ export const executeArmedTeardownIfPending = async (
       operatorReference: arm.operatorReference,
     },
     client,
-    observations
+    observations,
+    archiver
   );
 };
