@@ -10,6 +10,7 @@ import {
 import type { EventWaitResult } from '../runtime/event-wait.js';
 import { identityStoreResource } from '../services/identity.js';
 import { observationStoreFrom } from '../services/observations.js';
+import { dispatchScopes } from '../permits.js';
 
 const lifecycleStateSchema = z.enum([
   'blocked',
@@ -171,6 +172,6 @@ export const eventWait = trail('event.wait', {
   input: eventWaitInput,
   intent: 'read',
   output: eventWaitOutput,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.read] },
   resources: [identityStoreResource],
 });

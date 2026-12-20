@@ -18,6 +18,7 @@ import {
 import { identityStoreResource } from '../services/identity.js';
 import { inboxServicesFrom } from '../services/inbox.js';
 import type { DeliveryAttempt } from '../store/inbox/index.js';
+import { dispatchScopes } from '../permits.js';
 
 const hostIdInput = z
   .string()
@@ -120,6 +121,6 @@ export const messageDeliver = trail('message.deliver', {
   }),
   intent: 'write',
   output: attemptSchema,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.message] },
   resources: [identityStoreResource],
 });

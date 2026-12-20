@@ -6,6 +6,7 @@ import { ensureRexWorkspace } from '../runtime/rex-workspace.js';
 import type { OwnedWorkspace } from '../runtime/rex-workspace.js';
 import { identityStoreResource } from '../services/identity.js';
 import { internalError } from '../store/identity/errors.js';
+import { dispatchScopes } from '../permits.js';
 
 const workspaceInput = z.object({
   name: z
@@ -63,6 +64,6 @@ export const runtimeWorkspaceEnsure = Trails.trail('runtime.workspace.ensure', {
     starterBlockId: z.string(),
     starterWindowId: z.string(),
   }),
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.runtime] },
   resources: [identityStoreResource],
 });

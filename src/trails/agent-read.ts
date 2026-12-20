@@ -10,6 +10,7 @@ import {
 import type { AgentListOutput, AgentReadModel } from '../inspection/schemas.js';
 import { identityStoreResource } from '../services/identity.js';
 import { observationStoreFrom } from '../services/observations.js';
+import { dispatchScopes } from '../permits.js';
 
 const cursorInput = boundedCursorSchema
   .optional()
@@ -65,7 +66,7 @@ export const agentList = trail('agent.list', {
   }),
   intent: 'read',
   output: agentListOutputSchema,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.read] },
   resources: [identityStoreResource],
 });
 
@@ -100,6 +101,6 @@ export const agentShow = trail('agent.show', {
   }),
   intent: 'read',
   output: agentShowOutputSchema,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.read] },
   resources: [identityStoreResource],
 });

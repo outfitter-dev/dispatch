@@ -11,6 +11,7 @@ import type {
 } from '../admin/types.js';
 import { identityStoreResource } from '../services/identity.js';
 import { normalizeAlias } from '../store/identity/ids.js';
+import { dispatchScopes } from '../permits.js';
 
 const provider = z
   .enum(['claude', 'codex'])
@@ -173,7 +174,7 @@ export const agentRegister = trail('agent.register', {
   input: agentRegisterInput,
   intent: 'write',
   output: agentRegistrationOutput,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.admin] },
   resources: [identityStoreResource],
 });
 
@@ -202,6 +203,6 @@ export const agentAuthorize = trail('agent.authorize', {
   input: agentAuthorizeInput,
   intent: 'write',
   output: authorizationEvidenceOutput,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.admin] },
   resources: [identityStoreResource],
 });

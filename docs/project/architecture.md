@@ -75,6 +75,14 @@ Sources: [Bun SQLite](https://bun.sh/docs/runtime/sqlite),
 [Rex events](https://www.superlogical.com/rex/docs/reference/events),
 [Rex API](https://www.superlogical.com/rex/docs/automate/server-api).
 
+### Scoped permits on local trails
+
+Every local trail declares one permit scope from `src/permits.ts`: `dispatch:local:read`, `dispatch:local:message`, `dispatch:local:runtime` or `dispatch:local:admin`. The `dispatch:local:` prefix keeps local scopes from satisfying hosted scopes such as `dispatch:inventory:read`. Trails rejects a call whose permit lacks the scope, so a trail that runs without one fails with `PermitError`.
+
+Each local surface grants its permit when it builds the trail context. The CLI, the stdio MCP server, the lifecycle channels and the operator HTTP MCP server (after its bearer token checks out) grant all four scopes, so the operator keeps the access they had before scopes existed. An actor MCP process grants only `read` and `message`, which covers the six inbox operations it serves. `__tests__/trail-permits.test.ts` pins the scope of every trail.
+
+Inbound webhooks stay outside Trails `webhook()` for now. The only receiver, the Outpost wake bridge in `src/events/outpost-bridge.ts`, rejects unsigned or stale requests and oversized bodies before buffering, deduplicates by `webhook-id`, and is not mounted by any Dispatch server, while a Trails webhook needs a trail, an HTTP surface that hosts its route, and a `verify` that sees the buffered body.
+
 ## Concepts to carry from Dispatch
 
 Inspected local Dispatch main at `74fff0a`, version 0.13.0. It is Python 3.13

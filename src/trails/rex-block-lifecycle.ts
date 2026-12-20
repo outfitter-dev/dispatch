@@ -20,6 +20,7 @@ import { identityStoreResource } from '../services/identity.js';
 import { internalError } from '../store/identity/errors.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import { ObservationStore } from '../store/observations/store.js';
+import { dispatchScopes } from '../permits.js';
 
 const activeManagedBlockIds = (
   identity: IdentityStore,
@@ -306,7 +307,7 @@ export const runtimeAgentAttach = Trails.trail('runtime.agent.attach', {
   input: attachInput,
   intent: 'write',
   output: attachOutput,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.runtime] },
   resources: [identityStoreResource],
 });
 
@@ -319,7 +320,7 @@ export const runtimeAgentDetach = Trails.trail('runtime.agent.detach', {
   input: detachInput,
   intent: 'write',
   output: detachOutput,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.runtime] },
   resources: [identityStoreResource],
 });
 
@@ -332,6 +333,6 @@ export const runtimeAgentFocus = Trails.trail('runtime.agent.focus', {
   input: focusInput,
   intent: 'write',
   output: focusOutput,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.runtime] },
   resources: [identityStoreResource],
 });

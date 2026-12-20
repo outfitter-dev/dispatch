@@ -2,9 +2,12 @@ import { timingSafeEqual } from 'node:crypto';
 
 import * as Trails from '@ontrails/core';
 import { createFetchHandler } from '@ontrails/mcp/fetch';
+import { createTokenCallbackAdapter } from '@ontrails/permits';
+import type { AuthAdapter } from '@ontrails/permits';
 
 import * as appModule from '../app.js';
 import { operatorHttpMcpAllowlist } from '../mcp-boundary.js';
+import { localOperatorPermit } from '../permits.js';
 import { identityStoreResource } from '../services/identity.js';
 import type { IdentityStore } from '../store/identity/store.js';
 
@@ -87,6 +90,22 @@ export const verifyBearerToken = async (
   ]);
   return constantTimeEqualBytes(presentedDigest, expectedDigest);
 };
+
+/**
+ * The operator HTTP MCP credential check as a Trails auth adapter. It reads
+ * the `Authorization: Bearer` header, verifies the token in constant time,
+ * and admits the local operator permit, which holds every local scope.
+ */
+export const createOperatorAuthAdapter = (expectedToken: string): AuthAdapter =>
+  createTokenCallbackAdapter({
+    extractToken: (input) => input.authorization,
+    lookup: async (authorization) =>
+      Trails.Result.ok(
+        (await verifyBearerToken(authorization, expectedToken))
+          ? localOperatorPermit('operator-http-mcp')
+          : null
+      ),
+  });
 
 export const validateBindHostname = (
   hostname: string
@@ -174,26 +193,24 @@ export const startOperatorMcpHttpServer = (
     ...(options.allowedHosts ?? []).map(normalizeAllowedHostEntry),
   ]);
 
+  const operatorAuth = createOperatorAuthAdapter(options.bearerToken);
   const mcpHandler = createFetchHandler(appModule.app, {
     allowedHosts: [...allowedHostSet],
     allowedOrigins: options.allowedOrigins,
     include: operatorHttpMcpAllowlist,
     overlays,
     resolvePermit: async ({ authorization }) => {
-      const valid = await verifyBearerToken(
-        authorization ?? null,
-        options.bearerToken
-      );
-      if (!valid) {
+      const authenticated = await operatorAuth.authenticate({
+        ...(authorization === undefined ? {} : { authorization }),
+        requestId: crypto.randomUUID(),
+        surface: 'mcp',
+      });
+      if (authenticated.isErr() || authenticated.value === null) {
         return Trails.Result.err(
           new Trails.AuthError('Invalid or missing operator bearer token')
         );
       }
-      return Trails.Result.ok({
-        actors: [],
-        id: 'operator-http-mcp',
-        scopes: ['*'],
-      });
+      return Trails.Result.ok(authenticated.value);
     },
     resources: {
       [identityStoreResource.id]: options.identity,

@@ -33,6 +33,7 @@ import type {
 import { agentArchiveOutputSchema } from '../src/trails/agent-archive.js';
 import { createInboxStore } from '../src/store/inbox/store.js';
 import { ObservationStore } from '../src/store/observations/store.js';
+import { operatorPermit } from './operator-permit-fixture.js';
 
 const directories: string[] = [];
 
@@ -126,6 +127,7 @@ const setup = (
     })
     .unwrap();
   const options = {
+    ctx: { permit: operatorPermit },
     resources: { 'provider.archive': registry, 'store.identity': identity },
   };
   const list = async (input: Record<string, unknown> = {}) => {
@@ -451,6 +453,7 @@ describe('agent.archive and agent.unarchive', () => {
       'agent.archive',
       { id: before.finished.id },
       {
+        ctx: { permit: operatorPermit },
         resources: {
           'provider.archive': new ProviderArchiveRegistry([adapter]),
           'store.identity': before.identity,
@@ -546,7 +549,10 @@ describe('agent.archive and agent.unarchive', () => {
       app,
       'agent.archive',
       { id: context.finished.id },
-      { ...context.options, ctx: { env: { DISPATCH_HOST_ID: other.id } } }
+      {
+        ...context.options,
+        ctx: { env: { DISPATCH_HOST_ID: other.id }, permit: operatorPermit },
+      }
     );
     expect(result.isOk()).toBe(true);
     expect(adapter.requests[0]?.localHost).toBe(false);
@@ -568,7 +574,7 @@ describe('agent.archive and agent.unarchive', () => {
       app,
       'agent.archive',
       { id: context.finished.id },
-      { ...context.options, ctx: { env: {} } }
+      { ...context.options, ctx: { env: {}, permit: operatorPermit } }
     );
     expect(agentArchiveOutputSchema.parse(first.unwrap())).toMatchObject({
       changed: true,
@@ -582,7 +588,10 @@ describe('agent.archive and agent.unarchive', () => {
       { id: context.finished.id },
       {
         ...context.options,
-        ctx: { env: { DISPATCH_HOST_ID: context.host.id } },
+        ctx: {
+          env: { DISPATCH_HOST_ID: context.host.id },
+          permit: operatorPermit,
+        },
       }
     );
     expect(agentArchiveOutputSchema.parse(retried.unwrap())).toMatchObject({

@@ -7,6 +7,7 @@ import {
   getClaudeProjectTarget,
 } from '../delivery/claude-project-targets.js';
 import { identityStoreResource } from '../services/identity.js';
+import { dispatchScopes } from '../permits.js';
 
 export const claudeProjectEnroll = trail('runtime.claude-project.enroll', {
   allowedSurfaces: ['cli'],
@@ -32,7 +33,7 @@ export const claudeProjectEnroll = trail('runtime.claude-project.enroll', {
     ),
   intent: 'write',
   output: claudeProjectTargetSchema,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.admin] },
   resources: [identityStoreResource],
 });
 export const claudeProjectShow = trail('runtime.claude-project.show', {
@@ -53,6 +54,6 @@ export const claudeProjectShow = trail('runtime.claude-project.show', {
   }),
   intent: 'read',
   output: claudeProjectTargetSchema,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.read] },
   resources: [identityStoreResource],
 });

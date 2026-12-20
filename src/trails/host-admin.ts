@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { identityStoreResource } from '../services/identity.js';
 import type { Host } from '../store/identity/types.js';
+import { dispatchScopes } from '../permits.js';
 
 const hostEnsureInput = z.object({
   name: z
@@ -45,6 +46,6 @@ export const hostEnsure = trail('host.ensure', {
   input: hostEnsureInput,
   intent: 'write',
   output: hostOutput,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.admin] },
   resources: [identityStoreResource],
 });

@@ -27,6 +27,7 @@ import { identityStoreResource } from '../services/identity.js';
 import { observationStoreFrom } from '../services/observations.js';
 import { internalError } from '../store/identity/errors.js';
 import type { IdentityStore } from '../store/identity/store.js';
+import { dispatchScopes } from '../permits.js';
 
 const hostIdSchema = z
   .string()
@@ -393,7 +394,7 @@ export const runtimeAgentStart = Trails.trail('runtime.agent.start', {
   input: startInput,
   intent: 'write',
   output: startOutput,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.runtime] },
   resources: [identityStoreResource],
 });
 
@@ -405,6 +406,6 @@ export const runtimeAgentOutput = Trails.trail('runtime.agent.output', {
   input: outputInput,
   intent: 'read',
   output: outputResultSchema,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.read] },
   resources: [identityStoreResource],
 });

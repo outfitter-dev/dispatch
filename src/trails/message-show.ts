@@ -13,6 +13,7 @@ import {
 } from '../messaging/schemas.js';
 import { identityStoreResource } from '../services/identity.js';
 import { inboxServicesFrom } from '../services/inbox.js';
+import { dispatchScopes } from '../permits.js';
 
 const showFields = {
   afterFactId: z
@@ -62,7 +63,7 @@ export const messageShow = trail('message.show', {
   input: z.object({ ...operatorActorInput, ...showFields }),
   intent: 'read',
   output,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.read] },
   resources: [identityStoreResource],
 });
 
@@ -87,6 +88,6 @@ export const createActorMessageShow = () =>
     input: z.object(showFields),
     intent: 'read',
     output,
-    permit: 'public',
+    permit: { scopes: [dispatchScopes.read] },
     resources: [identityStoreResource],
   });

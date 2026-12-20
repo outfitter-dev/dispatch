@@ -9,6 +9,7 @@ import { deriveMcpTools } from '@ontrails/mcp';
 import { app } from '../src/app.js';
 import { mcpTrailAllowlist } from '../src/mcp-boundary.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
+import { operatorPermit } from './operator-permit-fixture.js';
 
 const directories: string[] = [];
 const envelope = (provider: string) => ({
@@ -35,7 +36,10 @@ describe('observation import surface', () => {
     mkdirSync(nested, { recursive: true });
     const identity = openIdentityStore(':memory:').unwrap();
     try {
-      const options = { resources: { 'store.identity': identity } };
+      const options = {
+        ctx: { permit: operatorPermit },
+        resources: { 'store.identity': identity },
+      };
       for (const parent of [directory, nested]) {
         const path = join(parent, 'capture file.jsonl');
         writeFileSync(path, `${JSON.stringify(envelope('claude'))}\n`, {
@@ -86,7 +90,10 @@ describe('observation import surface', () => {
           app,
           'observation.import',
           { path, provider },
-          { resources: { 'store.identity': identity } }
+          {
+            ctx: { permit: operatorPermit },
+            resources: { 'store.identity': identity },
+          }
         );
         expect(result.isOk()).toBe(true);
         if (result.isOk()) {
@@ -101,7 +108,10 @@ describe('observation import surface', () => {
         app,
         'observation.import',
         { path, provider: 'claude' },
-        { resources: { 'store.identity': identity } }
+        {
+          ctx: { permit: operatorPermit },
+          resources: { 'store.identity': identity },
+        }
       );
       expect(replay.isOk()).toBe(true);
       if (replay.isOk()) {
@@ -116,7 +126,10 @@ describe('observation import surface', () => {
   test('rejects relative paths before creating a host and reports missing files precisely', async () => {
     const identity = openIdentityStore(':memory:').unwrap();
     try {
-      const options = { resources: { 'store.identity': identity } };
+      const options = {
+        ctx: { permit: operatorPermit },
+        resources: { 'store.identity': identity },
+      };
       const relative = await run(
         app,
         'observation.import',

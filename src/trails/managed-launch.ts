@@ -7,6 +7,7 @@ import { createRexManagedLaunchClient } from '../runtime/rex-managed-launch.js';
 import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
 import { identityStoreResource } from '../services/identity.js';
 import { internalError } from '../store/identity/errors.js';
+import { dispatchScopes } from '../permits.js';
 
 const input = z.object({
   canonicalConversationId: z
@@ -123,6 +124,6 @@ export const runtimeAgentLaunch = Trails.trail('runtime.agent.launch', {
       starterWindowId: z.string(),
     }),
   }),
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.runtime] },
   resources: [identityStoreResource],
 });

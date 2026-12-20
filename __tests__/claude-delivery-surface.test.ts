@@ -13,6 +13,7 @@ import { openIdentityStore } from '../src/store/identity/store.js';
 import { messageDeliver } from '../src/trails/message-deliver.js';
 import type { ClaudeChannelBridge } from '../src/providers/claude-channel.js';
 import type { ClaudeChannelMetadata } from '../src/providers/claude-channel-protocol.js';
+import { operatorPermit } from './operator-permit-fixture.js';
 
 const NATIVE_ID = '01a17a2d-2548-76f1-911b-2e25786bd7bf';
 const bridges: ClaudeChannelBridge[] = [];
@@ -119,11 +120,14 @@ describe('Claude message.deliver surface', () => {
     };
 
     const delivered = await executeTrail(messageDeliver, input, {
-      ctx: { env: { DISPATCH_CLAUDE_CHANNEL_SOCKET: socketPath } },
+      ctx: {
+        env: { DISPATCH_CLAUDE_CHANNEL_SOCKET: socketPath },
+        permit: operatorPermit,
+      },
       resources: context.resources,
     });
     const duplicate = await executeTrail(messageDeliver, input, {
-      ctx: { env: {} },
+      ctx: { env: {}, permit: operatorPermit },
       resources: context.resources,
     });
 
@@ -164,7 +168,10 @@ describe('Claude message.deliver surface', () => {
           messageId: context.message.id,
           operatorReference: 'test:invalid-config',
         },
-        { ctx: { env: environment }, resources: context.resources }
+        {
+          ctx: { env: environment, permit: operatorPermit },
+          resources: context.resources,
+        }
       );
 
       expect(result.isErr()).toBe(true);

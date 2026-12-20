@@ -1,5 +1,6 @@
 import { Result, trail } from '@ontrails/core';
 import { z } from 'zod';
+import { dispatchScopes } from '../permits.js';
 
 const systemStatusOutput = z.object({
   implementationStatus: z.literal('local-messaging'),
@@ -46,5 +47,5 @@ export const systemStatus = trail('system.status', {
   input: z.object({}).default({}),
   intent: 'read',
   output: systemStatusOutput,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.read] },
 });

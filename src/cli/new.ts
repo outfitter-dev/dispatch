@@ -11,6 +11,7 @@ import { join, resolve } from 'node:path';
 
 import { executeTrail } from '@ontrails/core';
 
+import { localOperatorPermit } from '../permits.js';
 import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
 import {
   identityStoreResource,
@@ -640,7 +641,10 @@ const launchNewCodex = async (
         const ensured = await executeTrail(
           runtimeWorkspaceEnsure,
           { name: hostName, server: localRexServer },
-          { resources: { [identityStoreResource.id]: identity } }
+          {
+            ctx: { permit: localOperatorPermit('dispatch-new') },
+            resources: { [identityStoreResource.id]: identity },
+          }
         );
         if (ensured.isErr()) {
           process.stderr.write(`${ensured.error.message}\n`);
@@ -651,7 +655,10 @@ const launchNewCodex = async (
     const result = await executeTrail(
       runtimeAgentStart,
       buildCodexStartTrailInput(parsed, host.id),
-      { resources: { [identityStoreResource.id]: identity } }
+      {
+        ctx: { permit: localOperatorPermit('dispatch-new') },
+        resources: { [identityStoreResource.id]: identity },
+      }
     );
     if (result.isErr()) {
       process.stderr.write(`${result.error.message}\n`);

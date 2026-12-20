@@ -17,6 +17,7 @@ import type {
 } from '../src/store/identity/types.js';
 import { ObservationStore } from '../src/store/observations/store.js';
 import type { NativeObservationEnvelope } from '../src/store/observations/types.js';
+import { operatorPermit } from './operator-permit-fixture.js';
 
 const ids = (): Record<IdentityIdKind, string[]> => ({
   ho: ['ho_00000000000000000000000001'],
@@ -51,7 +52,10 @@ const setup = () => {
     host,
     identity,
     observations,
-    options: { resources: { 'store.identity': identity } },
+    options: {
+      ctx: { permit: operatorPermit },
+      resources: { 'store.identity': identity },
+    },
     setNow: (value: string) => {
       now = value;
     },
