@@ -10,6 +10,7 @@
         "description": "Archive a finished agent so it leaves default listings and refuses new messages while staying readable",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"id":"rs_00000000000000000000000001"},"kind":"error","name":"Unknown agent","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"agent.archive","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "agent.archive",
         "idempotent": true,
         "input": {
@@ -36,7 +37,7 @@
           "required": ["archiveReason","archivedAt","changed","id","providerArchive"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:runtime"]},
         "resources": ["provider.archive","store.identity"],
         "surfaces": []
       },
@@ -72,7 +73,17 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:admin\"]}","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"mcp\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"hostId\" added","id":"agent.authorize","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "agent.authorize",
         "idempotent": true,
@@ -128,7 +139,7 @@
           "required": ["authorizedAt","binding","currentAssociationProvesLiveness","nativeIdentityEvidence","operatorReference","processLivenessVerified","rexAssociationVerified"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:admin"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -137,6 +148,7 @@
         "description": "List a bounded snapshot of locally registered agents and evidence-qualified state; archived agents are hidden unless requested",
         "exampleCount": 1,
         "examples": [{"expected":{"agents":[],"nextCursor":null},"input":{},"kind":"success","name":"Empty local inventory","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"agent.list","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "agent.list",
         "input": {
           "properties": {
@@ -256,7 +268,7 @@
           "required": ["agents","nextCursor"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:read"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -287,7 +299,21 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:admin\"]}","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"mcp\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"hostId\" added","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"stationId\" removed","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"hostId\" added","id":"agent.register","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "agent.register",
         "idempotent": true,
@@ -308,7 +334,7 @@
           "required": ["authority","canonicalConversationId","created","hostId","nativeSessionId","profileKey","provider"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:admin"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -317,6 +343,7 @@
         "description": "Show one exact local agent identity, native scope, binding, and observation state",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"id":"rs_00000000000000000000000001"},"kind":"error","name":"Unknown agent","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"agent.show","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "agent.show",
         "input": {"properties":{"id":{"description":"Exact canonical agent conversation ID","type":"string"}},"required":["id"],"type":"object"},
         "intent": "read",
@@ -425,7 +452,7 @@
           "required": ["agent"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:read"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -434,6 +461,7 @@
         "description": "Restore an archived agent to default listings and allow messages again",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"id":"rs_00000000000000000000000001"},"kind":"error","name":"Unknown agent","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"agent.unarchive","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "agent.unarchive",
         "idempotent": true,
         "input": {"properties":{"id":{"description":"Exact canonical agent conversation ID","type":"string"},"syncProvider":{"default":true,"description":"Mirror the change into the provider-native history when supported","type":"boolean"}},"required":["id"],"type":"object"},
@@ -451,7 +479,7 @@
           "required": ["archiveReason","archivedAt","changed","id","providerArchive"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:runtime"]},
         "resources": ["provider.archive","store.identity"],
         "surfaces": []
       },
@@ -460,6 +488,7 @@
         "description": "Record bounded operator reconciliation evidence for an attempt",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"actorId":"rs_00000000000000000000000001","operatorReference":"operator/example","attemptId":"missing","result":"unknown"},"kind":"error","name":"Missing local actor","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:message\"]}","id":"attempt.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "attempt.reconcile",
         "input": {
           "properties": {
@@ -473,7 +502,7 @@
         },
         "kind": "trail",
         "output": {"properties":{"recorded":{"const":true}},"required":["recorded"],"type":"object"},
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:message"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -482,6 +511,7 @@
         "description": "Record an explicit operator disposition allowing retry when no consumed evidence exists",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"actorId":"rs_00000000000000000000000001","operatorReference":"operator/example","attemptId":"missing"},"kind":"error","name":"Missing local actor","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:message\"]}","id":"attempt.retry-allow","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "attempt.retry-allow",
         "input": {
           "properties": {"actorId":{"description":"Logical actor ID for this operation","type":"string"},"attemptId":{"description":"Delivery attempt ID","type":"string"},"operatorReference":{"description":"Bounded local operator evidence reference","type":"string"}},
@@ -490,7 +520,7 @@
         },
         "kind": "trail",
         "output": {"properties":{"recorded":{"const":true}},"required":["recorded"],"type":"object"},
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:message"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -499,6 +529,7 @@
         "description": "Show a delivery attempt with notification-claim, reconciliation, and retry-disposition evidence",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"actorId":"rs_00000000000000000000000001","operatorReference":"operator/example","attemptId":"missing"},"kind":"error","name":"Missing local actor","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"attempt.show","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "attempt.show",
         "input": {
           "properties": {
@@ -564,7 +595,7 @@
           "required": ["attempt","evidence"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:read"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -573,6 +604,7 @@
         "description": "List a bounded fixed-snapshot event timeline for one exact local agent",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"agentId":"rs_00000000000000000000000001"},"kind":"error","name":"Unknown agent timeline","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"event.list","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "event.list",
         "input": {
           "properties": {
@@ -615,7 +647,7 @@
           "required": ["events","nextCursor","throughSequence"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:read"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -624,6 +656,7 @@
         "description": "Wait up to a bounded check-in timeout for an agent or its owned children to reach exact lifecycle states (completion_seq-aware)",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"agentId":"rs_00000000000000000000000001","timeoutMs":50,"until":["done","blocked","exited"]},"kind":"error","name":"Unknown agent wait","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"event.wait","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "event.wait",
         "input": {
           "properties": {
@@ -706,7 +739,7 @@
           "required": ["children","elapsedMs","matched","mode","target","timedOut","until"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:read"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -721,14 +754,20 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:admin\"]}","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"mcp\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"host.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "host.ensure",
         "idempotent": true,
         "input": {"properties":{"name":{"default":"local","description":"Local host name containing 1-80 characters","type":"string"}},"type":"object"},
         "kind": "trail",
         "output": {"properties":{"createdAt":{"type":"string"},"id":{"type":"string"},"name":{"type":"string"}},"required":["createdAt","id","name"],"type":"object"},
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:admin"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -737,6 +776,7 @@
         "description": "List a bounded page from one actor inbox as a local operator",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"actorId":"rs_00000000000000000000000001","operatorReference":"operator/example"},"kind":"error","name":"Missing local actor","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"inbox.list","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "inbox.list",
         "input": {
           "properties": {
@@ -780,7 +820,7 @@
           "required": ["messages","nextCursor"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:read"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -789,6 +829,7 @@
         "description": "Acknowledge a message as an explicit local operator",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"actorId":"rs_00000000000000000000000001","messageId":"missing","operatorReference":"operator/example"},"kind":"error","name":"Missing local actor","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:message\"]}","id":"message.ack","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "message.ack",
         "input": {
           "properties": {"actorId":{"description":"Logical actor ID for this operation","type":"string"},"messageId":{"description":"Message ID","type":"string"},"operatorReference":{"description":"Bounded local operator evidence reference","type":"string"}},
@@ -816,7 +857,7 @@
           "required": ["fact"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:message"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -825,6 +866,7 @@
         "description": "List a bounded page of delivery attempts for an actor-owned message",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"actorId":"rs_00000000000000000000000001","operatorReference":"operator/example","messageId":"missing"},"kind":"error","name":"Missing local actor","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"message.attempts","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "message.attempts",
         "input": {
           "properties": {
@@ -871,7 +913,7 @@
           "required": ["attempts","nextCursor"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:read"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -898,7 +940,17 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"localStationId\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"localHostId\" added","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"localHostId\" added","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:message\"]}","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"localStationId\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"localHostId\" added","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"mcp\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"localStationId\" removed","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"localHostId\" added","id":"message.deliver","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "message.deliver",
         "input": {
@@ -935,7 +987,7 @@
           "required": ["acceptedNativeMessageId","acceptedReceiptId","attemptScope","bindingGeneration","id","idempotencyKey","messageId","profileKey","provider","reservedAt","status","submissionStartedAt","targetActorId","targetNativeConversationId","terminalEvidence","unknownReason"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:message"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -944,6 +996,7 @@
         "description": "Record a read fact as an explicit local operator",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"actorId":"rs_00000000000000000000000001","messageId":"missing","operatorReference":"operator/example"},"kind":"error","name":"Missing local actor","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:message\"]}","id":"message.read","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "message.read",
         "input": {
           "properties": {"actorId":{"description":"Logical actor ID for this operation","type":"string"},"messageId":{"description":"Message ID","type":"string"},"operatorReference":{"description":"Bounded local operator evidence reference","type":"string"}},
@@ -971,7 +1024,7 @@
           "required": ["fact"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:message"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -980,6 +1033,7 @@
         "description": "Reply to an actor-owned message as an explicit local operator",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"actorId":"rs_00000000000000000000000001","body":"Response","idempotencyKey":"example-reply","messageId":"missing","operatorReference":"operator/example"},"kind":"error","name":"Missing local actor","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:message\"]}","id":"message.reply","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "message.reply",
         "input": {
           "properties": {
@@ -1020,7 +1074,7 @@
           "required": ["message"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:message"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1037,6 +1091,7 @@
             "provenance": {"source":"trail.examples"}
           }
         ],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:message\"]}","id":"message.send","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "message.send",
         "input": {
           "properties": {
@@ -1078,7 +1133,7 @@
           "required": ["message"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:message"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1087,6 +1142,7 @@
         "description": "Show one actor-owned message and a bounded fact page",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"actorId":"rs_00000000000000000000000001","messageId":"missing","operatorReference":"operator/example"},"kind":"error","name":"Missing local actor","provenance":{"source":"trail.examples"}}],
+        "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"message.show","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "message.show",
         "input": {
           "properties": {
@@ -1144,7 +1200,7 @@
           "required": ["facts","message","nextAfterFactId"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:read"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1155,7 +1211,10 @@
         "examples": [{"error":"NotFoundError","input":{"path":"/nonexistent-dispatch-next-capture.jsonl","provider":"claude"},"kind":"error","name":"Missing capture file","provenance":{"source":"trail.examples"}}],
         "forces": [
           {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Optional input field \"host\" added","id":"observation.import","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"station\" removed","id":"observation.import","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-09T16:45:18.849Z","change":"modified","detail":"Input field \"station\" removed","id":"observation.import","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"observation.import","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"station\" removed","id":"observation.import","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Optional input field \"host\" added","id":"observation.import","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "observation.import",
         "input": {
@@ -1185,7 +1244,7 @@
           "required": ["bytesRead","cursorOffset","gaps","generation","observations","replayed","resetReason","skipped","sourceId","trailingBytes"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:runtime"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1203,7 +1262,16 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.attach","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.attach",
         "input": {
@@ -1236,7 +1304,7 @@
           "required": ["action","blockId","layerId","layerState","sessionId","windowId"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:runtime"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1253,7 +1321,16 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.detach","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.detach",
         "idempotent": true,
@@ -1272,7 +1349,7 @@
           "required": ["action","blockId","layerId","sessionId","windowId"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:runtime"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1289,7 +1366,16 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.focus","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.focus",
         "idempotent": true,
@@ -1328,7 +1414,7 @@
           "required": ["blockId","clientSurface","layerId","restoredLayer","sessionId","windowId"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:runtime"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1351,7 +1437,22 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Description updated","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Description updated","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"hostId\" added","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"stationId\" removed","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.launch","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.launch",
         "idempotent": true,
@@ -1397,7 +1498,7 @@
           "required": ["canonicalConversationId","created","cwd","generation","hostId","nativeSessionId","profileKey","provider","runtime","workspace"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:runtime"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1414,7 +1515,16 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Optional input field \"hostId\" added","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Optional input field \"hostId\" added","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Optional input field \"hostId\" added","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Optional input field \"hostId\" added","id":"runtime.agent.output","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.output",
         "input": {
@@ -1445,7 +1555,7 @@
             }
           ]
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:read"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1466,7 +1576,20 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"hostId\" added","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"stationId\" removed","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.start","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.start",
         "idempotent": true,
@@ -1514,7 +1637,7 @@
           "required": ["artifactPath","blockId","canonicalConversationId","created","cwd","firstMessageSent","generation","hostId","launchToken","layerId","mode","nativeSessionId","outliveParent","parentConversationId","placement","processGeneration","processPid","readiness","windowId"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:runtime"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1531,7 +1654,16 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"hostId\" added","id":"runtime.agent.stop","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.agent.stop",
         "input": {
@@ -1575,7 +1707,7 @@
           "required": ["action","archiveError","archived","armed","blockId","childrenStopped","confirmedAbsent","conversationId","exitMethod","historyPreserved","providerArchive","sessionId","tombstoned"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:runtime"]},
         "resources": ["provider.archive","store.identity"],
         "surfaces": []
       },
@@ -1597,7 +1729,21 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"mcp\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"hostId\" added","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"stationId\" removed","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"hostId\" added","id":"runtime.antigravity.launch","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.antigravity.launch",
         "idempotent": true,
@@ -1628,7 +1774,7 @@
           "required": ["hostId","name","cwd","executable","id","nativeSessionId","profile","provider","state","created"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:runtime"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1650,7 +1796,21 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"mcp\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"hostId\" added","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"stationId\" removed","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"hostId\" added","id":"runtime.antigravity.status","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.antigravity.status",
         "input": {"properties":{"hostId":{"description":"Exact Dispatch host ID","type":"string"},"name":{"description":"Name within this Dispatch host","type":"string"}},"required":["hostId","name"],"type":"object"},
@@ -1671,7 +1831,7 @@
           "required": ["hostId","name","cwd","executable","id","nativeSessionId","profile","provider","state"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:read"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1685,7 +1845,13 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:admin\"]}","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"mcp\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.claude-project.enroll","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.claude-project.enroll",
         "input": {
@@ -1720,7 +1886,7 @@
           "required": ["bindingGeneration","conversationId","hostId","nativeSessionId","operatorReference","projectId","role","state","threadId","verifiedAt"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:admin"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1734,7 +1900,13 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"jsonRpc\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"mcp\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.claude-project.show","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.claude-project.show",
         "input": {"properties":{"conversationId":{"type":"string"}},"required":["conversationId"],"type":"object"},
@@ -1756,7 +1928,7 @@
           "required": ["bindingGeneration","conversationId","hostId","nativeSessionId","operatorReference","projectId","role","state","threadId","verifiedAt"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:read"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1773,7 +1945,16 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"library\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.activity","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.workspace.activity",
         "input": {"properties":{"hostId":{"description":"Host with a Dispatch-owned Rex workspace","type":"string"}},"required":["hostId"],"type":"object"},
@@ -1842,7 +2023,7 @@
           "required": ["agents","partial"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:read"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1862,7 +2043,19 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Description updated","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Description updated","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"mcp\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Description updated","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"hostId\" added","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"stationId\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.workspace.ensure",
         "idempotent": true,
@@ -1877,7 +2070,7 @@
           "required": ["created","hostId","instanceId","server","sessionId","sessionLabel","starterBlockId","starterWindowId"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:runtime"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1895,7 +2088,17 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"mcp\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.jump","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.workspace.jump",
         "input": {
@@ -1910,7 +2113,7 @@
         },
         "kind": "trail",
         "output": {"properties":{"blockId":{"type":"string"},"windowId":{"type":"string"}},"required":["blockId","windowId"],"type":"object"},
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:runtime"]},
         "resources": ["store.identity"],
         "surfaces": []
       },
@@ -1928,7 +2131,17 @@
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"mcp\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Allowed surface \"tui\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-19T21:48:18.331Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Input field \"stationId\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"mcp\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Input field \"stationId\" removed","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Required input field \"hostId\" added","id":"runtime.workspace.reconcile","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.workspace.reconcile",
         "idempotent": true,
@@ -2003,7 +2216,7 @@
           "required": ["providerArchives","recentClosures","sweeps"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:runtime"]},
         "resources": ["provider.archive","store.identity"],
         "surfaces": []
       },
@@ -2038,7 +2251,40 @@
             "kind": "trail",
             "severity": "breaking",
             "source": "trails compile --force"
-          }
+          },
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"system.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Description updated","id":"system.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {
+            "acceptedAt": "2026-12-20T13:03:38.311Z",
+            "change": "modified",
+            "detail": "Force event removed: modified Output field \"implementationStatus\" type changed: const(foundation-only) -> const(local-observation)",
+            "id": "system.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Description updated","id":"system.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {
+            "acceptedAt": "2026-12-20T13:03:38.311Z",
+            "change": "modified",
+            "detail": "Force event removed: modified Force event removed: modified Output field \"implementationStatus\" type changed: const(foundation-only) -> const(local-observation)",
+            "id": "system.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"agentRuntimeAvailable\" removed","id":"system.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {
+            "acceptedAt": "2026-12-20T13:03:38.311Z",
+            "change": "modified",
+            "detail": "Force event removed: modified Output field \"implementationStatus\" type changed: const(local-observation) -> const(local-messaging)",
+            "id": "system.status",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"nativeRoutes\" added","id":"system.status","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Output field \"runtimeOwnership\" added","id":"system.status","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "system.status",
         "input": {"default":{},"properties":{},"type":"object"},
@@ -2054,7 +2300,7 @@
           "required": ["implementationStatus","nativeRoutes","runtimeOwnership","service"],
           "type": "object"
         },
-        "permit": "public",
+        "permit": {"scopes":["dispatch:local:read"]},
         "surfaces": []
       }
     ],
@@ -2985,6 +3231,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "344138f9aaaf4395fcdf3141e0c0d8ed19b60a89f7c2a6333f751c4b48217bec",
+  "topoGraphHash": "0b22a71cf74a05f6d537e12a80fc1a80de624a58056390e45683ba48741a1ec8",
   "version": 5
 }

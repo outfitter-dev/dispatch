@@ -2,6 +2,7 @@ import * as Trails from '@ontrails/core';
 import { z } from 'zod';
 
 import { ACTOR_MCP_CONTEXT_KEY } from './messaging/context.js';
+import { actorPermit } from './permits.js';
 import {
   resolveActorByLaunchToken,
   waitWithPolling,
@@ -112,6 +113,7 @@ export const createActorMcpBoundary = (
       Trails.createTrailContext({
         env,
         extensions: { [ACTOR_MCP_CONTEXT_KEY]: actor },
+        permit: actorPermit('dispatch-actor-mcp'),
       }),
     include: ackMessage === undefined ? ACTOR_MCP_TRAIL_IDS : ['message.ack'],
   });
@@ -134,7 +136,13 @@ export const createManagedActorMcpBoundary = (
         const resolved = createActorMcpBoundary(env, { identity: store });
         return resolved.isOk() ? resolved.value : null;
       }, readinessWaitMs);
-      return boundary?.createContext() ?? Trails.createTrailContext({ env });
+      return (
+        boundary?.createContext() ??
+        Trails.createTrailContext({
+          env,
+          permit: actorPermit('dispatch-actor-mcp'),
+        })
+      );
     } finally {
       if (identity === undefined) {
         store.close();

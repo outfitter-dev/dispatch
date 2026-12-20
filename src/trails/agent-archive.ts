@@ -11,6 +11,7 @@ import { identityStoreResource } from '../services/identity.js';
 import { maxArchiveReasonLength } from '../store/identity/archive.js';
 import { internalError } from '../store/identity/errors.js';
 import type { ConversationArchive } from '../store/identity/types.js';
+import { dispatchScopes } from '../permits.js';
 
 const conversationIdSchema = z
   .string()
@@ -161,7 +162,7 @@ export const agentArchive = Trails.trail('agent.archive', {
   }),
   intent: 'write',
   output: agentArchiveOutputSchema,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.runtime] },
   resources: [identityStoreResource, providerArchiveResource],
 });
 
@@ -183,6 +184,6 @@ export const agentUnarchive = Trails.trail('agent.unarchive', {
   }),
   intent: 'write',
   output: agentArchiveOutputSchema,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.runtime] },
   resources: [identityStoreResource, providerArchiveResource],
 });

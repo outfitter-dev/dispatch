@@ -17,6 +17,7 @@ import { deliverClaudeProjectMessage } from '../src/delivery/claude-project.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { createInboxStore } from '../src/store/inbox/store.js';
 import type { IdentityStore } from '../src/store/identity/store.js';
+import { operatorPermit } from './operator-permit-fixture.js';
 
 const stores: IdentityStore[] = [];
 const directories: string[] = [];
@@ -337,7 +338,10 @@ test('normal message.deliver entry point selects the enrolled native cloud profi
       operatorReference: 'test/surface',
     },
     {
-      ctx: { env: { DISPATCH_CLAUDE_PATH: executable } },
+      ctx: {
+        env: { DISPATCH_CLAUDE_PATH: executable },
+        permit: operatorPermit,
+      },
       resources: { [identityStoreResource.id]: f.identity },
     }
   );
@@ -354,7 +358,10 @@ test('normal message.deliver entry point selects the enrolled native cloud profi
       operatorReference: 'test/surface',
     },
     {
-      ctx: { env: { DISPATCH_CLAUDE_PATH: '/missing/claude' } },
+      ctx: {
+        env: { DISPATCH_CLAUDE_PATH: '/missing/claude' },
+        permit: operatorPermit,
+      },
       resources: { [identityStoreResource.id]: f.identity },
     }
   );
@@ -377,7 +384,7 @@ test('enrollment cannot be called through the MCP surface', async () => {
       threadId: f.target.threadId ?? '',
     },
     {
-      ctx: { extensions: { [SURFACE_KEY]: 'mcp' } },
+      ctx: { extensions: { [SURFACE_KEY]: 'mcp' }, permit: operatorPermit },
       resources: { [identityStoreResource.id]: f.identity },
     }
   );

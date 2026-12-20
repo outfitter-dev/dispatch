@@ -10,6 +10,7 @@ import type { HookFileImportSummary } from '../ingress/hook-file.js';
 import { identityStoreResource } from '../services/identity.js';
 import { observationStoreFrom } from '../services/observations.js';
 import type { ObservationStore } from '../store/observations/store.js';
+import { dispatchScopes } from '../permits.js';
 
 export const observationImport = trail('observation.import', {
   description:
@@ -80,6 +81,6 @@ export const observationImport = trail('observation.import', {
     sourceId: z.number(),
     trailingBytes: z.number(),
   }),
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.runtime] },
   resources: [identityStoreResource],
 });

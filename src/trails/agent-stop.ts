@@ -17,6 +17,7 @@ import { providerArchiveResource } from '../providers/archive.js';
 import { identityStoreResource } from '../services/identity.js';
 import { observationStoreFrom } from '../services/observations.js';
 import { internalError } from '../store/identity/errors.js';
+import { dispatchScopes } from '../permits.js';
 
 const hostIdSchema = z
   .string()
@@ -153,6 +154,6 @@ export const runtimeAgentStop = Trails.trail('runtime.agent.stop', {
   input: stopInput,
   intent: 'write',
   output: stopOutput,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.runtime] },
   resources: [identityStoreResource, providerArchiveResource],
 });

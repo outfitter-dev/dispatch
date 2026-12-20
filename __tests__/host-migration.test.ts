@@ -19,6 +19,7 @@ import { normalizeLegacyStationIntentJson } from '../src/store/identity/host-mig
 import { validateIdentityId } from '../src/store/identity/ids.js';
 import { IdentityStore } from '../src/store/identity/store.js';
 import { agentRegister } from '../src/trails/agent-admin.js';
+import { operatorPermit } from './operator-permit-fixture.js';
 
 const tempDirs: string[] = [];
 
@@ -224,7 +225,10 @@ describe('Migration 9: station-to-host schema migration (DIS-160)', () => {
           profileKey: 'default',
           provider: 'codex',
         },
-        { resources: { [identityStoreResource.id]: store } }
+        {
+          ctx: { permit: operatorPermit },
+          resources: { [identityStoreResource.id]: store },
+        }
       );
       expect(registered.isOk()).toBe(true);
     } finally {

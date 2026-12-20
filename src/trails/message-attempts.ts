@@ -22,6 +22,7 @@ import type {
   AttemptEvidencePage,
   DeliveryAttempt,
 } from '../store/inbox/index.js';
+import { dispatchScopes } from '../permits.js';
 
 const missingActorExample = {
   actorId: 'rs_00000000000000000000000001',
@@ -73,7 +74,7 @@ export const messageAttempts = trail('message.attempts', {
     attempts: z.array(attemptSchema),
     nextCursor: z.string().nullable(),
   }),
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.read] },
   resources: [identityStoreResource],
 });
 
@@ -131,7 +132,7 @@ export const attemptShow = trail('attempt.show', {
     attempt: attemptSchema,
     evidence: attemptEvidenceSchema,
   }),
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.read] },
   resources: [identityStoreResource],
 });
 
@@ -172,7 +173,7 @@ export const attemptReconcile = trail('attempt.reconcile', {
   }),
   intent: 'write',
   output: z.object({ recorded: z.literal(true) }),
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.message] },
   resources: [identityStoreResource],
 });
 
@@ -207,6 +208,6 @@ export const attemptRetryAllow = trail('attempt.retry-allow', {
   }),
   intent: 'write',
   output: z.object({ recorded: z.literal(true) }),
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.message] },
   resources: [identityStoreResource],
 });

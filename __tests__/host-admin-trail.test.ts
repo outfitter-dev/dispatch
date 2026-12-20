@@ -5,6 +5,8 @@ import { executeTrail, validateInput } from '@ontrails/core';
 import { identityStoreResource } from '../src/services/identity.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { hostEnsure } from '../src/trails/host-admin.js';
+import { operatorPermit } from './operator-permit-fixture.js';
+import { dispatchScopes } from '../src/permits.js';
 
 describe('host admin trail', () => {
   test('declares an idempotent CLI-only public write contract', () => {
@@ -12,7 +14,7 @@ describe('host admin trail', () => {
     expect(hostEnsure.intent).toBe('write');
     expect(hostEnsure.idempotent).toBe(true);
     expect(hostEnsure.allowedSurfaces).toEqual(['cli']);
-    expect(hostEnsure.permit).toBe('public');
+    expect(hostEnsure.permit).toEqual({ scopes: [dispatchScopes.admin] });
     expect(hostEnsure.resources).toEqual([identityStoreResource]);
   });
 
@@ -20,8 +22,22 @@ describe('host admin trail', () => {
     const identity = openIdentityStore(':memory:').unwrap();
     const resources = { [identityStoreResource.id]: identity };
 
-    const first = await executeTrail(hostEnsure, {}, { resources });
-    const repeated = await executeTrail(hostEnsure, {}, { resources });
+    const first = await executeTrail(
+      hostEnsure,
+      {},
+      {
+        ctx: { permit: operatorPermit },
+        resources,
+      }
+    );
+    const repeated = await executeTrail(
+      hostEnsure,
+      {},
+      {
+        ctx: { permit: operatorPermit },
+        resources,
+      }
+    );
 
     expect(first.isOk()).toBe(true);
     expect(repeated.isOk()).toBe(true);

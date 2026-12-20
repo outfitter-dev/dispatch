@@ -2,11 +2,12 @@
 
 import { join } from 'node:path';
 
-import { resolveTrailsOverlays } from '@ontrails/core';
+import { createTrailContext, resolveTrailsOverlays } from '@ontrails/core';
 import { devPermitPreset, permitPreset } from '@ontrails/cli';
 import { surface } from '@ontrails/commander';
 
 import * as appModule from '../src/app.js';
+import { localOperatorPermit } from '../src/permits.js';
 import { runDoctorCommand } from '../src/cli/doctor.js';
 import { formatRootHelp, readDispatchVersion } from '../src/cli/help.js';
 import { runNewCommand } from '../src/cli/new.js';
@@ -87,6 +88,8 @@ const { app } = appModule;
 const overlays = resolveTrailsOverlays(appModule, '../src/app.js');
 
 await surface(app, {
+  createContext: () =>
+    createTrailContext({ permit: localOperatorPermit('dispatch-cli') }),
   name: 'dispatch',
   overlays,
   presets: [permitPreset(), devPermitPreset()],

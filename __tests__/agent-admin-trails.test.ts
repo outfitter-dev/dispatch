@@ -9,6 +9,8 @@ import type {
 import { identityStoreResource } from '../src/services/identity.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { agentAuthorize, agentRegister } from '../src/trails/agent-admin.js';
+import { operatorPermit } from './operator-permit-fixture.js';
+import { dispatchScopes } from '../src/permits.js';
 
 const nativeSessionId = '018f1f04-95d1-7b31-b90f-fdfb913ad650';
 
@@ -18,8 +20,12 @@ describe('agent admin trails', () => {
     expect(agentAuthorize.id).toBe('agent.authorize');
     expect(agentRegister.intent).toBe('write');
     expect(agentAuthorize.intent).toBe('write');
-    expect(agentRegister.permit).toBe('public');
-    expect(agentAuthorize.permit).toBe('public');
+    expect(agentRegister.permit).toEqual({
+      scopes: [dispatchScopes.admin],
+    });
+    expect(agentAuthorize.permit).toEqual({
+      scopes: [dispatchScopes.admin],
+    });
     expect(agentRegister.resources).toEqual([identityStoreResource]);
     expect(agentAuthorize.resources).toEqual([identityStoreResource]);
   });
@@ -36,6 +42,7 @@ describe('agent admin trails', () => {
       provider: 'codex',
     };
     const registered = await executeTrail(agentRegister, registrationInput, {
+      ctx: { permit: operatorPermit },
       resources,
     });
     expect(registered.isOk()).toBe(true);
@@ -61,6 +68,7 @@ describe('agent admin trails', () => {
       provider: 'codex',
     } satisfies AuthorizeAgentInput;
     const authorized = await executeTrail(agentAuthorize, authorizationInput, {
+      ctx: { permit: operatorPermit },
       resources,
     });
     expect(authorized.isOk()).toBe(true);

@@ -12,6 +12,7 @@ import {
 import { identityStoreResource } from '../services/identity.js';
 import { inboxServicesFrom } from '../services/inbox.js';
 import type { AddressedMessage } from '../store/inbox/index.js';
+import { dispatchScopes } from '../permits.js';
 
 const listFields = {
   after: z.string().min(1).optional().describe('Prior message ID cursor'),
@@ -63,7 +64,7 @@ export const inboxList = trail('inbox.list', {
   input: z.object({ ...operatorActorInput, ...listFields }),
   intent: 'read',
   output,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.read] },
   resources: [identityStoreResource],
 });
 
@@ -92,6 +93,6 @@ export const createActorInboxList = () =>
     input: z.object(listFields),
     intent: 'read',
     output,
-    permit: 'public',
+    permit: { scopes: [dispatchScopes.read] },
     resources: [identityStoreResource],
   });

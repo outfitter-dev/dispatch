@@ -7,6 +7,7 @@ import { eventListOutputSchema } from '../inspection/schemas.js';
 import type { EventListOutput } from '../inspection/schemas.js';
 import { identityStoreResource } from '../services/identity.js';
 import { observationStoreFrom } from '../services/observations.js';
+import { dispatchScopes } from '../permits.js';
 
 export const eventList = trail('event.list', {
   description:
@@ -51,6 +52,6 @@ export const eventList = trail('event.list', {
   }),
   intent: 'read',
   output: eventListOutputSchema,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.read] },
   resources: [identityStoreResource],
 });

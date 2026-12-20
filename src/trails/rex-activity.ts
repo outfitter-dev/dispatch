@@ -13,6 +13,7 @@ import {
 import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
 import { identityStoreResource } from '../services/identity.js';
 import { internalError } from '../store/identity/errors.js';
+import { dispatchScopes } from '../permits.js';
 
 const host = z.object({
   hostId: z
@@ -99,7 +100,7 @@ export const runtimeWorkspaceActivity = trail('runtime.workspace.activity', {
   input: host,
   intent: 'read',
   output: activityOutput,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.read] },
   resources: [identityStoreResource],
 });
 
@@ -111,6 +112,6 @@ export const runtimeWorkspaceJump = trail('runtime.workspace.jump', {
   input: jumpInput,
   intent: 'write',
   output: rexFocusReceipt,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.runtime] },
   resources: [identityStoreResource],
 });

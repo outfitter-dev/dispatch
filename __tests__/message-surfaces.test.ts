@@ -4,11 +4,13 @@ import { createCliHarness } from '@ontrails/testing/cli';
 
 import { setupMessaging } from './message-surface-fixture.js';
 import { operatorMessagingApp } from '../src/trails/operator-messaging.js';
+import { operatorPermit } from './operator-permit-fixture.js';
 
 describe('operator messaging trails', () => {
   test('share send, inbox, show, read, reply, and acknowledgment behavior', async () => {
     const context = setupMessaging();
     const cli = createCliHarness({
+      ctx: { permit: operatorPermit },
       graph: operatorMessagingApp,
       resources: { 'store.identity': context.services.identityStore },
     });
@@ -102,6 +104,7 @@ describe('operator attempt evidence', () => {
       .recordUnknown({ attemptId: attempt.id, reason: 'timeout' })
       .unwrap();
     const cli = createCliHarness({
+      ctx: { permit: operatorPermit },
       graph: operatorMessagingApp,
       resources: { 'store.identity': context.services.identityStore },
     });

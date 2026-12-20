@@ -14,6 +14,7 @@ import {
 import { operatorPrincipal, withBoundActor } from '../messaging/context.js';
 import { identityStoreResource } from '../services/identity.js';
 import { inboxServicesFrom } from '../services/inbox.js';
+import { dispatchScopes } from '../permits.js';
 
 const sendFields = {
   activation: activationSchema
@@ -72,7 +73,7 @@ export const messageSend = trail('message.send', {
   input: z.object({ ...operatorActorInput, ...sendFields }),
   intent: 'write',
   output,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.message] },
   resources: [identityStoreResource],
 });
 
@@ -98,6 +99,6 @@ export const createActorMessageSend = () =>
     input: z.object(sendFields),
     intent: 'write',
     output,
-    permit: 'public',
+    permit: { scopes: [dispatchScopes.message] },
     resources: [identityStoreResource],
   });

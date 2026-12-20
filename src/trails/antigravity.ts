@@ -13,6 +13,7 @@ import {
 } from '../runtime/antigravity.js';
 import { identityStoreResource } from '../services/identity.js';
 import { normalizeAlias } from '../store/identity/ids.js';
+import { dispatchScopes } from '../permits.js';
 
 const namedActor = z.object({
   hostId: z
@@ -129,7 +130,7 @@ export const runtimeAntigravityLaunch = Trails.trail(
     input: launchInput,
     intent: 'write',
     output: launchOutput,
-    permit: 'public',
+    permit: { scopes: [dispatchScopes.runtime] },
     resources: [identityStoreResource],
   }
 );
@@ -154,7 +155,7 @@ export const runtimeAntigravityStatus = Trails.trail(
     input: namedActor,
     intent: 'read',
     output: enrollment,
-    permit: 'public',
+    permit: { scopes: [dispatchScopes.read] },
     resources: [identityStoreResource],
   }
 );

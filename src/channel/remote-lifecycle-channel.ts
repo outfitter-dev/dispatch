@@ -10,6 +10,7 @@ import type { DispatchLifecycleEvent } from '../daemon/worker-daemon.js';
 import { isLoopbackBindHostname } from '../http/operator-mcp.js';
 import { formatLifecycleChannelNotification } from './lifecycle-channel.js';
 import type { ClaudeLifecycleChannelNotification } from './lifecycle-channel.js';
+import { localOperatorPermit } from '../permits.js';
 
 export const REMOTE_EVENT_WAIT_TOOL_NAME = deriveMcpToolName(
   'dispatch-next',
@@ -639,6 +640,10 @@ export const createRemoteClaudeLifecycleChannel = (
     try {
       connection = await connectFn(() => {
         const instance = createServer(appModule.app, {
+          createContext: () =>
+            Trails.createTrailContext({
+              permit: localOperatorPermit('dispatch-remote-lifecycle-channel'),
+            }),
           description: observeOnly
             ? REMOTE_CLAUDE_LIFECYCLE_CHANNEL_OBSERVE_ONLY_INSTRUCTIONS
             : REMOTE_CLAUDE_LIFECYCLE_CHANNEL_INSTRUCTIONS,

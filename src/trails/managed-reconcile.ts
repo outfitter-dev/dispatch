@@ -16,6 +16,7 @@ import { reconcileProviderArchives } from '../runtime/conversation-archive.js';
 import type { ProviderArchiveReconciliation } from '../runtime/conversation-archive.js';
 import { identityStoreResource } from '../services/identity.js';
 import { internalError } from '../store/identity/errors.js';
+import { dispatchScopes } from '../permits.js';
 
 const input = z.object({
   hostId: z
@@ -135,7 +136,7 @@ export const runtimeWorkspaceReconcile = Trails.trail(
         })
       ),
     }),
-    permit: 'public',
+    permit: { scopes: [dispatchScopes.runtime] },
     resources: [identityStoreResource, providerArchiveResource],
   }
 );

@@ -10,6 +10,7 @@ import type {
 import { mcpTrailAllowlist } from '../mcp-boundary.js';
 import { identityStoreResource } from '../services/identity.js';
 import type { IdentityStore } from '../store/identity/store.js';
+import { localOperatorPermit } from '../permits.js';
 
 export const CLAUDE_LIFECYCLE_CHANNEL_INSTRUCTIONS =
   'Opt-in local Dispatch Next lifecycle channel for interactive Claude Code sessions enabled with --dangerously-load-development-channels. Emits notifications/claude/channel wakes for Dispatch worker transitions; use Dispatch MCP tools or event.wait to inspect and act on workers.';
@@ -137,6 +138,10 @@ export const createClaudeLifecycleChannelShim = (
     try {
       connection = await connectFn(() => {
         const instance = createServer(appModule.app, {
+          createContext: () =>
+            Trails.createTrailContext({
+              permit: localOperatorPermit('dispatch-lifecycle-channel'),
+            }),
           description: observeOnly
             ? CLAUDE_LIFECYCLE_CHANNEL_OBSERVE_ONLY_INSTRUCTIONS
             : CLAUDE_LIFECYCLE_CHANNEL_INSTRUCTIONS,

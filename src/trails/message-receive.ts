@@ -19,6 +19,7 @@ import {
 } from '../messaging/schemas.js';
 import { identityStoreResource } from '../services/identity.js';
 import { inboxServicesFrom } from '../services/inbox.js';
+import { dispatchScopes } from '../permits.js';
 
 const factFields = { messageId: messageIdInput };
 const factOutput = z.object({ fact: factSchema });
@@ -71,7 +72,7 @@ const operatorFactTrail = (id: 'message.ack' | 'message.read') =>
     intent: 'write',
     meta: { correspondenceFact: id === 'message.read' ? 'read' : 'ack' },
     output: factOutput,
-    permit: 'public',
+    permit: { scopes: [dispatchScopes.message] },
     resources: [identityStoreResource],
   });
 
@@ -110,7 +111,7 @@ const actorFactTrail = (id: 'message.ack' | 'message.read') =>
     intent: 'write',
     meta: { correspondenceFact: id === 'message.read' ? 'read' : 'ack' },
     output: factOutput,
-    permit: 'public',
+    permit: { scopes: [dispatchScopes.message] },
     resources: [identityStoreResource],
   });
 
@@ -155,7 +156,7 @@ export const messageReply = trail('message.reply', {
   input: z.object({ ...operatorActorInput, ...replyFields }),
   intent: 'write',
   output: replyOutput,
-  permit: 'public',
+  permit: { scopes: [dispatchScopes.message] },
   resources: [identityStoreResource],
 });
 
@@ -181,6 +182,6 @@ export const createActorMessageReply = () =>
     input: z.object(replyFields),
     intent: 'write',
     output: replyOutput,
-    permit: 'public',
+    permit: { scopes: [dispatchScopes.message] },
     resources: [identityStoreResource],
   });

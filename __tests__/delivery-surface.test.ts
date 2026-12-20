@@ -17,6 +17,8 @@ import { identityStoreResource } from '../src/services/identity.js';
 import { createInboxServices } from '../src/services/inbox.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { messageDeliver } from '../src/trails/message-deliver.js';
+import { operatorPermit } from './operator-permit-fixture.js';
+import { dispatchScopes } from '../src/permits.js';
 
 const THREAD_ID = '01a17a2d-2548-76f1-911b-2e25786bd7bf';
 const QUEUE_ID = '01a17a2d-7312-71f2-bb72-407e357b67af';
@@ -107,7 +109,9 @@ describe('message.deliver surface', () => {
   test('declares a CLI-only public write contract without provider controls', () => {
     expect(messageDeliver.id).toBe('message.deliver');
     expect(messageDeliver.intent).toBe('write');
-    expect(messageDeliver.permit).toBe('public');
+    expect(messageDeliver.permit).toEqual({
+      scopes: [dispatchScopes.message],
+    });
     expect(messageDeliver.allowedSurfaces).toEqual(['cli']);
     expect(messageDeliver.resources).toEqual([identityStoreResource]);
     expect(Object.keys(messageDeliver.input.shape).toSorted()).toEqual([
@@ -133,7 +137,10 @@ describe('message.deliver surface', () => {
         operatorReference: 'test:delivery',
       },
       {
-        ctx: { env: { DISPATCH_CODEX_PATH: context.executable } },
+        ctx: {
+          env: { DISPATCH_CODEX_PATH: context.executable },
+          permit: operatorPermit,
+        },
         resources: context.resources,
       }
     );
@@ -158,7 +165,10 @@ describe('message.deliver surface', () => {
       operatorReference: 'test:delivery',
     };
     const outsider = await executeTrail(messageDeliver, input, {
-      ctx: { env: { DISPATCH_CODEX_PATH: context.executable } },
+      ctx: {
+        env: { DISPATCH_CODEX_PATH: context.executable },
+        permit: operatorPermit,
+      },
       resources: context.resources,
     });
     expect(outsider.isErr()).toBe(true);
@@ -170,6 +180,7 @@ describe('message.deliver surface', () => {
         ctx: {
           env: { DISPATCH_CODEX_PATH: context.executable },
           extensions: { [SURFACE_KEY]: 'mcp' },
+          permit: operatorPermit,
         },
         resources: context.resources,
       }

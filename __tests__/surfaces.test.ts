@@ -8,6 +8,7 @@ import { app } from '../src/app.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { systemStatus } from '../src/trails/system-status.js';
 import { agentList } from '../src/trails/agent-read.js';
+import { operatorPermit } from './operator-permit-fixture.js';
 
 const expectedStatus = {
   implementationStatus: 'local-messaging',
@@ -21,8 +22,14 @@ const expectedStatus = {
 
 describe('system.status surface parity', () => {
   test('returns the same implemented-route status through CLI and MCP', async () => {
-    const cli = createCliHarness({ graph: app });
-    const mcp = createMcpHarness({ graph: app });
+    const cli = createCliHarness({
+      ctx: { permit: operatorPermit },
+      graph: app,
+    });
+    const mcp = createMcpHarness({
+      extra: { permit: operatorPermit },
+      graph: app,
+    });
 
     const cliResult = await cli.run('system status');
     const mcpResult = await mcp.callTool(
@@ -43,8 +50,16 @@ describe('inspection surface parity', () => {
     const identity = openIdentityStore(':memory:').unwrap();
     const resources = { 'store.identity': identity };
     try {
-      const cli = createCliHarness({ graph: app, resources });
-      const mcp = createMcpHarness({ graph: app, resources });
+      const cli = createCliHarness({
+        ctx: { permit: operatorPermit },
+        graph: app,
+        resources,
+      });
+      const mcp = createMcpHarness({
+        extra: { permit: operatorPermit },
+        graph: app,
+        resources,
+      });
       const cliResult = await cli.run('agent list --limit 5');
       const mcpResult = await mcp.callTool(
         deriveToolName(app.name, agentList.id),
