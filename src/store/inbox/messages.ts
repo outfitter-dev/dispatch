@@ -4,7 +4,7 @@ import * as Trails from '@ontrails/core';
 
 import { internalError } from '../identity/errors.js';
 import type { IdentityStore } from '../identity/store.js';
-import type { NativeKey } from '../identity/types.js';
+import type { NativeKey, RuntimeBinding } from '../identity/types.js';
 import { transactionResult } from '../identity/transaction.js';
 import type { FactRow, MessageAdmissionRow, MessageRow } from './records.js';
 import { factFromRow, messageFromRow, messageSelect } from './records.js';
@@ -58,6 +58,15 @@ const verifyExpectedBindingGeneration = (
   }
   return binding;
 };
+
+/**
+ * An ended binding still names the native conversation, but it grants no
+ * delivery authority and its generation can never be reserved again.
+ */
+const liveBindingOrNull = (
+  binding: RuntimeBinding | null
+): RuntimeBinding | null =>
+  binding !== null && binding.endedAt === null ? binding : null;
 
 export class MessageRepository {
   private readonly database: Database;
@@ -303,6 +312,7 @@ export class MessageRepository {
       return verifiedBinding;
     }
     const currentBinding = verifiedBinding.value;
+    const liveBinding = liveBindingOrNull(currentBinding);
     const nativeKey = this.nativeKey(recipient.value.id, currentBinding);
     if (nativeKey === null) {
       return Trails.Result.err(
@@ -317,8 +327,8 @@ export class MessageRepository {
       id: this.dependencies.messageIdGenerator(),
       idempotencyKey: key.value,
       recipientActorId: recipient.value.id,
-      recipientAuthority: currentBinding?.authority ?? null,
-      recipientBindingGeneration: currentBinding?.generation ?? null,
+      recipientAuthority: liveBinding?.authority ?? null,
+      recipientBindingGeneration: liveBinding?.generation ?? null,
       recipientNativeConversationId: nativeKey.nativeConversationId,
       recipientProfileKey: nativeKey.profileKey,
       recipientProvider: nativeKey.provider,

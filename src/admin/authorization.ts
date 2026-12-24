@@ -84,28 +84,33 @@ const bindingInput = (
   input: AuthorizeAgentInput,
   current: RuntimeBinding | null,
   renewGeneration: boolean
-): RuntimeBindingInput => ({
-  [managedLaunchReservation]: input[managedLaunchReservation],
-  authority: 'manage',
-  conversationId: input.canonicalConversationId,
-  expectedGeneration: input.expectedGeneration,
-  hostId: input.hostId,
-  nativeConversationId: input.nativeSessionId,
-  processPid: input.processPid ?? current?.processPid ?? undefined,
-  profileKey: input.profileKey,
-  provider: input.provider,
-  renewGeneration,
-  rexBlockId: optionalAssociationValue(input.rexBlockId, current?.rexBlockId),
-  rexInstanceId: optionalAssociationValue(
-    input.rexInstanceId,
-    current?.rexInstanceId
-  ),
-  rexServer: optionalAssociationValue(input.rexServer, current?.rexServer),
-  rexSessionId: optionalAssociationValue(
-    input.rexSessionId,
-    current?.rexSessionId
-  ),
-});
+): RuntimeBindingInput => {
+  // An ended generation's Rex block and process are gone; only a live
+  // generation lends its association to a request that omits it.
+  const live = current !== null && current.endedAt === null ? current : null;
+  return {
+    [managedLaunchReservation]: input[managedLaunchReservation],
+    authority: 'manage',
+    conversationId: input.canonicalConversationId,
+    expectedGeneration: input.expectedGeneration,
+    hostId: input.hostId,
+    nativeConversationId: input.nativeSessionId,
+    processPid: input.processPid ?? live?.processPid ?? undefined,
+    profileKey: input.profileKey,
+    provider: input.provider,
+    renewGeneration,
+    rexBlockId: optionalAssociationValue(input.rexBlockId, live?.rexBlockId),
+    rexInstanceId: optionalAssociationValue(
+      input.rexInstanceId,
+      live?.rexInstanceId
+    ),
+    rexServer: optionalAssociationValue(input.rexServer, live?.rexServer),
+    rexSessionId: optionalAssociationValue(
+      input.rexSessionId,
+      live?.rexSessionId
+    ),
+  };
+};
 
 const validateAuthorization = (
   input: AuthorizeAgentInput

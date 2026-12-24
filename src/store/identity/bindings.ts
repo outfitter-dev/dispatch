@@ -29,13 +29,16 @@ const bindingSelect = `SELECT
   rex_block_id, process_pid, authority, bound_at, ended_at
   FROM runtime_bindings`;
 
+// An ended generation is never a replay target: binding again after a stop
+// starts the next generation instead of returning the ended one.
 const isIdenticalReplay = (
   input: RuntimeBindingInput,
-  currentGeneration: number
+  current: BindingRow
 ): boolean =>
+  current.ended_at === null &&
   input.renewGeneration !== true &&
-  (input.expectedGeneration === currentGeneration ||
-    input.expectedGeneration + 1 === currentGeneration);
+  (input.expectedGeneration === current.generation ||
+    input.expectedGeneration + 1 === current.generation);
 
 export class RuntimeBindingRepository {
   private readonly conversations: ConversationRepository;
@@ -155,7 +158,7 @@ export class RuntimeBindingRepository {
     if (
       current !== null &&
       bindingsEqual(current, desired) &&
-      isIdenticalReplay(input, currentGeneration)
+      isIdenticalReplay(input, current)
     ) {
       return Trails.Result.ok(bindingFromRow(current));
     }
@@ -167,7 +170,7 @@ export class RuntimeBindingRepository {
     const now = this.dependencies.clock();
     if (current !== null) {
       this.database.run(
-        'UPDATE runtime_bindings SET is_current = 0, ended_at = ? WHERE conversation_id = ? AND generation = ?',
+        'UPDATE runtime_bindings SET is_current = 0, ended_at = COALESCE(ended_at, ?) WHERE conversation_id = ? AND generation = ?',
         [now, input.conversationId, current.generation]
       );
     }

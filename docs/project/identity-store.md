@@ -36,6 +36,8 @@ The first compare-and-set expects generation 0. A changed association retires
 the previous row and increments its generation. An identical current request
 or immediate identical replay returns the existing binding; older requests
 remain stale after subsequent generations, even if fields later match again.
+A generation ended by a stop is never a replay target: a request that expects
+it starts the next generation, and the ended row keeps its stop time.
 
 `currentBinding` means the latest persisted association. It does not assert that
 the process, Rex block, native owner, or session is still alive. Event projection
