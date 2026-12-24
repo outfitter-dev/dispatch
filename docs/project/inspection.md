@@ -41,7 +41,9 @@ explicit. Native-key reads are capped at 20 and report
 and report `changed: false` when nothing moved. Archiving refuses an agent with
 a current runtime binding that has not ended, a managed launch that is still
 pending, or an Antigravity delivery that is mid-load, with `ConflictError`; stop
-it first, or pass `force`. The check and the archive share one transaction.
+it first, or pass `force`. A launch that was interrupted before Rex answered
+stays pending and reconciliation does not close it, so archiving that agent
+needs `force`. The check and the archive share one transaction.
 Archiving an agent that is already archived skips that check and only retries
 provider sync.
 Archive state

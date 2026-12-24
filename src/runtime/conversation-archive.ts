@@ -35,7 +35,7 @@ export type ArchiveConversationResult = Readonly<{
 const liveBindingMessage =
   'Agent has a live runtime binding; stop it first with `dispatch stop`, or pass force to archive anyway';
 const pendingLaunchMessage =
-  'Agent has a managed launch in progress; wait for it to finish or reconcile it, or pass force to archive anyway';
+  'Agent has a managed launch in progress; wait for it to finish, or pass force to archive anyway. A launch that was interrupted before Rex answered stays in progress, and force is the way past it';
 const loadingEnrollmentMessage =
   'Agent has an Antigravity delivery in progress; wait for it to finish, or pass force to archive anyway';
 
