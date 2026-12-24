@@ -43,6 +43,7 @@ import type { Provider } from '../store/identity/types.js';
 import { InboxStore } from '../store/inbox/store.js';
 import { isBlockingNotificationType } from '../store/observations/records.js';
 import { ObservationStore } from '../store/observations/store.js';
+import { createArmedTeardownRetry } from './armed-teardown-retry.js';
 import { HumanDraftWaitGuard } from './draft-wait.js';
 
 export type DispatchLifecycleEventKind =
@@ -513,33 +514,41 @@ export const startWorkerDaemon = (
     return { errors, files: files.length, ingested };
   };
 
-  const maybeRunArmedTeardown = async (
-    conversationId: string,
-    blockServer: string | undefined
-  ): Promise<void> => {
+  const runArmedTeardown = async (conversationId: string): Promise<boolean> => {
     if (getArmedTeardown(options.identity, conversationId) === null) {
-      return;
+      return true;
     }
-    const stopTargetServer = blockServer ?? resolveRexServer();
+    const stopTargetServer =
+      currentManagedBlockForConversation(options.identity, conversationId)
+        ?.server ?? resolveRexServer();
     const stopClient =
       options.stopClient ??
       (stopTargetServer === null
         ? null
         : createRexAgentStopClient(stopTargetServer));
-    if (stopClient !== null) {
-      await executeArmedTeardownIfPending(
-        options.identity,
-        conversationId,
-        stopClient,
-        observations,
-        options.archiver ?? {
-          env: process.env,
-          localHostId: options.hostId,
-          registry: createDefaultProviderArchiveRegistry(process.env),
-        }
-      );
+    if (stopClient === null) {
+      return false;
     }
+    const outcome = await executeArmedTeardownIfPending(
+      options.identity,
+      conversationId,
+      stopClient,
+      observations,
+      options.archiver ?? {
+        env: process.env,
+        localHostId: options.hostId,
+        registry: createDefaultProviderArchiveRegistry(process.env),
+      }
+    );
+    return outcome.isOk();
   };
+  const armedTeardowns = createArmedTeardownRetry({
+    clock,
+    hostId: options.hostId,
+    identity: options.identity,
+    observations,
+    run: runArmedTeardown,
+  });
 
   const emitNewObservationEvents = async (): Promise<number> => {
     const rows = database
@@ -578,6 +587,23 @@ export const startWorkerDaemon = (
               const proj = observations.getProjection(row.conversation_id);
               return proj.isOk() ? proj.value.completion.completionSeq : null;
             })();
+      // The notice is keyed by this event, so it is written before the cursor
+      // moves past the event: an interrupted tick repeats it without a copy.
+      if (
+        !observeOnly &&
+        row.conversation_id !== null &&
+        (kind === 'session.blocked' || kind === 'session.exited')
+      ) {
+        notifyParentOfChildTransition(options.identity, inbox, {
+          childConversationId: row.conversation_id,
+          detail:
+            kind === 'session.blocked'
+              ? `Child worker emitted ${row.event_name}`
+              : 'Child worker session ended',
+          eventId: `obs:${row.sequence}`,
+          kind: kind === 'session.blocked' ? 'blocked' : 'exited',
+        });
+      }
       await emitLifecycle(
         {
           blockId: block?.blockId ?? null,
@@ -604,23 +630,7 @@ export const startWorkerDaemon = (
         row.conversation_id !== null &&
         kind === 'session.turn_stopped'
       ) {
-        await maybeRunArmedTeardown(row.conversation_id, block?.server);
-      }
-
-      if (
-        !observeOnly &&
-        row.conversation_id !== null &&
-        (kind === 'session.blocked' || kind === 'session.exited')
-      ) {
-        notifyParentOfChildTransition(options.identity, inbox, {
-          childConversationId: row.conversation_id,
-          detail:
-            kind === 'session.blocked'
-              ? `Child worker emitted ${row.event_name}`
-              : 'Child worker session ended',
-          eventId: `obs:${row.sequence}`,
-          kind: kind === 'session.blocked' ? 'blocked' : 'exited',
-        });
+        await armedTeardowns.attempt(row.conversation_id);
       }
     }
     return emitted;
@@ -937,6 +947,9 @@ export const startWorkerDaemon = (
     const hooks = tailHooks();
     const obsEmitted = await emitNewObservationEvents();
     const repliesObserved = await emitNewReplyEvents();
+    if (!observeOnly) {
+      await armedTeardowns.retryDue();
+    }
     const delivery = observeOnly
       ? { deferred: 0, delivered: 0, emitted: 0, probeFailures: 0 }
       : await autoDeliverPending();

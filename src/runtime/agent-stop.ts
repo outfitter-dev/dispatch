@@ -227,6 +227,38 @@ export const getArmedTeardown = (
   return row === null ? null : toArmRecord(row);
 };
 
+/**
+ * Armed teardowns on one host whose graceful exit has not been sent yet,
+ * oldest first. Once the exit was sent, `triggered_at` is set and the arm is
+ * left to the next turn boundary or the operator, never resent on a timer.
+ */
+export const listUnsentArmedTeardowns = (
+  identity: IdentityStore,
+  hostId: string
+): TeardownArmRecord[] => {
+  const database = identity.databaseConnection();
+  migrateAgentStopTables(database);
+  return database
+    .query<ArmRow, [string]>(
+      `SELECT * FROM managed_teardown_arms
+       WHERE host_id = ? AND state = 'armed' AND triggered_at IS NULL
+       ORDER BY armed_at, conversation_id`
+    )
+    .all(hostId)
+    .map(toArmRecord);
+};
+
+const markArmedExitSent = (
+  identity: IdentityStore,
+  conversationId: string
+): void => {
+  identity.databaseConnection().run(
+    `UPDATE managed_teardown_arms SET triggered_at = ?
+     WHERE conversation_id = ? AND state = 'armed'`,
+    [new Date().toISOString(), conversationId]
+  );
+};
+
 export const checkSessionTombstone = (
   identity: IdentityStore,
   provider: string,
@@ -380,6 +412,12 @@ const checkConversationSafeBoundary = (
   }
   return { reason: `unsafe_state:${value.completion.state}`, safe: false };
 };
+
+/** Whether the conversation is at a turn boundary where an armed teardown may run. */
+export const isAtTeardownBoundary = (
+  observations: ObservationStore,
+  conversationId: string
+): boolean => checkConversationSafeBoundary(observations, conversationId).safe;
 
 const isConfirmedAbsentOrExited = (
   snap: LiveProcessSnapshot | null,
@@ -1047,7 +1085,17 @@ export const executeArmedTeardownIfPending = async (
       hostId: arm.hostId,
       operatorReference: arm.operatorReference,
     },
-    client,
+    {
+      ...client,
+      sendGracefulExit: (target) => {
+        // Record the send before it happens: a crash or an unconfirmed exit
+        // must not lead to a second exit typed into the same pane.
+        if (target.blockId === arm.expectedBlockId) {
+          markArmedExitSent(identity, arm.conversationId);
+        }
+        return client.sendGracefulExit(target);
+      },
+    },
     observations,
     archiver
   );
