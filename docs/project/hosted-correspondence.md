@@ -14,7 +14,7 @@ Admission commits before returning. Its idempotency key is scoped to tenant, gra
 
 `pending(host, limit, after?)` returns a bounded page for the authenticated host's exact tenant and incarnation. Cursor IDs must belong to that host. Expired, unreserved requests are omitted. Reserved requests without a receipt remain available for reconciliation. The internal host envelope includes sender grant identifiers so the host can apply final local authority checks.
 
-`reject` records a typed final local denial before reservation, without inventing a local inbox message ID. A rejected operation leaves the pending queue and remains inspectable. Once reserved, the host must reconcile its local admission and attempts instead of reporting a pre-admission rejection.
+`reject` records a typed final local denial before reservation, without inventing a local inbox message ID. A rejected operation leaves the pending queue and remains inspectable. Once reserved, the host must reconcile its local admission and attempts instead of reporting a pre-admission rejection. The one reason accepted later is `reply_too_large`, described below.
 
 The host validates the envelope's current contract and target binding, rechecks grant authority and expiry, then calls `reserve` with the locally resolved target. A changed generation fails. Reservation by itself does not authorize another provider submission. The host must atomically map the operation ID to an existing durable local inbox admission using its local idempotency key before provider I/O. After a lost response, reconcile that local mapping and delivery attempt. Do not submit the provider turn again merely because a gateway receipt is missing.
 
@@ -23,6 +23,8 @@ The host validates the envelope's current contract and target binding, rechecks 
 ## Replies and quiet inspection
 
 The authenticated host uploads a reply with the exact original local message ID and durable local reply ID. The service derives the origin mailbox from the original admitted operation. A different `replyToLocalMessageId` fails. An identical reply upload returns the original reply. Changed reply content fails. A reply can be recorded after an unknown provider outcome because it independently proves a recipient response. Provider rejection cannot acquire a reply.
+
+A hosted reply body holds at most 16,384 characters, while a local inbox body can be larger. The host uploads the first local reply that fits. If none fits, it ends the operation with the rejection reason `reply_too_large` and never truncates the text. The provider receipt still shows that the message was accepted, so the caller should not resend it. The full reply stays in the host's local inbox. The operation is then final and cannot acquire a reply.
 
 `inspect` and `wait` recheck ownership and capability. A bounded wait checks persisted state immediately and after every sleep, avoiding a missed fast reply. Timeout returns the same durable operation ID and current receipt. Rejection returns promptly as a terminal result. Request cancellation rejects the wait while preserving admission. Receipt lookup, host recovery and retries therefore need no status messages in provider conversations.
 

@@ -150,6 +150,12 @@ export const createLocalCorrespondenceStore = (
         [scope, id]
       );
     },
+    rejection(id: string, reason: string) {
+      database.run(
+        'UPDATE hosted_local_correspondence SET rejection=? WHERE scope=? AND operation_id=? AND rejection IS NULL',
+        [reason, scope, id]
+      );
+    },
     rejectionUploaded(id: string) {
       database.run(
         'UPDATE hosted_local_correspondence SET rejection_uploaded=1 WHERE scope=? AND operation_id=?',

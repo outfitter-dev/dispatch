@@ -271,6 +271,9 @@ export const createHostedCorrespondence = (options: {
       if (receipt.providerReceipt.state === 'rejected') {
         return fail('reply_lineage_mismatch');
       }
+      if (receipt.rejection !== null) {
+        return fail('operation_rejected');
+      }
       if (receipt.reply !== null) {
         return digest(receipt.reply) === digest(reply)
           ? receipt
@@ -301,7 +304,17 @@ export const createHostedCorrespondence = (options: {
           ? receipt
           : fail('rejection_conflict');
       }
-      if (receipt.reservedAt !== null) {
+      if (reason === 'reply_too_large') {
+        if (
+          !receipt.providerReceipt ||
+          receipt.providerReceipt.state === 'rejected'
+        ) {
+          return fail('reply_lineage_mismatch');
+        }
+        if (receipt.reply !== null) {
+          return fail('reply_conflict');
+        }
+      } else if (receipt.reservedAt !== null) {
         return fail('operation_reserved');
       }
       return save({

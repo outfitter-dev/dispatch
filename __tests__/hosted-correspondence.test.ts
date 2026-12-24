@@ -373,3 +373,61 @@ test('records final local denial before reservation without inventing a local me
     database.close();
   }
 });
+
+test('an unreturnable reply ends an accepted operation for the waiting caller', async () => {
+  const { service, database } = setup();
+  try {
+    const operation = service.admit(principal, 'secret-a', request);
+    service.reserve(host, operation.id, target);
+    expect(() => service.reject(host, operation.id, 'reply_too_large')).toThrow(
+      'reply_lineage_mismatch'
+    );
+    service.recordReceipt(host, operation.id, {
+      localMessageId: operation.id,
+      receiptReference: 'attempt',
+      state: 'accepted',
+    });
+    const ended = service.reject(host, operation.id, 'reply_too_large');
+    expect(service.reject(host, operation.id, 'reply_too_large')).toEqual(
+      ended
+    );
+    expect(
+      await service.wait(principal, 'secret-a', operation.id, 1000)
+    ).toMatchObject({
+      receipt: {
+        providerReceipt: { state: 'accepted' },
+        rejection: { reason: 'reply_too_large' },
+        reply: null,
+      },
+      timedOut: false,
+    });
+    expect(() =>
+      service.recordReply(host, operation.id, {
+        body: 'late',
+        localReplyId: 'late-reply',
+        replyToLocalMessageId: operation.id,
+      })
+    ).toThrow('operation_rejected');
+
+    const answered = service.admit(principal, 'secret-a', {
+      ...request,
+      operationKey: 'answered',
+    });
+    service.reserve(host, answered.id, target);
+    service.recordReceipt(host, answered.id, {
+      localMessageId: answered.id,
+      receiptReference: 'attempt-2',
+      state: 'accepted',
+    });
+    service.recordReply(host, answered.id, {
+      body: 'ok',
+      localReplyId: 'reply-2',
+      replyToLocalMessageId: answered.id,
+    });
+    expect(() => service.reject(host, answered.id, 'reply_too_large')).toThrow(
+      'reply_conflict'
+    );
+  } finally {
+    database.close();
+  }
+});

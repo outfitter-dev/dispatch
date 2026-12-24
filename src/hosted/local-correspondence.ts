@@ -209,16 +209,44 @@ export const createLocalCorrespondenceHost = (
     }
     store.receipt(row.operation_id, JSON.stringify(recoveredReceipt(row)));
   };
+  const uploadRejection = async (
+    id: string,
+    reason: HostedCorrespondenceRejectionReason
+  ) => {
+    await options.gateway.reject(id, reason);
+    store.rejectionUploaded(id);
+    store.noteError(id, reason === 'reply_too_large' ? reason : null);
+  };
+  const localReplies = (
+    senderId: string,
+    recipientId: string | null,
+    localMessageId: string
+  ) =>
+    options.inbox
+      .listInbox(senderId)
+      .unwrap()
+      .filter(
+        (message) =>
+          message.replyTo === localMessageId &&
+          message.senderActorId === recipientId &&
+          message.recipientActorId === senderId &&
+          message.hostId === options.host.hostId
+      )
+      .map((found) =>
+        hostedCorrespondenceReplySchema.safeParse({
+          body: found.body,
+          localReplyId: found.id,
+          replyToLocalMessageId: found.replyTo,
+        })
+      );
   const upload = async (row: LocalCorrespondenceRow) => {
     if (row.rejection && row.rejection_uploaded === 0) {
-      await options.gateway.reject(
+      await uploadRejection(
         row.operation_id,
         row.rejection as HostedCorrespondenceRejectionReason
       );
-      store.rejectionUploaded(row.operation_id);
-      store.noteError(row.operation_id, null);
     }
-    if (!row.receipt) {
+    if (!row.receipt || row.rejection) {
       return;
     }
     const receipt = hostedProviderReceiptSchema.parse(JSON.parse(row.receipt));
@@ -236,26 +264,22 @@ export const createLocalCorrespondenceHost = (
     }
     let { reply } = row;
     if (reply === null) {
-      const found = options.inbox
-        .listInbox(row.sender_id)
-        .unwrap()
-        .find(
-          (message) =>
-            message.replyTo === receipt.localMessageId &&
-            message.senderActorId === row.recipient_id &&
-            message.recipientActorId === row.sender_id &&
-            message.hostId === options.host.hostId
-        );
-      if (!found) {
+      const replies = localReplies(
+        row.sender_id,
+        row.recipient_id,
+        receipt.localMessageId
+      );
+      if (replies.length === 0) {
         return;
       }
-      reply = JSON.stringify(
-        hostedCorrespondenceReplySchema.parse({
-          body: found.body,
-          localReplyId: found.id,
-          replyToLocalMessageId: found.replyTo,
-        })
-      );
+      const fitting = replies.find(({ success }) => success);
+      if (!fitting?.success) {
+        // Persist the outcome first so a lost response replays the same result.
+        store.rejection(row.operation_id, 'reply_too_large');
+        await uploadRejection(row.operation_id, 'reply_too_large');
+        return;
+      }
+      reply = JSON.stringify(fitting.data);
       store.reply(row.operation_id, reply);
     }
     await options.gateway.recordReply(

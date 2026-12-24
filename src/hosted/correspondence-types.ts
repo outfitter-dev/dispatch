@@ -31,6 +31,9 @@ export const hostedCorrespondenceRejectionReasonSchema = z.enum([
   'expired',
   'contract_mismatch',
   'provider_unavailable',
+  // The only reason recorded after provider acceptance: the reply exists on the
+  // host but exceeds the hosted reply limit, so it will never be returned.
+  'reply_too_large',
 ]);
 export type HostedCorrespondenceRejectionReason = z.infer<
   typeof hostedCorrespondenceRejectionReasonSchema
