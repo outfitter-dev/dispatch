@@ -268,6 +268,7 @@ const firstDefined = <T>(
 const persistInitialConfig = (
   existing: DispatchConfig,
   resolved: Omit<ResolvedServerConfig, 'configPath' | 'generatedToken'>,
+  explicitHostName: string | undefined,
   env: NodeJS.ProcessEnv
 ): Trails.Result<string, Trails.TrailsError> =>
   writeDispatchConfig(
@@ -275,7 +276,7 @@ const persistInitialConfig = (
       ...existing,
       bearerToken: existing.bearerToken ?? resolved.bearerToken,
       bind: existing.bind ?? resolved.bind,
-      hostName: existing.hostName ?? resolved.hostName,
+      hostName: explicitHostName ?? existing.hostName ?? resolved.hostName,
       port: existing.port ?? resolved.port,
       ...(resolved.rexServer === undefined
         ? {}
@@ -336,7 +337,23 @@ export const ensureServerConfig = (
     ...(rexServer === undefined ? {} : { rexServer }),
   };
   if (generatedToken || existing.hostName === undefined) {
-    const saved = persistInitialConfig(existing, resolved, env);
+    const saved = persistInitialConfig(
+      existing,
+      resolved,
+      overrides.hostName,
+      env
+    );
+    if (saved.isErr()) {
+      return saved;
+    }
+  } else if (
+    overrides.hostName !== undefined &&
+    overrides.hostName !== existing.hostName
+  ) {
+    const saved = writeDispatchConfig(
+      { ...existing, hostName: overrides.hostName },
+      env
+    );
     if (saved.isErr()) {
       return saved;
     }

@@ -103,6 +103,34 @@ describe('Unified dispatch CLI (DIS-161)', () => {
     expect(symResult.isErr()).toBe(true);
   });
 
+  test('an explicit host name is saved for later starts and leaves other settings alone', () => {
+    const dir = makeTempDir('dispatch-host-name-');
+    const env: NodeJS.ProcessEnv = {
+      DISPATCH_CONFIG_DIR: join(dir, 'config'),
+    };
+    const start = (hostName?: string, extra: NodeJS.ProcessEnv = {}) =>
+      ensureServerConfig({ ...env, ...extra }, { hostName, port: 7899 });
+
+    expect(start('one').unwrap().hostName).toBe('one');
+    const initial = readDispatchConfig(env).unwrap();
+    expect(
+      start('two', {
+        DISPATCH_MCP_BEARER_TOKEN: 'environment-token-0123456789abcdef',
+      }).unwrap().hostName
+    ).toBe('two');
+    expect(start().unwrap().hostName).toBe('two');
+    expect(readDispatchConfig(env).unwrap()).toEqual({
+      ...initial,
+      hostName: 'two',
+    });
+
+    // The environment applies to one start and is not saved over the config.
+    expect(
+      start(undefined, { DISPATCH_HOST_NAME: 'three' }).unwrap().hostName
+    ).toBe('three');
+    expect(start().unwrap().hostName).toBe('two');
+  });
+
   test('parseNewArgs applies ADR-0015 presets, namePrefix, and Claude channel defaults', () => {
     const presets = {
       reviewer: {
