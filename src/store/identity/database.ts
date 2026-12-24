@@ -43,20 +43,40 @@ export const pingIdentityDatabase = (
 const isMissingFileError = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
-const secureDatabaseFile = (path: string, createIfMissing: boolean): void => {
+const isExistingFileError = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === 'EEXIST';
+
+/**
+ * Makes the database file private to its owner, creating it when asked.
+ * `open` is replaceable so a test can interleave another process.
+ */
+export const secureDatabaseFile = (
+  path: string,
+  createIfMissing: boolean,
+  open: typeof openSync = openSync
+): void => {
   const existingFlags = constants.O_RDWR + constants.O_NOFOLLOW;
   let descriptor: number;
   try {
-    descriptor = openSync(path, existingFlags);
+    descriptor = open(path, existingFlags);
   } catch (error) {
     if (!isMissingFileError(error) || !createIfMissing) {
       throw error;
     }
-    descriptor = openSync(
-      path,
-      existingFlags + constants.O_CREAT + constants.O_EXCL,
-      0o600
-    );
+    try {
+      descriptor = open(
+        path,
+        existingFlags + constants.O_CREAT + constants.O_EXCL,
+        0o600
+      );
+    } catch (createError) {
+      if (!isExistingFileError(createError)) {
+        throw createError;
+      }
+      // Another process created the file between the two opens. Open it as an
+      // existing file, which still refuses a link in its place.
+      descriptor = open(path, existingFlags);
+    }
   }
   try {
     if (!fstatSync(descriptor).isFile()) {
