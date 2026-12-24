@@ -126,6 +126,9 @@ export interface WorkerDaemonHandle {
 }
 
 const DEFAULT_POLL_INTERVAL_MS = 500;
+const AUTO_DELIVERY_BUDGET_PER_TICK = 50;
+const AUTO_DELIVERY_PAGE_SIZE = 200;
+const AUTO_DELIVERY_PAGES_PER_TICK = 20;
 const HOOK_PROVIDERS = ['codex', 'claude'] as const;
 
 export const defaultHookStateDir = (
@@ -166,6 +169,7 @@ interface ObservationRow {
 }
 
 interface PendingDeliveryRow {
+  created_at: string;
   id: string;
   recipient_actor_id: string;
   recipient_native_conversation_id: string;
@@ -430,6 +434,8 @@ export const startWorkerDaemon = (
   let webhookFlushPending = false;
   let webhookTimer: ReturnType<typeof setInterval> | null = null;
   let rexStream: RexEventStreamHandle | null = null;
+  // Where the pending-delivery scan resumes when one tick could not reach the end.
+  let deliveryScanCursor: { createdAt: string; id: string } | null = null;
 
   const triggerWebhookFlush = (): void => {
     const emitter = options.webhookEmitter;
@@ -692,9 +698,11 @@ export const startWorkerDaemon = (
       .get()
       ? "AND NOT EXISTS (SELECT 1 FROM hosted_local_correspondence h WHERE json_extract(h.admission, '$.localMessageId') = m.id)"
       : '';
-    const pending = database
-      .query<PendingDeliveryRow, [string]>(
-        `SELECT m.id, m.sender_actor_id, m.recipient_actor_id, m.recipient_native_conversation_id
+    const pendingPage = database.query<
+      PendingDeliveryRow,
+      [string, string, string, string]
+    >(
+      `SELECT m.id, m.created_at, m.sender_actor_id, m.recipient_actor_id, m.recipient_native_conversation_id
          FROM inbox_messages m
          JOIN runtime_bindings rb
            ON rb.conversation_id = m.recipient_actor_id
@@ -705,6 +713,7 @@ export const startWorkerDaemon = (
             OR rb.generation = m.recipient_binding_generation
           )
          WHERE m.host_id = ?
+           AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?))
            AND m.activation = 'request_delivery'
            AND m.recipient_provider = 'codex'
            AND m.recipient_profile_key = 'default'
@@ -730,9 +739,8 @@ export const startWorkerDaemon = (
                AND f.fact_type IN ('read', 'ack', 'reply')
            )
          ORDER BY m.created_at ASC, m.id ASC
-         LIMIT 200`
-      )
-      .all(options.hostId);
+         LIMIT ${AUTO_DELIVERY_PAGE_SIZE}`
+    );
 
     let delivered = 0;
     let deferred = 0;
@@ -740,21 +748,52 @@ export const startWorkerDaemon = (
     let probeFailures = 0;
     const nowMs = clock().getTime();
 
-    for (const row of pending) {
-      if (delivered + deferred >= 50) {
+    // Held rows (unapproved sender, no queue thread id) get no attempt, so a
+    // fixed window of the oldest rows could hide every newer deliverable one.
+    // Page past them, and resume from the cursor when a tick runs out of pages.
+    let cursor = deliveryScanCursor ?? { createdAt: '', id: '' };
+    let reachedEnd = false;
+    const pending: PendingDeliveryRow[] = [];
+    for (let page = 0; page < AUTO_DELIVERY_PAGES_PER_TICK; page += 1) {
+      const rows = pendingPage.all(
+        options.hostId,
+        cursor.createdAt,
+        cursor.createdAt,
+        cursor.id
+      );
+      const last = rows.at(-1);
+      if (last === undefined) {
+        reachedEnd = true;
         break;
       }
-      if (!isCodexQueueThreadId(row.recipient_native_conversation_id)) {
-        continue;
+      cursor = { createdAt: last.created_at, id: last.id };
+      for (const row of rows) {
+        if (
+          isCodexQueueThreadId(row.recipient_native_conversation_id) &&
+          isApprovedAutoDeliverySender(
+            row.sender_actor_id,
+            row.recipient_actor_id
+          )
+        ) {
+          pending.push(row);
+        }
       }
-      if (
-        !isApprovedAutoDeliverySender(
-          row.sender_actor_id,
-          row.recipient_actor_id
-        )
-      ) {
-        continue;
+      if (pending.length >= AUTO_DELIVERY_BUDGET_PER_TICK) {
+        const lastTaken = pending[AUTO_DELIVERY_BUDGET_PER_TICK - 1];
+        if (lastTaken !== undefined) {
+          pending.length = AUTO_DELIVERY_BUDGET_PER_TICK;
+          cursor = { createdAt: lastTaken.created_at, id: lastTaken.id };
+        }
+        break;
       }
+      if (rows.length < AUTO_DELIVERY_PAGE_SIZE) {
+        reachedEnd = true;
+        break;
+      }
+    }
+    deliveryScanCursor = reachedEnd ? null : cursor;
+
+    for (const row of pending) {
       const block = currentManagedBlockForConversation(
         options.identity,
         row.recipient_actor_id
