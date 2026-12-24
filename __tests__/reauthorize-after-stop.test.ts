@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { authorizeAgent, registerAgent } from '../src/admin/store.js';
+import { startWorkerDaemon } from '../src/daemon/worker-daemon.js';
 import type { AgentStopClient } from '../src/runtime/agent-stop.js';
 import {
   evaluateUserPromptTombstone,
@@ -92,10 +97,12 @@ const setup = async () => {
     agent,
     authorize,
     first,
+    host,
     identity,
     inbox,
     nativeSessionId,
     send,
+    sender,
     stopped,
   };
 };
@@ -167,6 +174,57 @@ describe('Authorizing an agent again after it was stopped', () => {
       expect(message.recipientBindingGeneration).toBeNull();
     } finally {
       fixture.identity.close();
+    }
+  });
+
+  test('the daemon leaves a message sent to a stopped agent in the inbox after a relaunch', async () => {
+    const fixture = await setup();
+    const hookDir = mkdtempSync(join(tmpdir(), 'dispatch-reauthorize-'));
+    let probes = 0;
+    let submits = 0;
+    const daemon = startWorkerDaemon({
+      approvedSenderActorIds: new Set([fixture.sender.id]),
+      codexPath: process.execPath,
+      hookStateDir: hookDir,
+      hostId: fixture.host.id,
+      identity: fixture.identity,
+      inbox: fixture.inbox,
+      observations: new ObservationStore(fixture.identity),
+      pollIntervalMs: 0,
+      screenProbe: () => {
+        probes += 1;
+        return { attached: false, screenTail: null };
+      },
+      startRexEventStream: false,
+      submitCodexQueue: () => {
+        submits += 1;
+        return Promise.reject(new Error('not expected'));
+      },
+    });
+    try {
+      const message = fixture.send('while-stopped').unwrap();
+      fixture
+        .authorize(1, {
+          rexBlockId: 'block:2',
+          rexInstanceId: 'inst-1',
+          rexServer: 'unix:///tmp/dispatch-test-rex.sock',
+          rexSessionId: 'session:1',
+        })
+        .unwrap();
+
+      // The message froze no generation, so no delivery attempt can be
+      // reserved for it. The daemon must not inspect the block on its behalf.
+      for (let tick = 0; tick < 3; tick += 1) {
+        const result = await daemon.runTick();
+        expect(result.autoDelivered).toBe(0);
+      }
+      expect(probes).toBe(0);
+      expect(submits).toBe(0);
+      expect(fixture.inbox.listAttempts(message.id).unwrap()).toHaveLength(0);
+    } finally {
+      await daemon.stop();
+      fixture.identity.close();
+      rmSync(hookDir, { force: true, recursive: true });
     }
   });
 });

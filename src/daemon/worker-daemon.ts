@@ -47,6 +47,8 @@ import { ObservationStore } from '../store/observations/store.js';
 import { createArmedTeardownRetry } from './armed-teardown-retry.js';
 import { HumanDraftWaitGuard } from './draft-wait.js';
 import { createExitReports } from './exit-reports.js';
+import { pendingDeliveryPageSql } from './pending-delivery.js';
+import type { PendingDeliveryRow } from './pending-delivery.js';
 
 export type DispatchLifecycleEventKind =
   | 'message.delivered'
@@ -152,14 +154,6 @@ interface ObservationRow {
   metadata_json: string;
   provider: Provider | null;
   sequence: number;
-}
-
-interface PendingDeliveryRow {
-  created_at: string;
-  id: string;
-  recipient_actor_id: string;
-  recipient_native_conversation_id: string;
-  sender_actor_id: string;
 }
 
 interface ReplyFactRow {
@@ -702,55 +696,20 @@ export const startWorkerDaemon = (
     probeFailures: number;
   }> => {
     // Hosted work has a separate grant check and recovery owner, including after a rejected attempt.
-    const hostedOwned = database
-      .query(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_local_correspondence'"
-      )
-      .get()
-      ? "AND NOT EXISTS (SELECT 1 FROM hosted_local_correspondence h WHERE json_extract(h.admission, '$.localMessageId') = m.id)"
-      : '';
+    const hostedOwned =
+      database
+        .query(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_local_correspondence'"
+        )
+        .get() !== null;
     const pendingPage = database.query<
       PendingDeliveryRow,
-      [string, string, string, string]
+      [string, string, string]
     >(
-      `SELECT m.id, m.created_at, m.sender_actor_id, m.recipient_actor_id, m.recipient_native_conversation_id
-         FROM inbox_messages m
-         JOIN runtime_bindings rb
-           ON rb.conversation_id = m.recipient_actor_id
-          AND rb.ended_at IS NULL
-          AND rb.authority = 'manage'
-          AND (
-            m.recipient_binding_generation IS NULL
-            OR rb.generation = m.recipient_binding_generation
-          )
-         WHERE m.host_id = ?
-           AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?))
-           AND m.activation = 'request_delivery'
-           AND m.recipient_provider = 'codex'
-           AND m.recipient_profile_key = 'default'
-           ${hostedOwned}
-           AND NOT EXISTS (
-             SELECT 1 FROM conversations c
-             WHERE c.id = m.recipient_actor_id AND c.archived_at IS NOT NULL
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM inbox_delivery_attempts a
-             WHERE a.message_id = m.id
-               AND (
-                 a.status IN ('reserved', 'submitting', 'accepted_pending', 'unknown')
-                 OR (
-                   a.attempt_scope = 'codex-native-queue'
-                   AND a.idempotency_key = 'daemon-auto:' || m.id
-                 )
-               )
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM inbox_message_facts f
-             WHERE f.message_id = m.id
-               AND f.fact_type IN ('read', 'ack', 'reply')
-           )
-         ORDER BY m.created_at ASC, m.id ASC
-         LIMIT ${AUTO_DELIVERY_PAGE_SIZE}`
+      pendingDeliveryPageSql({
+        excludeHostedOwned: hostedOwned,
+        pageSize: AUTO_DELIVERY_PAGE_SIZE,
+      })
     );
 
     let delivered = 0;
@@ -766,12 +725,7 @@ export const startWorkerDaemon = (
     let reachedEnd = false;
     const pending: PendingDeliveryRow[] = [];
     for (let page = 0; page < AUTO_DELIVERY_PAGES_PER_TICK; page += 1) {
-      const rows = pendingPage.all(
-        options.hostId,
-        cursor.createdAt,
-        cursor.createdAt,
-        cursor.id
-      );
+      const rows = pendingPage.all(options.hostId, cursor.createdAt, cursor.id);
       const last = rows.at(-1);
       if (last === undefined) {
         reachedEnd = true;

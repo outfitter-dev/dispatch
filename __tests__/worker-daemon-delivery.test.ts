@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import * as Trails from '@ontrails/core';
 
+import { pendingDeliveryPageSql } from '../src/daemon/pending-delivery.js';
 import { startWorkerDaemon } from '../src/daemon/worker-daemon.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { InboxStore } from '../src/store/inbox/store.js';
@@ -133,6 +134,30 @@ describe('Worker daemon automatic delivery with held messages', () => {
       expect(fixture.submitted).toHaveLength(1);
     } finally {
       await fixture.close();
+    }
+  });
+
+  test('each page of the scan seeks past the cursor instead of rereading the queue', () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    try {
+      // Opening the inbox creates its tables.
+      const inbox = new InboxStore(identity);
+      expect(inbox).toBeDefined();
+      const plan = identity
+        .databaseConnection()
+        .query<{ detail: string }, []>(
+          `EXPLAIN QUERY PLAN ${pendingDeliveryPageSql({ excludeHostedOwned: false, pageSize: 200 })}`
+        )
+        .all()
+        .map((step) => step.detail);
+      // Live bindings drive the scan; each one seeks its recipient's messages
+      // from the cursor through the (recipient, created_at, id) index.
+      expect(plan[0]).toBe('SCAN rb');
+      expect(plan[1]).toContain(
+        'SEARCH m USING INDEX inbox_messages_recipient (recipient_actor_id=? AND (created_at,id)>(?,?))'
+      );
+    } finally {
+      identity.close();
     }
   });
 });
