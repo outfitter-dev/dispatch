@@ -94,6 +94,14 @@ describe('Attention Queue approval preview', () => {
     expect(shown).not.toContain('\u202E');
   });
 
+  test('shows invisible letters and joiners as code points and keeps emoji whole', () => {
+    const shown = renderDetails('a\u3164b c\u034Fd e\uFE0Ff ❤️ 1️⃣ ❤️‍🔥', 121);
+    expect(shown).toContain('a<U+3164>b c<U+034F>d e<U+FE0F>f');
+    expect(shown.match(/<U\+/g)?.length).toBe(
+      (shown.match(/a<U\+3164>b/g)?.length ?? 0) * 3
+    );
+  });
+
   test('keeps indentation and blank lines of the previewed scope', () => {
     const shown = renderDetails('first\n\n    indented', 121);
     expect(shown).toMatch(/first[^\n]*\n[^\n]*\n[^\n]*│ {5}indented/);

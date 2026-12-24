@@ -127,9 +127,9 @@ const drawAttentionBannerBar = (
   );
 };
 
-// A zero-width joiner inside an emoji sequence is part of the picture.
+// Inside an emoji sequence, a joiner or variation selector is part of the picture.
 const HIDDEN_FORMAT_PATTERN =
-  /(?!(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic}))[\p{Cf}\p{Zl}\p{Zp}]/gu;
+  /(?!(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})|(?<=\p{Emoji})[\uFE0E\uFE0F])[\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 
 /** Shows characters that are invisible or reorder text as `<U+XXXX>`. */
 const revealFormatCharacters = (value: string): string =>
