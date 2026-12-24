@@ -106,6 +106,25 @@ describe('Dashboard store contention', () => {
     });
   });
 
+  test('a dashboard without an inbox does not offer decisions until the inbox opens', () => {
+    withStore(({ dbPath, hostId }) => {
+      const source = createDashboardDataSource({ dbPath, hostId });
+      try {
+        const database = new Database(dbPath);
+        database.run('CREATE VIEW inbox_messages AS SELECT 1 AS id');
+        expect(() => source.loadSnapshot()).toThrow(
+          'Could not prepare inbox database'
+        );
+        database.run('DROP VIEW inbox_messages');
+        database.close();
+        expect(source.attentionQueue()).not.toBeNull();
+        expect(source.loadSnapshot().attentionItems).toEqual([]);
+      } finally {
+        source.close();
+      }
+    });
+  });
+
   test('a failed poll keeps the last snapshot, shows a notice, and recovers', () => {
     let failing = false;
     const item = { id: 'att-1' };

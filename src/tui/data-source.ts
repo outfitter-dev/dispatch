@@ -770,9 +770,12 @@ export const createDashboardDataSource = (
     const store = opened.value;
     try {
       const inbox = createInboxStore(store);
-      const openedInbox = inbox.isOk() ? inbox.value : null;
+      if (inbox.isErr()) {
+        // Without an inbox, a decision would be recorded but never sent.
+        throw inbox.error;
+      }
       const openedQueue = createAttentionQueueStore(store, {
-        inboxStore: openedInbox ?? undefined,
+        inboxStore: inbox.value,
         operatorActorId: options.operatorActorId,
       });
       const openedObservations = new ObservationStore(store);
