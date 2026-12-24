@@ -385,6 +385,14 @@ export const ensureHostOperatorActor = (
   return registered.value.conversation.id;
 };
 
+const MAX_ATTENTION_IMPACT = 100;
+
+/** Impact is chosen by the sender, so it is kept to whole numbers from 0 to 100. */
+const normalizeImpact = (impact: number): number =>
+  Number.isNaN(impact)
+    ? 0
+    : Math.trunc(Math.min(MAX_ATTENTION_IMPACT, Math.max(0, impact)));
+
 /** Ensures the Attention Queue tables exist without modifying `schema_migrations`. */
 export const ensureAttentionQueueSchema = (database: Database): void => {
   database.run(`
@@ -708,7 +716,7 @@ export class AttentionQueueStore {
     const now = input.createdAt ?? this.clock();
     const choices = normalizeAttentionChoices(input.choices);
     const context = input.context ?? '';
-    const impact = Math.trunc(input.impact ?? 0);
+    const impact = normalizeImpact(input.impact ?? 0);
     const provider = input.provider ?? 'unknown';
     const requiresDigestPin =
       input.requiresDigestPin ?? input.kind === 'approval';
@@ -792,7 +800,7 @@ export class AttentionQueueStore {
         const impact =
           input.impact === undefined
             ? existing.impact
-            : Math.trunc(input.impact);
+            : normalizeImpact(input.impact);
         const blockId =
           input.blockId === undefined ? existing.blockId : input.blockId;
         const requiresDigestPin =

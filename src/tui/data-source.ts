@@ -1,3 +1,4 @@
+import { SQLiteError } from 'bun:sqlite';
 import type { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -576,7 +577,7 @@ const parseStructuredAttentionMessage = (
     const defaultImpact = kind === 'approval' ? 2 : 1;
     const impact =
       typeof record.impact === 'number' && Number.isFinite(record.impact)
-        ? Math.trunc(record.impact)
+        ? record.impact
         : defaultImpact;
     return {
       choices: readStructuredChoices(record),
@@ -590,18 +591,24 @@ const parseStructuredAttentionMessage = (
   }
 };
 
+/** A locked database affects every row, so it ends the poll instead of one item. */
+const isDatabaseBusy = (error: unknown): boolean =>
+  error instanceof SQLiteError && (error.code ?? '').startsWith('SQLITE_BUSY');
+
+/** Lists new structured requests and returns how many could not be stored. */
 const syncStructuredInboxAttention = (
   database: Database,
   attentionQueue: AttentionQueueStore,
   models: readonly AgentReadModel[]
-): void => {
+): number => {
+  let failed = 0;
   const tableExists = database
     .query<{ present: number }, []>(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'inbox_messages'"
     )
     .get();
   if (tableExists === null) {
-    return;
+    return failed;
   }
   const modelById = new Map<string, AgentReadModel>();
   for (const model of models) {
@@ -645,24 +652,32 @@ const syncStructuredInboxAttention = (
       model.runtimeBinding !== null && model.runtimeBinding.endedAt === null
         ? model.runtimeBinding
         : null;
-    attentionQueue.enqueue({
-      agentId: model.id,
-      agentLabel: shortLabel(model),
-      blockId: activeBinding?.rexBlockId ?? null,
-      choices: parsed.choices,
-      context: parsed.context,
-      createdAt: row.created_at,
-      hostId: row.host_id,
-      id: deterministicId,
-      impact: parsed.impact,
-      kind: parsed.kind,
-      provider: model.provider,
-      requiresDigestPin: parsed.kind === 'approval',
-      sourceMessageId: row.id,
-      summary: parsed.summary,
-      targetGeneration: activeBinding?.generation ?? null,
-    });
+    try {
+      attentionQueue.enqueue({
+        agentId: model.id,
+        agentLabel: shortLabel(model),
+        blockId: activeBinding?.rexBlockId ?? null,
+        choices: parsed.choices,
+        context: parsed.context,
+        createdAt: row.created_at,
+        hostId: row.host_id,
+        id: deterministicId,
+        impact: parsed.impact,
+        kind: parsed.kind,
+        provider: model.provider,
+        requiresDigestPin: parsed.kind === 'approval',
+        sourceMessageId: row.id,
+        summary: parsed.summary,
+        targetGeneration: activeBinding?.generation ?? null,
+      });
+    } catch (error) {
+      if (isDatabaseBusy(error)) {
+        throw error;
+      }
+      failed += 1;
+    }
   }
+  return failed;
 };
 
 const syncStructuredObservationAttention = (
@@ -942,11 +957,16 @@ export const createDashboardDataSource = (
     if (listed.isOk()) {
       listedModels = listed.value;
       if (attentionQueue !== null) {
-        syncStructuredInboxAttention(
+        const failed = syncStructuredInboxAttention(
           identity.databaseConnection(),
           attentionQueue,
           listedModels
         );
+        if (failed > 0) {
+          warnings.push(
+            `${String(failed)} attention request${failed === 1 ? '' : 's'} could not be listed`
+          );
+        }
         syncStructuredObservationAttention(
           reader,
           attentionQueue,

@@ -54,7 +54,7 @@ The `tui` view adapts across three widths (`wide >= 100`, `medium 72–99`, `com
 Pending items are sorted strictly by:
 
 1. **Kind** — `approval` → `question` → `completion` (agent-proposed completion).
-2. **Impact weight** — higher `impact` first.
+2. **Impact weight** — higher `impact` first. Values outside 0–100 are clamped to that range.
 3. **Age** — oldest `createdAt` first (tie-broken by item `id`).
 
 Each item renders who is asking (agent label, provider, conversation ID, pinned binding generation, and live Rex block ID when present), pinned context/diff/command summary, a SHA-256 content/scope digest preview (`sha256:...`), and valid single-keystroke choices. The context wraps by terminal cells and scrolls, so the whole pinned scope can be read. Invisible and text-direction characters are shown as code points such as `<U+202E>`.
