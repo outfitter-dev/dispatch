@@ -269,7 +269,7 @@ const firstDefined = <T>(
 const persistInitialConfig = (
   existing: DispatchConfig,
   resolved: Omit<ResolvedServerConfig, 'configPath' | 'generatedToken'>,
-  explicitHostName: string | undefined,
+  hostName: string | undefined,
   env: NodeJS.ProcessEnv
 ): Trails.Result<string, Trails.TrailsError> =>
   writeDispatchConfig(
@@ -277,7 +277,7 @@ const persistInitialConfig = (
       ...existing,
       bearerToken: existing.bearerToken ?? resolved.bearerToken,
       bind: existing.bind ?? resolved.bind,
-      hostName: explicitHostName ?? existing.hostName ?? resolved.hostName,
+      ...(hostName === undefined ? {} : { hostName }),
       port: existing.port ?? resolved.port,
       ...(resolved.rexServer === undefined
         ? {}
@@ -286,10 +286,26 @@ const persistInitialConfig = (
     env
   );
 
+/** Makes a host name the default for later starts. */
+export const saveServerHostName = (
+  hostName: string,
+  env: NodeJS.ProcessEnv = process.env
+): Trails.Result<string, Trails.TrailsError> => {
+  const loaded = readDispatchConfig(env);
+  if (loaded.isErr()) {
+    return loaded;
+  }
+  return loaded.value.hostName === hostName
+    ? Trails.Result.ok(resolveDispatchConfigPath(env))
+    : writeDispatchConfig({ ...loaded.value, hostName }, env);
+};
+
 /**
  * Loads `~/.config/dispatch/config.json` and ensures a persistent 0600 bearer
  * token exists when none was supplied via environment or config, so
  * `dispatch server start` works on a fresh machine with zero manual env vars.
+ * An overriding host name is not saved here; `saveServerHostName` does that once
+ * the server has started.
  */
 export const ensureServerConfig = (
   env: NodeJS.ProcessEnv = process.env,
@@ -308,11 +324,21 @@ export const ensureServerConfig = (
   if (envPort.isErr()) {
     return envPort;
   }
+  const requestedHostName = dispatchConfigSchema.shape.hostName.safeParse(
+    overrides.hostName
+  );
+  if (!requestedHostName.success) {
+    return Trails.Result.err(
+      new Trails.ValidationError(
+        'Invalid host name: expected 1-80 characters that are not all blank'
+      )
+    );
+  }
   const existing = loaded.value;
   const { bearerToken, generatedToken } = resolveTokenValue(env, existing);
   const hostName =
     firstDefined(
-      overrides.hostName,
+      requestedHostName.data,
       env.DISPATCH_HOST_NAME,
       env.DISPATCH_STATION_NAME,
       existing.hostName
@@ -341,18 +367,8 @@ export const ensureServerConfig = (
     const saved = persistInitialConfig(
       existing,
       resolved,
-      overrides.hostName,
-      env
-    );
-    if (saved.isErr()) {
-      return saved;
-    }
-  } else if (
-    overrides.hostName !== undefined &&
-    overrides.hostName !== existing.hostName
-  ) {
-    const saved = writeDispatchConfig(
-      { ...existing, hostName: overrides.hostName },
+      existing.hostName ??
+        (requestedHostName.data === undefined ? hostName : undefined),
       env
     );
     if (saved.isErr()) {

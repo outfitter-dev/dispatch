@@ -24,6 +24,7 @@ import {
   removeServerState,
   resolveServerLogPath,
   resolveServerStatePath,
+  saveServerHostName,
   writeServerState,
 } from './config.js';
 import type { ServerState } from './config.js';
@@ -518,6 +519,9 @@ const startForegroundServer = async (
       env
     );
     stateOwned = true;
+    if (options.hostName !== undefined) {
+      saveServerHostName(cfg.hostName, env).unwrap();
+    }
 
     writeStartupBanner(options, {
       configPath: cfg.configPath,
@@ -564,7 +568,7 @@ const printServerUsage = (): void => {
       '  status   Show running status, host identity, and MCP URL',
       '',
       'Options (start):',
-      '  --host-name <name>   Host name for this machine (saved in config for later starts)',
+      '  --host-name <name>   Host name for this machine (saved for later starts once started)',
       '                       A name not used before registers a new host; agents',
       '                       stay with the host they were started on',
       '  --bind <addr>        HTTP bind address (default: 127.0.0.1)',

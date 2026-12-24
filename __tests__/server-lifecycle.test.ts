@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   isPidAlive,
+  readDispatchConfig,
   readServerState,
   resolveServerLogPath,
   writeDispatchConfig,
@@ -378,6 +379,47 @@ describe('Dispatch server lifecycle', () => {
       expect(report).toMatchObject({ daemon: true, started: true });
       expect(readServerState(env)?.pid).toBe(report.pid);
       expect(await getServerStatus(env)).toMatchObject({ state: 'running' });
+      expect(await stopRunningServer(env)).toMatchObject({ stopped: true });
+    },
+    PROCESS_TEST_TIMEOUT_MS
+  );
+
+  test(
+    'a host name is saved once the server has started, not when the start fails',
+    async () => {
+      const { env } = setup();
+      const savedName = () => readDispatchConfig(env).unwrap().hostName;
+      const occupied = Bun.serve({
+        fetch: () => new Response('busy'),
+        hostname: '127.0.0.1',
+        port: 0,
+      });
+      cleanups.push(() => occupied.stop(true));
+      const port = String(occupied.port);
+      writeDispatchConfig(
+        { bearerToken: BEARER_TOKEN, hostName: 'studio' },
+        env
+      ).unwrap();
+      const start = async (...flags: string[]): Promise<number> => {
+        const { exitCode } = await runCli(
+          ['server', 'start', '--host-name', 'mini', '--port', port, ...flags],
+          env
+        );
+        return exitCode;
+      };
+
+      expect(await start()).not.toBe(0);
+      expect(savedName()).toBe('studio');
+      expect(await start('--daemon')).toBe(1);
+      expect(savedName()).toBe('studio');
+
+      await occupied.stop(true);
+      cleanups.push(async () => {
+        await stopRunningServer(env);
+      });
+      expect(await start('--daemon')).toBe(0);
+      expect(readServerState(env)?.hostName).toBe('mini');
+      expect(savedName()).toBe('mini');
       expect(await stopRunningServer(env)).toMatchObject({ stopped: true });
     },
     PROCESS_TEST_TIMEOUT_MS

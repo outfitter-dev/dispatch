@@ -20,6 +20,7 @@ import {
   resolveDispatchConfigPath,
   writeDispatchConfig,
   writeServerState,
+  saveServerHostName,
 } from '../src/cli/config.js';
 import { runDoctorChecks } from '../src/cli/doctor.js';
 import {
@@ -103,7 +104,7 @@ describe('Unified dispatch CLI (DIS-161)', () => {
     expect(symResult.isErr()).toBe(true);
   });
 
-  test('an explicit host name is saved for later starts and leaves other settings alone', () => {
+  test('a host name for one start is saved only when the start asks for it', () => {
     const dir = makeTempDir('dispatch-host-name-');
     const env: NodeJS.ProcessEnv = {
       DISPATCH_CONFIG_DIR: join(dir, 'config'),
@@ -112,13 +113,14 @@ describe('Unified dispatch CLI (DIS-161)', () => {
       ensureServerConfig({ ...env, ...extra }, { hostName, port: 7899 });
 
     expect(start('one').unwrap().hostName).toBe('one');
+    expect(readDispatchConfig(env).unwrap().hostName).toBeUndefined();
+    expect(start('x'.repeat(81)).isErr()).toBe(true);
+    saveServerHostName('one', env).unwrap();
     const initial = readDispatchConfig(env).unwrap();
-    expect(
-      start('two', {
-        DISPATCH_MCP_BEARER_TOKEN: 'environment-token-0123456789abcdef',
-      }).unwrap().hostName
-    ).toBe('two');
-    expect(start().unwrap().hostName).toBe('two');
+    expect(initial.hostName).toBe('one');
+    expect(start('two').unwrap().hostName).toBe('two');
+    expect(start().unwrap().hostName).toBe('one');
+    saveServerHostName('two', env).unwrap();
     expect(readDispatchConfig(env).unwrap()).toEqual({
       ...initial,
       hostName: 'two',
