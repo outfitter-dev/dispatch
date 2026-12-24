@@ -157,6 +157,7 @@ export const createOutpostWakeBridgeHandler = (
   options: OutpostWakeBridgeOptions
 ): ((request: Request) => Promise<Response>) => {
   const seenWebhookIds = new Set<string>();
+  const wakesInFlight = new Map<string, Promise<void>>();
   const maxBodyBytes = Math.max(
     1024,
     options.maxBodyBytes ?? DEFAULT_MAX_WEBHOOK_BODY_BYTES
@@ -224,9 +225,23 @@ export const createOutpostWakeBridgeHandler = (
     if (seenWebhookIds.has(webhookId)) {
       return Response.json({ deduplicated: true, ok: true, webhookId });
     }
+    // A redelivery that overlaps the first wake shares its outcome.
+    const inFlight = wakesInFlight.get(webhookId);
+    if (inFlight !== undefined) {
+      await inFlight;
+      return Response.json({ deduplicated: true, ok: true, webhookId });
+    }
     const wake = formatOutpostWakeDeliverable(webhookId, envelope.data);
-    await options.onWake(wake);
-    seenWebhookIds.add(webhookId);
+    const delivery = (async () => {
+      await options.onWake(wake);
+    })();
+    wakesInFlight.set(webhookId, delivery);
+    try {
+      await delivery;
+      seenWebhookIds.add(webhookId);
+    } finally {
+      wakesInFlight.delete(webhookId);
+    }
     return Response.json({
       correlationId: wake.correlationId,
       deduplicated: false,
