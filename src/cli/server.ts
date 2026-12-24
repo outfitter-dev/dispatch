@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, openSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { rootCertificates } from 'node:tls';
+import { request as httpRequest } from 'node:http';
+import type { IncomingMessage } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { dirname, join } from 'node:path';
+import { text } from 'node:stream/consumers';
 
 import { z } from 'zod';
 
@@ -72,71 +75,64 @@ const healthAnswerSchema = z.object({
  */
 type ServerProbe = 'other' | 'unknown' | 'verified';
 
-type ServerIdentity = Pick<
-  ServerState,
-  'instanceId' | 'mcpUrl' | 'pid' | 'tlsCertPath'
->;
-
-const readTrustedCertificate = (
-  state: ServerIdentity,
-  env: NodeJS.ProcessEnv
-): string | undefined => {
-  const certPath = state.tlsCertPath ?? env.DISPATCH_MCP_TLS_CERT;
-  if (!certPath) {
-    return undefined;
-  }
-  try {
-    return readFileSync(certPath, 'utf-8');
-  } catch {
-    return undefined;
-  }
-};
+type ServerIdentity = Pick<ServerState, 'instanceId' | 'mcpUrl' | 'pid'>;
 
 const isConnectionRefused = (error: unknown): boolean =>
   error instanceof Error &&
   'code' in error &&
   (error.code === 'ECONNREFUSED' || error.code === 'ConnectionRefused');
 
+/**
+ * Asks the recorded address for `/health`, without credentials. `node:http` is
+ * used because `fetch` follows redirects and sends requests through a
+ * configured proxy, and this answer must come from the recorded address.
+ *
+ * The certificate is not checked: it may come from a private authority, name
+ * only the public host, or have been renewed on disk since the server started.
+ * The process and instance ids in the answer identify the server instead.
+ */
+const requestHealth = async (
+  healthUrl: URL
+): Promise<{ body: string; status: number }> => {
+  const signal = AbortSignal.timeout(1500);
+  const { promise, reject, resolve } = Promise.withResolvers<IncomingMessage>();
+  const request =
+    healthUrl.protocol === 'https:'
+      ? httpsRequest(
+          healthUrl,
+          { agent: false, rejectUnauthorized: false, signal },
+          resolve
+        )
+      : httpRequest(healthUrl, { agent: false, signal }, resolve);
+  request.on('error', reject);
+  request.end();
+  const response = await promise;
+  return { body: await text(response), status: response.statusCode ?? 0 };
+};
+
+const parseJson = (body: string): unknown => {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return null;
+  }
+};
+
 const probeServerInstance = async (
-  state: ServerIdentity,
-  env: NodeJS.ProcessEnv
+  state: ServerIdentity
 ): Promise<ServerProbe> => {
   if (state.mcpUrl === undefined) {
     return 'unknown';
   }
-  const healthUrl = new URL('/health', state.mcpUrl);
-  const certificate =
-    healthUrl.protocol === 'https:'
-      ? readTrustedCertificate(state, env)
-      : undefined;
   try {
-    const response = await fetch(healthUrl.toString(), {
-      headers: { connection: 'close' },
-      signal: AbortSignal.timeout(1500),
-      ...(certificate === undefined
-        ? {}
-        : {
-            tls: {
-              ca: [...rootCertificates, certificate],
-              checkServerIdentity: () => {
-                // The probe connects to the bind address, which a certificate
-                // for the public name does not list. The instance id identifies
-                // the server.
-              },
-            },
-          }),
-    });
-    if (response.status >= 500) {
+    const { body, status } = await requestHealth(
+      new URL('/health', state.mcpUrl)
+    );
+    if (status >= 500) {
       return 'unknown';
     }
-    const body: unknown = await response.json().catch((error: unknown) => {
-      if (error instanceof SyntaxError) {
-        return null;
-      }
-      throw error;
-    });
-    const answer = healthAnswerSchema.safeParse(body);
-    return response.ok &&
+    const answer = healthAnswerSchema.safeParse(parseJson(body));
+    return status === 200 &&
       answer.success &&
       answer.data.pid === state.pid &&
       (state.instanceId === undefined ||
@@ -178,7 +174,7 @@ export const getServerStatus = async (
       state: 'stopped',
     };
   }
-  const probe = await probeServerInstance(recorded, env);
+  const probe = await probeServerInstance(recorded);
   const details = {
     healthy: probe === 'verified',
     hostId: recorded.hostId,
@@ -219,7 +215,7 @@ export const stopRunningServer = async (
   }
   // Verify the live process at state.pid actually owns this Dispatch instance
   // before sending SIGTERM, preventing signals to unrelated reused PIDs.
-  const probe = await probeServerInstance(state, env);
+  const probe = await probeServerInstance(state);
   if (probe === 'unknown') {
     return {
       alreadyStopped: false,
@@ -308,7 +304,7 @@ const waitForDetachedServer = async (
     const state = readServerState(env);
     if (
       state?.pid === child.pid &&
-      (await probeServerInstance(state, env)) === 'verified'
+      (await probeServerInstance(state)) === 'verified'
     ) {
       return 'running';
     }
@@ -516,9 +512,6 @@ const startForegroundServer = async (
         mcpUrl: mcpServer.mcpUrl,
         pid: process.pid,
         startedAt: new Date().toISOString(),
-        ...(mcpServer.mcpUrl.startsWith('https:') && env.DISPATCH_MCP_TLS_CERT
-          ? { tlsCertPath: resolve(env.DISPATCH_MCP_TLS_CERT) }
-          : {}),
         ...(tunnelProcess === null ? {} : { tunnelPid: tunnelProcess.pid }),
       },
       env

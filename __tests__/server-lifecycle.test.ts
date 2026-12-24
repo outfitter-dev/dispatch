@@ -8,6 +8,7 @@ import {
   isPidAlive,
   readServerState,
   resolveServerLogPath,
+  writeDispatchConfig,
   writeServerState,
 } from '../src/cli/config.js';
 import { getServerStatus, stopRunningServer } from '../src/cli/server.js';
@@ -15,6 +16,9 @@ import { getServerStatus, stopRunningServer } from '../src/cli/server.js';
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const cliBin = join(repoRoot, 'bin', 'cli.ts');
 const hostId = 'ho_0123456789abcdefghjkmnpqrs';
+const BEARER_TOKEN = 'dispatch-lifecycle-token-0123456789abcdef';
+// These tests start several processes and wait for real probe timeouts.
+const PROCESS_TEST_TIMEOUT_MS = 30_000;
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
@@ -91,9 +95,8 @@ process.stdout.write(server.port + '\\n');
 const recordServer = (
   env: NodeJS.ProcessEnv,
   server: { pid: number; port: number },
-  overrides: { scheme?: string; tlsCertPath?: string } = {}
+  scheme = 'http'
 ) => {
-  const { scheme = 'http', ...rest } = overrides;
   writeServerState(
     {
       hostId,
@@ -102,39 +105,97 @@ const recordServer = (
       mcpUrl: `${scheme}://127.0.0.1:${server.port}/mcp`,
       pid: server.pid,
       startedAt: new Date().toISOString(),
-      ...rest,
     },
     env
   );
 };
 
+const openssl = (...args: string[]) => {
+  const result = Bun.spawnSync(['openssl', ...args], { stderr: 'pipe' });
+  if (result.exitCode !== 0) {
+    throw new Error(result.stderr.toString());
+  }
+};
+
+/** A server certificate for a public name, issued by a private authority. */
+const issuePrivateCertificate = (dir: string) => {
+  const file = (name: string) => join(dir, name);
+  const newKey = ['-newkey', 'rsa:2048', '-nodes'];
+  openssl(
+    'req',
+    '-x509',
+    ...newKey,
+    '-days',
+    '2',
+    '-subj',
+    '/CN=Private CA',
+    '-keyout',
+    file('ca.key'),
+    '-out',
+    file('ca.pem')
+  );
+  openssl(
+    'req',
+    ...newKey,
+    '-subj',
+    '/CN=dispatch.example.test',
+    '-keyout',
+    file('leaf.key'),
+    '-out',
+    file('leaf.csr')
+  );
+  openssl(
+    'x509',
+    '-req',
+    '-days',
+    '2',
+    '-in',
+    file('leaf.csr'),
+    '-CA',
+    file('ca.pem'),
+    '-CAkey',
+    file('ca.key'),
+    '-CAcreateserial',
+    '-out',
+    file('leaf.pem')
+  );
+  return {
+    cert: readFileSync(file('leaf.pem'), 'utf-8'),
+    key: readFileSync(file('leaf.key'), 'utf-8'),
+  };
+};
+
 describe('Dispatch server lifecycle', () => {
-  test('a server that is too busy to answer is reported as unknown and stays recorded', async () => {
-    const { dir, env } = setup();
-    const stub = await startStub({
-      delayMs: 5000,
-      dir,
-      instanceId: 'recorded-instance',
-    });
-    recordServer(env, stub);
+  test(
+    'a server that is too busy to answer is reported as unknown and stays recorded',
+    async () => {
+      const { dir, env } = setup();
+      const stub = await startStub({
+        delayMs: 5000,
+        dir,
+        instanceId: 'recorded-instance',
+      });
+      recordServer(env, stub);
 
-    const status = await getServerStatus(env);
-    expect(status.state).toBe('unknown');
-    expect(status.pid).toBe(stub.pid);
-    expect(status.running).toBeUndefined();
+      const status = await getServerStatus(env);
+      expect(status.state).toBe('unknown');
+      expect(status.pid).toBe(stub.pid);
+      expect(status.running).toBeUndefined();
 
-    const stop = await runCli(['server', 'stop'], env);
-    expect(stop.exitCode).toBe(1);
-    expect(stop.stderr).toContain(`pid=${stub.pid}`);
-    expect(stop.stdout).not.toContain('not running');
-    expect(isPidAlive(stub.pid)).toBe(true);
-    expect(readServerState(env)?.pid).toBe(stub.pid);
+      const stop = await runCli(['server', 'stop'], env);
+      expect(stop.exitCode).toBe(1);
+      expect(stop.stderr).toContain(`pid=${stub.pid}`);
+      expect(stop.stdout).not.toContain('not running');
+      expect(isPidAlive(stub.pid)).toBe(true);
+      expect(readServerState(env)?.pid).toBe(stub.pid);
 
-    const start = await runCli(['server', 'start', '--daemon'], env);
-    expect(start.exitCode).toBe(1);
-    expect(start.stderr).toContain(`pid=${stub.pid}`);
-    expect(readServerState(env)?.pid).toBe(stub.pid);
-  });
+      const start = await runCli(['server', 'start', '--daemon'], env);
+      expect(start.exitCode).toBe(1);
+      expect(start.stderr).toContain(`pid=${stub.pid}`);
+      expect(readServerState(env)?.pid).toBe(stub.pid);
+    },
+    PROCESS_TEST_TIMEOUT_MS
+  );
 
   test('a record whose address answers as another server is dropped without a signal', async () => {
     const { dir, env } = setup();
@@ -154,36 +215,16 @@ describe('Dispatch server lifecycle', () => {
   });
 
   test.skipIf(Bun.which('openssl') === null)(
-    'a server with its own TLS certificate is verified and stopped',
+    'a TLS server is verified and stopped whatever issued its certificate',
     async () => {
       const { dir, env } = setup();
-      const certPath = join(dir, 'cert.pem');
-      const keyPath = join(dir, 'key.pem');
-      const generated = Bun.spawnSync(
-        `openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=dispatch.example.test -keyout ${keyPath} -out ${certPath}`.split(
-          ' '
-        ),
-        { stderr: 'pipe' }
-      );
-      expect(generated.exitCode).toBe(0);
+      const tls = issuePrivateCertificate(dir);
       const stub = await startStub({
         dir,
         instanceId: 'recorded-instance',
-        tls: {
-          cert: readFileSync(certPath, 'utf-8'),
-          key: readFileSync(keyPath, 'utf-8'),
-        },
+        tls,
       });
-
-      // Without the certificate the answer cannot be trusted either way.
-      recordServer(env, stub, { scheme: 'https' });
-      expect(await getServerStatus(env)).toMatchObject({ state: 'unknown' });
-      expect(
-        await getServerStatus({ ...env, DISPATCH_MCP_TLS_CERT: certPath })
-      ).toMatchObject({ state: 'running' });
-
-      // The record names the certificate, so a plain `server stop` works.
-      recordServer(env, stub, { scheme: 'https', tlsCertPath: certPath });
+      recordServer(env, stub, 'https');
       expect(await getServerStatus(env)).toMatchObject({
         healthy: true,
         running: true,
@@ -192,41 +233,123 @@ describe('Dispatch server lifecycle', () => {
       expect(await stopRunningServer(env)).toMatchObject({ stopped: true });
       expect(isPidAlive(stub.pid)).toBe(false);
       expect(readServerState(env)).toBeNull();
-    }
+    },
+    PROCESS_TEST_TIMEOUT_MS
   );
 
-  test('start --daemon reports success only once the server answers', async () => {
-    const { env } = setup();
-    const occupied = Bun.serve({
-      fetch: () => new Response('busy'),
-      hostname: '127.0.0.1',
-      port: 0,
-    });
-    cleanups.push(() => occupied.stop(true));
-    const port = String(occupied.port);
+  test.skipIf(Bun.which('openssl') === null)(
+    'a TLS server that answers as another instance is not signalled',
+    async () => {
+      const { dir, env } = setup();
+      const tls = issuePrivateCertificate(dir);
+      const stub = await startStub({
+        dir,
+        instanceId: 'another-instance',
+        tls,
+      });
+      recordServer(env, stub, 'https');
+      expect(await stopRunningServer(env)).toMatchObject({
+        alreadyStopped: true,
+        stopped: false,
+      });
+      expect(isPidAlive(stub.pid)).toBe(true);
+    },
+    PROCESS_TEST_TIMEOUT_MS
+  );
 
-    const failed = await runCli(
-      ['server', 'start', '--daemon', '--port', port],
-      env
-    );
-    expect(failed.exitCode).toBe(1);
-    expect(failed.stdout).not.toContain('Started');
-    expect(failed.stderr).toContain(resolveServerLogPath(env));
-    expect(readServerState(env)).toBeNull();
+  test(
+    'the health check asks only the recorded address and sends no credentials',
+    async () => {
+      const { env } = setup();
+      writeDispatchConfig({ bearerToken: BEARER_TOKEN }, env).unwrap();
+      const elsewhere: string[] = [];
+      const other = Bun.serve({
+        fetch: (request) => {
+          elsewhere.push(request.url);
+          return Response.json({
+            instanceId: 'recorded-instance',
+            ok: true,
+            pid: process.pid,
+          });
+        },
+        hostname: '127.0.0.1',
+        port: 0,
+      });
+      cleanups.push(() => other.stop(true));
+      const headers: string[] = [];
+      let redirects = false;
+      const recorded = Bun.serve({
+        fetch: (request) => {
+          headers.push(...request.headers.keys());
+          return redirects
+            ? Response.redirect(`http://127.0.0.1:${String(other.port)}/health`)
+            : Response.json({
+                instanceId: 'recorded-instance',
+                ok: true,
+                pid: process.pid,
+              });
+        },
+        hostname: '127.0.0.1',
+        port: 0,
+      });
+      cleanups.push(() => recorded.stop(true));
+      recordServer(env, { pid: process.pid, port: Number(recorded.port) });
 
-    await occupied.stop(true);
-    const started = await runCli(
-      ['server', 'start', '--daemon', '--port', port, '--json'],
-      env
-    );
-    cleanups.push(async () => {
-      await stopRunningServer(env);
-    });
-    expect(started.exitCode).toBe(0);
-    const report = JSON.parse(started.stdout);
-    expect(report).toMatchObject({ daemon: true, started: true });
-    expect(readServerState(env)?.pid).toBe(report.pid);
-    expect(await getServerStatus(env)).toMatchObject({ state: 'running' });
-    expect(await stopRunningServer(env)).toMatchObject({ stopped: true });
-  });
+      // A proxy configured for other traffic is not asked about a local server.
+      const proxy = `http://127.0.0.1:${String(other.port)}`;
+      const status = await runCli(['server', 'status', '--json'], {
+        ...env,
+        HTTP_PROXY: proxy,
+        NO_PROXY: '',
+        http_proxy: proxy,
+        no_proxy: '',
+      });
+      expect(JSON.parse(status.stdout)).toMatchObject({ state: 'running' });
+      expect(headers.toSorted()).toEqual(['connection', 'host']);
+
+      redirects = true;
+      expect(await getServerStatus(env)).toMatchObject({ state: 'stopped' });
+      expect(elsewhere).toEqual([]);
+    },
+    PROCESS_TEST_TIMEOUT_MS
+  );
+
+  test(
+    'start --daemon reports success only once the server answers',
+    async () => {
+      const { env } = setup();
+      const occupied = Bun.serve({
+        fetch: () => new Response('busy'),
+        hostname: '127.0.0.1',
+        port: 0,
+      });
+      cleanups.push(() => occupied.stop(true));
+      const port = String(occupied.port);
+
+      const failed = await runCli(
+        ['server', 'start', '--daemon', '--port', port],
+        env
+      );
+      expect(failed.exitCode).toBe(1);
+      expect(failed.stdout).not.toContain('Started');
+      expect(failed.stderr).toContain(resolveServerLogPath(env));
+      expect(readServerState(env)).toBeNull();
+
+      await occupied.stop(true);
+      const started = await runCli(
+        ['server', 'start', '--daemon', '--port', port, '--json'],
+        env
+      );
+      cleanups.push(async () => {
+        await stopRunningServer(env);
+      });
+      expect(started.exitCode).toBe(0);
+      const report = JSON.parse(started.stdout);
+      expect(report).toMatchObject({ daemon: true, started: true });
+      expect(readServerState(env)?.pid).toBe(report.pid);
+      expect(await getServerStatus(env)).toMatchObject({ state: 'running' });
+      expect(await stopRunningServer(env)).toMatchObject({ stopped: true });
+    },
+    PROCESS_TEST_TIMEOUT_MS
+  );
 });
