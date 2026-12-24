@@ -9,6 +9,7 @@ import {
   surfaceOf,
   text,
   truncate,
+  wrap,
 } from 'tui';
 import type { Frame, Key, Rect, StyleInput } from 'tui';
 
@@ -126,29 +127,27 @@ const drawAttentionBannerBar = (
   );
 };
 
-const wrapLine = (line: string, maxWidth: number): string[] => {
-  const width = Math.max(1, maxWidth);
-  if (line.length <= width) {
-    return [line];
-  }
-  const wrapped: string[] = [];
-  let remaining = line;
-  while (remaining.length > width) {
-    let splitAt = remaining.lastIndexOf(' ', width);
-    if (splitAt <= 0) {
-      splitAt = width;
-    }
-    wrapped.push(remaining.slice(0, splitAt));
-    remaining =
-      remaining[splitAt] === ' '
-        ? remaining.slice(splitAt + 1)
-        : remaining.slice(splitAt);
-  }
-  if (remaining.length > 0) {
-    wrapped.push(remaining);
-  }
-  return wrapped;
-};
+// A zero-width joiner inside an emoji sequence is part of the picture.
+const HIDDEN_FORMAT_PATTERN =
+  /(?!(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic}))[\p{Cf}\p{Zl}\p{Zp}]/gu;
+
+/** Shows characters that are invisible or reorder text as `<U+XXXX>`. */
+const revealFormatCharacters = (value: string): string =>
+  value.replaceAll(
+    HIDDEN_FORMAT_PATTERN,
+    (char) =>
+      `<U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`
+  );
+
+/** Wraps by terminal cells, so the viewport never clips part of a line. */
+const wrapLine = (frame: Frame, line: string, maxWidth: number): string[] =>
+  line.length === 0
+    ? ['']
+    : wrap(
+        revealFormatCharacters(line),
+        Math.max(1, maxWidth),
+        frame.cells.ambiguousWidth
+      );
 
 const buildAttentionDetailLines = (item: AttentionQueueItem): string[] => {
   const lines: string[] = ['Summary:', ...item.summary.split('\n'), ''];
@@ -325,7 +324,9 @@ const drawAttentionListPane = (
                   textX,
                   itemPart.rect.y,
                   truncate(
-                    `${item.agentLabel}${impactTag} · ${item.summary}`,
+                    revealFormatCharacters(
+                      `${item.agentLabel}${impactTag} · ${item.summary}`
+                    ),
                     avail
                   ),
                   isSelected ? rowStyle : {},
@@ -438,14 +439,17 @@ const drawAttentionDetailPane = (
     frame,
     summaryRect.x,
     summaryRect.y,
-    truncate(`Summary: ${selected.summary}`, summaryRect.columns),
+    truncate(
+      revealFormatCharacters(`Summary: ${selected.summary}`),
+      summaryRect.columns
+    ),
     mergeStyles(frame.theme.heading, { bold: true }),
     summaryRect
   );
 
   const wrapWidth = Math.max(1, bodyRect.columns - 1);
   const detailLines = buildAttentionDetailLines(selected).flatMap((line) =>
-    wrapLine(line, wrapWidth)
+    wrapLine(frame, line, wrapWidth)
   );
 
   ScrollArea.Root(

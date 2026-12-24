@@ -57,7 +57,7 @@ Pending items are sorted strictly by:
 2. **Impact weight** — higher `impact` first.
 3. **Age** — oldest `createdAt` first (tie-broken by item `id`).
 
-Each item renders who is asking (agent label, provider, conversation ID, pinned binding generation, and live Rex block ID when present), pinned context/diff/command summary, a SHA-256 content/scope digest preview (`sha256:...`), and valid single-keystroke choices.
+Each item renders who is asking (agent label, provider, conversation ID, pinned binding generation, and live Rex block ID when present), pinned context/diff/command summary, a SHA-256 content/scope digest preview (`sha256:...`), and valid single-keystroke choices. The context wraps by terminal cells and scrolls, so the whole pinned scope can be read. Invisible and text-direction characters are shown as code points such as `<U+202E>`.
 
 ### Attention Queue hotkeys and auto-advance
 
