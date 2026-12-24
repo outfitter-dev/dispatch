@@ -97,6 +97,39 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
     expect(validateBindHostname('[::]').isErr()).toBe(true);
   });
 
+  test('authenticates the configured token when it was read with surrounding whitespace', async () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    const server = startOperatorMcpHttpServer({
+      bearerToken: ` ${TEST_BEARER_TOKEN}\n`,
+      identity,
+      port: 0,
+    }).unwrap();
+    try {
+      const initialize = {
+        id: 1,
+        jsonrpc: '2.0',
+        method: 'initialize',
+        params: {
+          capabilities: {},
+          clientInfo: { name: 'token-test', version: '1' },
+          protocolVersion: '2025-06-18',
+        },
+      };
+      const accepted = await postMcpJsonRpc(server.mcpUrl, initialize, {
+        bearerToken: TEST_BEARER_TOKEN,
+      });
+      expect(accepted.status).toBe(200);
+      expect(accepted.body.error).toBeUndefined();
+      const refused = await postMcpJsonRpc(server.mcpUrl, initialize, {
+        bearerToken: `${TEST_BEARER_TOKEN}x`,
+      });
+      expect(refused.status).toBe(401);
+    } finally {
+      await server.stop();
+      identity.close();
+    }
+  });
+
   test('builds valid rex forward and Codex/Claude HTTP MCP setup commands', () => {
     const fwd = buildRexForwardArgs({
       localPort: 7820,

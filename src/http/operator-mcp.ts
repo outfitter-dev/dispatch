@@ -158,7 +158,9 @@ const normalizeAllowedHostEntry = (hostname: string): string =>
 export const startOperatorMcpHttpServer = (
   options: OperatorMcpHttpOptions
 ): Trails.Result<OperatorMcpHttpServerHandle, Trails.TrailsError> => {
-  if (options.bearerToken.trim().length < MIN_BEARER_TOKEN_LENGTH) {
+  // Presented tokens are trimmed, so a token read with a trailing newline must be too.
+  const bearerToken = options.bearerToken.trim();
+  if (bearerToken.length < MIN_BEARER_TOKEN_LENGTH) {
     return Trails.Result.err(
       new Trails.ValidationError(
         `DISPATCH_MCP_BEARER_TOKEN must be at least ${MIN_BEARER_TOKEN_LENGTH} characters`
@@ -193,7 +195,7 @@ export const startOperatorMcpHttpServer = (
     ...(options.allowedHosts ?? []).map(normalizeAllowedHostEntry),
   ]);
 
-  const operatorAuth = createOperatorAuthAdapter(options.bearerToken);
+  const operatorAuth = createOperatorAuthAdapter(bearerToken);
   const mcpHandler = createFetchHandler(appModule.app, {
     allowedHosts: [...allowedHostSet],
     allowedOrigins: options.allowedOrigins,
@@ -234,7 +236,7 @@ export const startOperatorMcpHttpServer = (
       }
       const authorized = await verifyBearerToken(
         request.headers.get('authorization'),
-        options.bearerToken
+        bearerToken
       );
       if (!authorized) {
         return unauthorizedResponse();
