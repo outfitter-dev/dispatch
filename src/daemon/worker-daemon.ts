@@ -1,10 +1,10 @@
-import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { deliverCodexMessage } from '../delivery/codex.js';
 import type { CodexQueueSubmitter } from '../delivery/codex.js';
 import type { LifecycleWebhookEmitter } from '../events/webhooks.js';
+import { dailyHookFiles } from '../ingress/daily-hook-files.js';
 import {
   canonicalHookSourceKey,
   importHookFile,
@@ -140,24 +140,6 @@ export const defaultHookStateDir = (
   }
   const stateRoot = env.XDG_STATE_HOME ?? join(homedir(), '.local/state');
   return join(stateRoot, 'dispatch-next/hooks');
-};
-
-const dailyHookFiles = (hookStateDir: string, now: Date): string[] => {
-  const today = now.toISOString().slice(0, 10);
-  const yesterdayDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-  const yesterday = yesterdayDate.toISOString().slice(0, 10);
-  const candidates = [
-    { day: yesterday, path: join(hookStateDir, `${yesterday}.jsonl`) },
-    { day: today, path: join(hookStateDir, `${today}.jsonl`) },
-  ];
-  return candidates
-    .filter((entry) => existsSync(entry.path))
-    .map((entry) => entry.path);
-};
-
-const dayFromPath = (filePath: string): string => {
-  const base = filePath.split('/').at(-1) ?? filePath;
-  return base.replace(/\.jsonl$/, '');
 };
 
 interface ObservationRow {
@@ -512,13 +494,12 @@ export const startWorkerDaemon = (
     const files = dailyHookFiles(hookStateDir, clock());
     let ingested = 0;
     let errors = 0;
-    for (const filePath of files) {
-      const day = dayFromPath(filePath);
+    for (const file of files) {
       for (const provider of HOOK_PROVIDERS) {
         const result = importHookFile(observations, {
           hostId: options.hostId,
-          key: canonicalHookSourceKey(provider, filePath, day),
-          path: filePath,
+          key: canonicalHookSourceKey(provider, file.path, file.day),
+          path: file.path,
           profileKey: 'default',
           provider,
         });

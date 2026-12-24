@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
@@ -6,6 +5,7 @@ import { setTimeout } from 'node:timers/promises';
 import * as Trails from '@ontrails/core';
 
 import type { DispatchLifecycleEvent } from '../daemon/worker-daemon.js';
+import { dailyHookFiles } from '../ingress/daily-hook-files.js';
 import {
   canonicalHookSourceKey,
   importHookFile,
@@ -75,25 +75,22 @@ const defaultHookStateDir = (): string => {
   return join(stateRoot, 'dispatch-next/hooks');
 };
 
-const importTodaysHooksForWait = (
+const importRecentHooksForWait = (
   observations: ObservationStore,
   hostId: string,
   hookStateDir?: string
 ): void => {
   const dir = hookStateDir ?? defaultHookStateDir();
-  const day = new Date().toISOString().slice(0, 10);
-  const path = join(dir, `${day}.jsonl`);
-  if (!existsSync(path)) {
-    return;
-  }
-  for (const provider of ['codex', 'claude'] as const) {
-    importHookFile(observations, {
-      hostId,
-      key: canonicalHookSourceKey(provider, path, day),
-      path,
-      profileKey: 'default',
-      provider,
-    });
+  for (const file of dailyHookFiles(dir, new Date())) {
+    for (const provider of ['codex', 'claude'] as const) {
+      importHookFile(observations, {
+        hostId,
+        key: canonicalHookSourceKey(provider, file.path, file.day),
+        path: file.path,
+        profileKey: 'default',
+        provider,
+      });
+    }
   }
 };
 
@@ -269,7 +266,7 @@ const waitForGlobalLifecycleResult = async (
       pollIntervalMs: pollMs,
       timeoutMs,
     },
-    (hostId) => importTodaysHooksForWait(obs, hostId, request.hookStateDir)
+    (hostId) => importRecentHooksForWait(obs, hostId, request.hookStateDir)
   );
   if (waited.isErr()) {
     return waited;
@@ -358,7 +355,7 @@ export const waitForAgentLifecycle = async (
     matched: boolean;
     target: EventWaitTargetSnapshot;
   } => {
-    importTodaysHooksForWait(obs, conv.value.hostId, request.hookStateDir);
+    importRecentHooksForWait(obs, conv.value.hostId, request.hookStateDir);
     const target = snapshotConversation(
       identity,
       obs,
