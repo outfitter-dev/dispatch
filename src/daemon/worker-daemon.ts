@@ -17,6 +17,7 @@ import {
   executeArmedTeardownIfPending,
   getArmedTeardown,
 } from '../runtime/agent-stop.js';
+import { reconcileManagedLaunches } from '../runtime/managed-reconcile.js';
 import type { ManagedReconcileClient } from '../runtime/managed-reconcile.js';
 import { inspectTerminalScreen } from '../runtime/output-visibility.js';
 import { createRexAgentStopClient } from '../runtime/rex-agent-stop.js';
@@ -45,6 +46,7 @@ import { isBlockingNotificationType } from '../store/observations/records.js';
 import { ObservationStore } from '../store/observations/store.js';
 import { createArmedTeardownRetry } from './armed-teardown-retry.js';
 import { HumanDraftWaitGuard } from './draft-wait.js';
+import { createExitReports } from './exit-reports.js';
 
 export type DispatchLifecycleEventKind =
   | 'message.delivered'
@@ -391,6 +393,9 @@ export const startWorkerDaemon = (
   if (!observeOnly) {
     ensureCursorTable();
   }
+  const exitReports = observeOnly
+    ? null
+    : createExitReports({ clock, database, hostId: options.hostId });
 
   const initialMaxObserved =
     database
@@ -472,10 +477,21 @@ export const startWorkerDaemon = (
     cursorUpdate?: Readonly<{
       source: 'observations' | 'replies';
       value: number;
-    }>
+    }>,
+    /** Runs with the commit. Returning false drops the event as already emitted. */
+    claim?: () => boolean
   ): Promise<void> => {
-    if (cursorUpdate !== undefined || options.webhookEmitter !== undefined) {
+    if (
+      cursorUpdate !== undefined ||
+      claim !== undefined ||
+      options.webhookEmitter !== undefined
+    ) {
+      let claimed = true;
       const commitStep = database.transaction(() => {
+        claimed = claim?.() ?? true;
+        if (!claimed) {
+          return;
+        }
         if (options.webhookEmitter !== undefined) {
           options.webhookEmitter.enqueue(event);
         }
@@ -484,6 +500,9 @@ export const startWorkerDaemon = (
         }
       });
       commitStep.immediate();
+      if (!claimed) {
+        return;
+      }
       if (options.webhookEmitter !== undefined) {
         triggerWebhookFlush();
       }
@@ -879,6 +898,64 @@ export const startWorkerDaemon = (
     }
   };
 
+  const reportPendingExits = async (trigger: string): Promise<void> => {
+    for (const item of exitReports?.pending() ?? []) {
+      const block = currentManagedBlockForConversation(
+        options.identity,
+        item.conversationId
+      );
+      if (block !== null) {
+        draftWaitGuard.clearBlock(block.blockId);
+      }
+      const eventId = `rex-exit:${item.idempotencyKey}:${item.generation}`;
+      // The notice is keyed by this exit, so it is written before the exit is
+      // recorded as reported: an interrupted run repeats it without a copy.
+      notifyParentOfChildTransition(options.identity, inbox, {
+        childConversationId: item.conversationId,
+        detail: `Managed Rex worker closed (${item.state})`,
+        eventId,
+        kind: 'exited',
+      });
+      await emitLifecycle(
+        {
+          blockId: block?.blockId ?? null,
+          completionSeq: null,
+          conversationId: item.conversationId,
+          correlationId: null,
+          detail: {
+            exitCode: item.exitCode,
+            idempotencyKey: item.idempotencyKey,
+            state: item.state,
+            trigger,
+          },
+          eventId,
+          hostId: options.hostId,
+          kind: 'session.exited',
+          occurredAt: clock().toISOString(),
+          provider: null,
+        },
+        undefined,
+        () => exitReports?.claim(item) ?? false
+      );
+    }
+  };
+
+  let exitReporting: Promise<void> = Promise.resolve();
+  /** Reports closed launches from recorded state, one pass at a time. */
+  const reportClosedLaunches = async (trigger: string): Promise<void> => {
+    const previous = exitReporting;
+    const pass = (async (): Promise<void> => {
+      try {
+        await previous;
+      } catch {
+        // That pass's caller saw the failure; this pass starts clean.
+      }
+      await reportPendingExits(trigger);
+    })();
+    exitReporting = pass;
+    await pass;
+  };
+
   const ensureRexEventStream = (): void => {
     if (
       stopped ||
@@ -891,50 +968,24 @@ export const startWorkerDaemon = (
     if (server === null) {
       return;
     }
+    const client =
+      options.reconcileClient ?? createRexManagedReconcileClient(server);
     rexStream = createRexEventReconciler({
-      client:
-        options.reconcileClient ?? createRexManagedReconcileClient(server),
+      client,
       hostId: options.hostId,
       identity: options.identity,
       observeOnly,
-      onEvent: handleRexEvent,
-      onReconciled: async (trigger, results) => {
-        for (const item of results) {
-          if (item.lifecycleClosed) {
-            const block = currentManagedBlockForConversation(
-              options.identity,
-              item.conversationId
-            );
-            if (block !== null) {
-              draftWaitGuard.clearBlock(block.blockId);
-            }
-            await emitLifecycle({
-              blockId: block?.blockId ?? null,
-              completionSeq: null,
-              conversationId: item.conversationId,
-              correlationId: null,
-              detail: {
-                exitCode: item.exitCode,
-                idempotencyKey: item.idempotencyKey,
-                state: item.state,
-                trigger: trigger.kind,
-              },
-              eventId: `rex-exit:${item.idempotencyKey}:${item.generation}`,
-              hostId: options.hostId,
-              kind: 'session.exited',
-              occurredAt: clock().toISOString(),
-              provider: null,
-            });
-            if (!observeOnly) {
-              notifyParentOfChildTransition(options.identity, inbox, {
-                childConversationId: item.conversationId,
-                detail: `Managed Rex worker closed (${item.state})`,
-                eventId: `rex-exit:${item.idempotencyKey}:${item.generation}`,
-                kind: 'exited',
-              });
-            }
-          }
+      onConnected: async () => {
+        if (observeOnly) {
+          return;
         }
+        // Whatever closed while no stream was watching shows up in a fresh inventory.
+        reconcileManagedLaunches(options.identity, options.hostId, client);
+        await reportClosedLaunches('stream_connected');
+      },
+      onEvent: handleRexEvent,
+      onReconciled: async (trigger) => {
+        await reportClosedLaunches(trigger.kind);
       },
       onStateChange: options.onRexStreamState,
       server,
@@ -949,6 +1000,8 @@ export const startWorkerDaemon = (
     const repliesObserved = await emitNewReplyEvents();
     if (!observeOnly) {
       await armedTeardowns.retryDue();
+      // A launch closed by another process is reported from its record.
+      await reportClosedLaunches('launch_record');
     }
     const delivery = observeOnly
       ? { deferred: 0, delivered: 0, emitted: 0, probeFailures: 0 }

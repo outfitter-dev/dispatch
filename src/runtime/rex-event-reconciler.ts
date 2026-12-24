@@ -148,6 +148,8 @@ export type RexEventReconcilerOptions = Readonly<{
   maxBackoffMs?: number;
   /** Watch events without reconciling, which records launch state. */
   observeOnly?: boolean;
+  /** Runs each time the event stream starts or restarts. */
+  onConnected?: () => void | Promise<void>;
   onEvent?: (event: RexEvent) => void | Promise<void>;
   onReconciled?: (
     trigger: RexEvent,
@@ -177,6 +179,7 @@ export const createRexEventReconciler = (
   createRexEventStream({
     baseBackoffMs: options.baseBackoffMs,
     maxBackoffMs: options.maxBackoffMs,
+    onConnected: options.onConnected,
     onEvent: async (event) => {
       await options.onEvent?.(event);
       if (

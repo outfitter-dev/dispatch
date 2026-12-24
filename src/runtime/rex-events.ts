@@ -350,6 +350,8 @@ export type RexEventStreamState = Readonly<{
 export type RexEventStreamOptions = Readonly<{
   baseBackoffMs?: number;
   maxBackoffMs?: number;
+  /** Runs each time the event process starts, before its events are read. */
+  onConnected?: () => void | Promise<void>;
   onError?: (error: unknown) => void;
   onEvent: (event: RexEvent) => void | Promise<void>;
   onStateChange?: (state: RexEventStreamState) => void;
@@ -457,6 +459,15 @@ export const createRexEventStream = (
     '--json',
   ];
 
+  const announceConnected = async (): Promise<void> => {
+    try {
+      await options.onConnected?.();
+    } catch (callbackError) {
+      // Isolate callback failures so the stream is still read.
+      options.onError?.(callbackError);
+    }
+  };
+
   const run = async (): Promise<void> => {
     let attempt = 0;
     try {
@@ -486,6 +497,7 @@ export const createRexEventStream = (
         let receivedAnyLine = false;
         let streamFailed = false;
         try {
+          await announceConnected();
           receivedAnyLine = await consumeLines(
             child.stdout,
             controller.signal,
