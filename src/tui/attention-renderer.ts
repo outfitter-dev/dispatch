@@ -131,20 +131,29 @@ const drawAttentionBannerBar = (
 const HIDDEN_FORMAT_PATTERN =
   /(?!(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})|(?<=\p{Emoji})[\uFE0E\uFE0F])[\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 
+const codePointLabel = (char: string): string =>
+  `<U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`;
+
 /** Shows characters that are invisible or reorder text as `<U+XXXX>`. */
 const revealFormatCharacters = (value: string): string =>
-  value.replaceAll(
-    HIDDEN_FORMAT_PATTERN,
-    (char) =>
-      `<U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`
-  );
+  value.replaceAll(HIDDEN_FORMAT_PATTERN, codePointLabel);
+
+/**
+ * Shows blanks that wrapping would drop or change: a carriage return anywhere,
+ * and any blank at the end of a line, where it can change what a command means.
+ */
+const revealLostBlanks = (line: string): string => {
+  const content = line.trimEnd();
+  const trailing = Array.from(line.slice(content.length), codePointLabel);
+  return content.replaceAll('\r', codePointLabel) + trailing.join('');
+};
 
 /** Wraps by terminal cells, so the viewport never clips part of a line. */
 const wrapLine = (frame: Frame, line: string, maxWidth: number): string[] =>
   line.length === 0
     ? ['']
     : wrap(
-        revealFormatCharacters(line),
+        revealLostBlanks(revealFormatCharacters(line)),
         Math.max(1, maxWidth),
         frame.cells.ambiguousWidth
       );

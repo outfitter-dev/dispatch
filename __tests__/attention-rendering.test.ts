@@ -102,6 +102,18 @@ describe('Attention Queue approval preview', () => {
     );
   });
 
+  test('shows carriage returns and blanks at the end of a line', () => {
+    const shown = renderDetails(
+      'one \\ \nnext\ntwo \\\t\nthree \\\nfour\rfive\r\nsix\u001B[8mseven a\tb',
+      121
+    );
+    expect(shown).toContain('one \\<U+0020>');
+    expect(shown).toContain('two \\<U+0009>');
+    expect(shown).toMatch(/three \\ /);
+    expect(shown).toContain('four<U+000D>five<U+000D>');
+    expect(shown).toContain('six␛[8mseven a b');
+  });
+
   test('keeps indentation and blank lines of the previewed scope', () => {
     const shown = renderDetails('first\n\n    indented', 121);
     expect(shown).toMatch(/first[^\n]*\n[^\n]*\n[^\n]*│ {5}indented/);
