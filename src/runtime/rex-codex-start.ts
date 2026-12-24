@@ -7,7 +7,10 @@ import { z } from 'zod';
 import { registerAgent } from '../admin/store.js';
 import { deliverCodexMessage } from '../delivery/codex.js';
 import { dailyHookFiles } from '../ingress/daily-hook-files.js';
-import { importHookFile } from '../ingress/hook-file.js';
+import {
+  canonicalHookSourceKey,
+  importHookFile,
+} from '../ingress/hook-file.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import { InboxStore } from '../store/inbox/store.js';
 import { ObservationStore } from '../store/observations/store.js';
@@ -280,15 +283,21 @@ const resolveHookStateDir = (): string => {
   return join(stateRoot, 'dispatch-next/hooks');
 };
 
-const importRecentCodexHooks = (
+/**
+ * Brings the recent Codex hook captures into the observation store so a cold
+ * start can read readiness and reply evidence from them.
+ */
+export const importRecentCodexHooks = (
   observations: ObservationStore,
-  hostId: string
+  hostId: string,
+  hookDir: string = resolveHookStateDir()
 ): void => {
-  const hookDir = resolveHookStateDir();
   for (const file of dailyHookFiles(hookDir, new Date())) {
     importHookFile(observations, {
       hostId,
-      key: `cold-start:codex:${file.day}:${hookDir}`,
+      // The source the worker daemon and waits use, so no reader imports a
+      // capture that another one already stored.
+      key: canonicalHookSourceKey('codex', file.path, file.day),
       path: file.path,
       profileKey: 'default',
       provider: 'codex',

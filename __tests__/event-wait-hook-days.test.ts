@@ -6,7 +6,12 @@ import { join } from 'node:path';
 import { registerAgent } from '../src/admin/store.js';
 import { appendHookRecord } from '../src/hooks/capture.js';
 import { dailyHookFiles } from '../src/ingress/daily-hook-files.js';
+import {
+  canonicalHookSourceKey,
+  importHookFile,
+} from '../src/ingress/hook-file.js';
 import { waitForAgentLifecycle } from '../src/runtime/event-wait.js';
+import { importRecentCodexHooks } from '../src/runtime/rex-codex-start.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { ObservationStore } from '../src/store/observations/store.js';
 import { codexThreadId } from './worker-daemon-fixture.js';
@@ -118,6 +123,47 @@ describe('Waits read hook captures from the previous UTC day', () => {
         'session.working',
         'session.turn_stopped',
       ]);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  test('a Codex cold start reads the previous day without importing it a second time', () => {
+    const fixture = setup();
+    try {
+      const stored = (): number =>
+        fixture.identity
+          .databaseConnection()
+          .query<{ total: number }, []>(
+            'SELECT count(*) AS total FROM observation_events'
+          )
+          .get()?.total ?? 0;
+
+      importRecentCodexHooks(
+        fixture.observations,
+        fixture.hostId,
+        fixture.hookDir
+      );
+      expect(stored()).toBe(3);
+
+      // The worker daemon and waits read the same file under the shared
+      // source, so they find nothing left to import.
+      for (const file of dailyHookFiles(fixture.hookDir, new Date())) {
+        const summary = importHookFile(fixture.observations, {
+          hostId: fixture.hostId,
+          key: canonicalHookSourceKey('codex', file.path, file.day),
+          path: file.path,
+          profileKey: 'default',
+          provider: 'codex',
+        }).unwrap();
+        expect(summary.observations).toBe(0);
+      }
+      importRecentCodexHooks(
+        fixture.observations,
+        fixture.hostId,
+        fixture.hookDir
+      );
+      expect(stored()).toBe(3);
     } finally {
       fixture.close();
     }
