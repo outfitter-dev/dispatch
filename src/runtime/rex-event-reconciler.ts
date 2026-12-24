@@ -146,6 +146,8 @@ export type RexEventReconcilerOptions = Readonly<{
   client: ManagedReconcileClient;
   identity: IdentityStore;
   maxBackoffMs?: number;
+  /** Watch events without reconciling, which records launch state. */
+  observeOnly?: boolean;
   onEvent?: (event: RexEvent) => void | Promise<void>;
   onReconciled?: (
     trigger: RexEvent,
@@ -177,7 +179,10 @@ export const createRexEventReconciler = (
     maxBackoffMs: options.maxBackoffMs,
     onEvent: async (event) => {
       await options.onEvent?.(event);
-      if (!shouldCorroborateLaunchState(event)) {
+      if (
+        options.observeOnly === true ||
+        !shouldCorroborateLaunchState(event)
+      ) {
         return;
       }
       const reconciled = reconcileManagedLaunches(

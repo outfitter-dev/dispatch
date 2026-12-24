@@ -100,6 +100,7 @@ export type WorkerDaemonOptions = Readonly<{
   inbox?: InboxStore;
   maxDraftDeferMs?: number;
   observations?: ObservationStore;
+  /** Emit lifecycle events only: no delivery, notices, teardown, cursors or launch reconciliation. */
   observeOnly?: boolean;
   onLifecycleEvent?: LifecycleEventListener;
   onRexStreamState?: (state: RexEventStreamState) => void;
@@ -875,7 +876,7 @@ export const startWorkerDaemon = (
           occurredAt,
           provider: bound?.provider ?? null,
         });
-        if (bound !== null) {
+        if (!observeOnly && bound !== null) {
           notifyParentOfChildTransition(options.identity, inbox, {
             childConversationId: bound.conversationId,
             detail: `Rex program_status reported ${String(state)}`,
@@ -904,6 +905,7 @@ export const startWorkerDaemon = (
         options.reconcileClient ?? createRexManagedReconcileClient(server),
       hostId: options.hostId,
       identity: options.identity,
+      observeOnly,
       onEvent: handleRexEvent,
       onReconciled: async (trigger, results) => {
         for (const item of results) {
