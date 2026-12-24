@@ -37,6 +37,8 @@ export type OperatorMcpHttpOptions = Readonly<{
 
 export interface OperatorMcpHttpServerHandle {
   readonly hostname: string;
+  /** Loopback address of `/health`, when the MCP address is not plain loopback. */
+  readonly localHealthUrl?: string;
   readonly mcpUrl: string;
   readonly port: number;
   stop(): Promise<void>;
@@ -151,6 +153,25 @@ const normalizeAllowedHostEntry = (hostname: string): string =>
     : hostname;
 
 /**
+ * Serves `/health` on a loopback port of its own, so server control on this
+ * machine does not depend on the certificate of the MCP address.
+ */
+const startLocalHealthServer = (health: () => Response) => {
+  const server = Bun.serve({
+    fetch: (request) =>
+      request.method === 'GET' && new URL(request.url).pathname === '/health'
+        ? health()
+        : new Response('Not Found', { status: 404 }),
+    hostname: DEFAULT_OPERATOR_MCP_HOST,
+    port: 0,
+  });
+  return {
+    stop: () => server.stop(true),
+    url: `http://${DEFAULT_OPERATOR_MCP_HOST}:${String(server.port)}/health`,
+  };
+};
+
+/**
  * Starts the bearer-authenticated Streamable HTTP operator MCP endpoint on
  * loopback by default (`127.0.0.1`) or an explicitly configured non-wildcard
  * tailnet address (`DISPATCH_MCP_BIND`).
@@ -219,17 +240,20 @@ export const startOperatorMcpHttpServer = (
     },
   });
 
+  const healthResponse = (): Response =>
+    Response.json({
+      ...(options.instanceId === undefined
+        ? {}
+        : { instanceId: options.instanceId, pid: process.pid }),
+      ok: true,
+      service: 'dispatch-next',
+    });
+
   const server = Bun.serve({
     fetch: async (request) => {
       const url = new URL(request.url);
       if (url.pathname === '/health' && request.method === 'GET') {
-        return Response.json({
-          ...(options.instanceId === undefined
-            ? {}
-            : { instanceId: options.instanceId, pid: process.pid }),
-          ok: true,
-          service: 'dispatch-next',
-        });
+        return healthResponse();
       }
       if (url.pathname !== '/mcp') {
         return new Response('Not Found', { status: 404 });
@@ -253,12 +277,20 @@ export const startOperatorMcpHttpServer = (
   const scheme = options.tls === undefined ? 'http' : 'https';
   const mcpUrl = `${scheme}://${formatHostForUrl(hostname)}:${boundPort}/mcp`;
 
+  const localHealth =
+    options.instanceId !== undefined &&
+    (options.tls !== undefined || !isLoopbackBindHostname(hostname))
+      ? startLocalHealthServer(healthResponse)
+      : undefined;
+
   return Trails.Result.ok({
     hostname,
+    ...(localHealth === undefined ? {} : { localHealthUrl: localHealth.url }),
     mcpUrl,
     port: boundPort,
     stop: async () => {
       await mcpHandler.close();
+      await localHealth?.stop();
       await server.stop(true);
     },
   });

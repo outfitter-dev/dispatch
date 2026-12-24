@@ -75,7 +75,10 @@ const healthAnswerSchema = z.object({
  */
 type ServerProbe = 'other' | 'unknown' | 'verified';
 
-type ServerIdentity = Pick<ServerState, 'instanceId' | 'mcpUrl' | 'pid'>;
+type ServerIdentity = Pick<
+  ServerState,
+  'instanceId' | 'localHealthUrl' | 'mcpUrl' | 'pid'
+>;
 
 const isConnectionRefused = (error: unknown): boolean =>
   error instanceof Error &&
@@ -87,9 +90,9 @@ const isConnectionRefused = (error: unknown): boolean =>
  * used because `fetch` follows redirects and sends requests through a
  * configured proxy, and this answer must come from the recorded address.
  *
- * The certificate is not checked: it may come from a private authority, name
- * only the public host, or have been renewed on disk since the server started.
- * The process and instance ids in the answer identify the server instead.
+ * A server that uses TLS records a loopback address for this, because this
+ * machine may be unable to verify its certificate. Without that address, an
+ * answer that cannot be verified is no answer.
  */
 const requestHealth = async (
   healthUrl: URL
@@ -98,11 +101,7 @@ const requestHealth = async (
   const { promise, reject, resolve } = Promise.withResolvers<IncomingMessage>();
   const request =
     healthUrl.protocol === 'https:'
-      ? httpsRequest(
-          healthUrl,
-          { agent: false, rejectUnauthorized: false, signal },
-          resolve
-        )
+      ? httpsRequest(healthUrl, { agent: false, signal }, resolve)
       : httpRequest(healthUrl, { agent: false, signal }, resolve);
   request.on('error', reject);
   request.end();
@@ -121,13 +120,12 @@ const parseJson = (body: string): unknown => {
 const probeServerInstance = async (
   state: ServerIdentity
 ): Promise<ServerProbe> => {
-  if (state.mcpUrl === undefined) {
+  const address = state.localHealthUrl ?? state.mcpUrl;
+  if (address === undefined) {
     return 'unknown';
   }
   try {
-    const { body, status } = await requestHealth(
-      new URL('/health', state.mcpUrl)
-    );
+    const { body, status } = await requestHealth(new URL('/health', address));
     if (status >= 500) {
       return 'unknown';
     }
@@ -509,6 +507,9 @@ const startForegroundServer = async (
         hostId: ensuredHost.id,
         hostName: ensuredHost.name,
         instanceId,
+        ...(mcpServer.localHealthUrl === undefined
+          ? {}
+          : { localHealthUrl: mcpServer.localHealthUrl }),
         mcpUrl: mcpServer.mcpUrl,
         pid: process.pid,
         startedAt: new Date().toISOString(),

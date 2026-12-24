@@ -53,6 +53,8 @@ export const serverStateSchema = z
     hostId: z.string().min(1),
     hostName: z.string().min(1),
     instanceId: z.string().min(1).optional(),
+    /** Loopback health address of a server that uses TLS or another interface. */
+    localHealthUrl: z.string().url().optional(),
     mcpUrl: z.string().url().optional(),
     pid: z.number().int().positive(),
     startedAt: z.string().min(1),

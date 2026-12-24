@@ -110,6 +110,18 @@ const recordServer = (
   );
 };
 
+/** A port that was free a moment ago. */
+const freePort = async (): Promise<string> => {
+  const probe = Bun.serve({
+    fetch: () => new Response(),
+    hostname: '127.0.0.1',
+    port: 0,
+  });
+  const port = String(probe.port);
+  await probe.stop(true);
+  return port;
+};
+
 const openssl = (...args: string[]) => {
   const result = Bun.spawnSync(['openssl', ...args], { stderr: 'pipe' });
   if (result.exitCode !== 0) {
@@ -215,44 +227,62 @@ describe('Dispatch server lifecycle', () => {
   });
 
   test.skipIf(Bun.which('openssl') === null)(
-    'a TLS server is verified and stopped whatever issued its certificate',
+    'a TLS answer whose certificate cannot be verified leaves the state unknown',
     async () => {
       const { dir, env } = setup();
-      const tls = issuePrivateCertificate(dir);
       const stub = await startStub({
         dir,
         instanceId: 'recorded-instance',
-        tls,
+        tls: issuePrivateCertificate(dir),
       });
       recordServer(env, stub, 'https');
-      expect(await getServerStatus(env)).toMatchObject({
-        healthy: true,
-        running: true,
-        state: 'running',
+      expect(await getServerStatus(env)).toMatchObject({ state: 'unknown' });
+      expect(await stopRunningServer(env)).toMatchObject({
+        stopped: false,
+        unknown: true,
       });
-      expect(await stopRunningServer(env)).toMatchObject({ stopped: true });
-      expect(isPidAlive(stub.pid)).toBe(false);
-      expect(readServerState(env)).toBeNull();
+      expect(isPidAlive(stub.pid)).toBe(true);
+      expect(readServerState(env)?.pid).toBe(stub.pid);
     },
     PROCESS_TEST_TIMEOUT_MS
   );
 
   test.skipIf(Bun.which('openssl') === null)(
-    'a TLS server that answers as another instance is not signalled',
+    'a server with a private certificate is verified and stopped after the certificate is replaced',
     async () => {
       const { dir, env } = setup();
       const tls = issuePrivateCertificate(dir);
-      const stub = await startStub({
-        dir,
-        instanceId: 'another-instance',
-        tls,
+      const cert = join(dir, 'served.pem');
+      const key = join(dir, 'served.key');
+      writeFileSync(cert, tls.cert, 'utf-8');
+      writeFileSync(key, tls.key, 'utf-8');
+      const port = await freePort();
+      const started = await runCli(
+        ['server', 'start', '--daemon', '--port', port, '--json'],
+        { ...env, DISPATCH_MCP_TLS_CERT: cert, DISPATCH_MCP_TLS_KEY: key }
+      );
+      cleanups.push(async () => {
+        await stopRunningServer(env);
       });
-      recordServer(env, stub, 'https');
-      expect(await stopRunningServer(env)).toMatchObject({
-        alreadyStopped: true,
-        stopped: false,
+      expect(started.exitCode).toBe(0);
+      const state = readServerState(env);
+      expect(state?.mcpUrl).toStartWith('https://');
+      const localHealth = new URL(state?.localHealthUrl ?? '');
+      expect(localHealth.hostname).toBe('127.0.0.1');
+      // Only the health answer is served there.
+      const mcp = await fetch(new URL('/mcp', localHealth));
+      expect(mcp.status).toBe(404);
+
+      // Later commands see neither the environment nor the original files.
+      const renewed = issuePrivateCertificate(dir);
+      writeFileSync(cert, renewed.cert, 'utf-8');
+      writeFileSync(key, renewed.key, 'utf-8');
+      expect(await getServerStatus(env)).toMatchObject({
+        healthy: true,
+        state: 'running',
       });
-      expect(isPidAlive(stub.pid)).toBe(true);
+      expect(await stopRunningServer(env)).toMatchObject({ stopped: true });
+      expect(readServerState(env)).toBeNull();
     },
     PROCESS_TEST_TIMEOUT_MS
   );
