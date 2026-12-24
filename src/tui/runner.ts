@@ -148,6 +148,9 @@ const formatResolutionStatus = (
   return `Skipped ${label} ${remainingTag}`;
 };
 
+const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
 /**
  * Coordinates Dispatch state, hierarchical OSC 7501 / signed OSC 7577 emission,
  * periodic polling, Attention Queue triage, and Rex block surfacing behind
@@ -317,14 +320,34 @@ export const createDashboardSession = (
     return snapshotItems;
   };
 
+  /** After a decision, the next poll can supply the list this read could not. */
+  const reloadPendingAttention = ():
+    | readonly AttentionQueueItem[]
+    | undefined => {
+    try {
+      return loadPendingAttention();
+    } catch {
+      return undefined;
+    }
+  };
+
   const executeAttentionResolve = (
     input: ResolveAttentionItemInput
   ): ResolveAttentionOutcome => {
-    if (options.attentionQueue !== undefined) {
-      return options.attentionQueue.resolve(input);
-    }
-    if (options.resolveAttention !== undefined) {
-      return options.resolveAttention(input);
+    try {
+      if (options.attentionQueue !== undefined) {
+        return options.attentionQueue.resolve(input);
+      }
+      if (options.resolveAttention !== undefined) {
+        return options.resolveAttention(input);
+      }
+    } catch (error) {
+      return {
+        item: null,
+        message: `Decision not recorded: ${errorMessage(error)}`,
+        ok: false,
+        reason: 'delivery_failed',
+      };
     }
     return {
       item: null,
@@ -375,7 +398,7 @@ export const createDashboardSession = (
           nextBanner
         );
         if (outcome.reason === 'already_resolved') {
-          const remaining = loadPendingAttention();
+          const remaining = reloadPendingAttention();
           if (remaining !== undefined) {
             currentState = applyDashboardSnapshot(
               currentState,
@@ -390,7 +413,7 @@ export const createDashboardSession = (
     }
 
     const remaining =
-      loadPendingAttention() ??
+      reloadPendingAttention() ??
       currentState.attentionItems.filter((item) => item.id !== selected.id);
     const statusMessage = formatResolutionStatus(
       selected.agentLabel,
@@ -437,15 +460,28 @@ export const createDashboardSession = (
     attachBlock('float', selected.blockId, selected.agentLabel);
   };
 
+  let refreshFailure: string | null = null;
+
+  /** One failed poll keeps the last snapshot on screen; the next poll retries. */
   const refresh = (): void => {
-    const snapshot = options.loadSnapshot();
-    currentWorkspace = snapshot.workspace;
-    const attentionItems = loadPendingAttention(snapshot.attentionItems);
-    currentState = applyDashboardSnapshot(currentState, snapshot.agents, {
-      attentionItems,
-      refreshedAt: snapshot.refreshedAt,
-      statusMessage: snapshot.warning ?? currentState.statusMessage,
-    });
+    try {
+      const snapshot = options.loadSnapshot();
+      const attentionItems = loadPendingAttention(snapshot.attentionItems);
+      currentWorkspace = snapshot.workspace;
+      const carriedMessage =
+        currentState.statusMessage === refreshFailure
+          ? null
+          : currentState.statusMessage;
+      refreshFailure = null;
+      currentState = applyDashboardSnapshot(currentState, snapshot.agents, {
+        attentionItems,
+        refreshedAt: snapshot.refreshedAt,
+        statusMessage: snapshot.warning ?? carriedMessage,
+      });
+    } catch (error) {
+      refreshFailure = `Refresh failed: ${errorMessage(error)}`;
+      currentState = setDashboardStatusMessage(currentState, refreshFailure);
+    }
     emitOsc7501();
     onStateChange?.();
   };

@@ -14,7 +14,6 @@ import type { OwnedWorkspace } from '../runtime/rex-workspace.js';
 import { openIdentityStore } from '../store/identity/store.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import { createInboxStore } from '../store/inbox/store.js';
-import type { InboxStore } from '../store/inbox/store.js';
 import { ObservationStore } from '../store/observations/store.js';
 import type {
   ObservationEvent,
@@ -750,7 +749,6 @@ export const createDashboardDataSource = (
   const maxMessages = options.maxMessagesPerAgent ?? DEFAULT_MAX_MESSAGES;
 
   let identity: IdentityStore | null = null;
-  let inboxStore: InboxStore | null = null;
   let attentionQueue: AttentionQueueStore | null = null;
   let observations: ObservationStore | null = null;
   let reader: InspectionReader | null = null;
@@ -769,15 +767,24 @@ export const createDashboardDataSource = (
     if (opened.isErr()) {
       return false;
     }
-    identity = opened.value;
-    const inbox = createInboxStore(identity);
-    inboxStore = inbox.isOk() ? inbox.value : null;
-    attentionQueue = createAttentionQueueStore(identity, {
-      inboxStore: inboxStore ?? undefined,
-      operatorActorId: options.operatorActorId,
-    });
-    observations = new ObservationStore(identity);
-    reader = new InspectionReader(identity, observations);
+    const store = opened.value;
+    try {
+      const inbox = createInboxStore(store);
+      const openedInbox = inbox.isOk() ? inbox.value : null;
+      const openedQueue = createAttentionQueueStore(store, {
+        inboxStore: openedInbox ?? undefined,
+        operatorActorId: options.operatorActorId,
+      });
+      const openedObservations = new ObservationStore(store);
+      reader = new InspectionReader(store, openedObservations);
+      observations = openedObservations;
+      attentionQueue = openedQueue;
+      identity = store;
+    } catch (error) {
+      // Keep nothing half-open, so the next poll opens the store again.
+      store.close();
+      throw error;
+    }
     return true;
   };
 
@@ -991,7 +998,6 @@ export const createDashboardDataSource = (
     close: () => {
       identity?.close();
       identity = null;
-      inboxStore = null;
       attentionQueue = null;
       observations = null;
       reader = null;

@@ -57,6 +57,8 @@ Pending items are sorted strictly by:
 2. **Impact weight** — higher `impact` first. Values outside 0–100 are clamped to that range.
 3. **Age** — oldest `createdAt` first (tie-broken by item `id`).
 
+Several dashboards can share one store. If the store is locked or unreadable during a poll, the dashboard keeps the last snapshot, shows `Refresh failed: …` in the footer, and tries again on the next poll. A decision that could not be recorded stays pending.
+
 Each item renders who is asking (agent label, provider, conversation ID, pinned binding generation, and live Rex block ID when present), pinned context/diff/command summary, a SHA-256 content/scope digest preview (`sha256:...`), and valid single-keystroke choices. The context wraps by terminal cells and scrolls, so the whole pinned scope can be read. Invisible and text-direction characters are shown as code points such as `<U+202E>`.
 
 ### Attention Queue hotkeys and auto-advance

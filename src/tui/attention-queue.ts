@@ -711,6 +711,7 @@ export class AttentionQueueStore {
     this.reconcileInterrupted();
   }
 
+  /** Repeating an explicit `id` returns the item that is already stored. */
   enqueue(input: EnqueueAttentionItemInput): AttentionQueueItem {
     const id = input.id ?? this.idGenerator();
     const now = input.createdAt ?? this.clock();
@@ -732,14 +733,15 @@ export class AttentionQueueStore {
       targetGeneration,
     });
 
-    this.database
+    const { changes } = this.database
       .query(
         `INSERT INTO attention_queue_items (
           id, host_id, agent_id, agent_label, provider, block_id, kind,
           impact, summary, context, choices_json, requires_digest_pin,
           target_generation, source_message_id, content_digest, status,
           created_at, updated_at, resolved_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL)
+        ON CONFLICT(id) DO NOTHING`
       )
       .run(
         id,
@@ -760,6 +762,13 @@ export class AttentionQueueStore {
         now,
         now
       );
+    if (changes === 0) {
+      const existing = input.id === undefined ? null : this.getItem(id);
+      if (existing === null) {
+        throw new Error(`Attention item ${id} could not be stored`);
+      }
+      return existing;
+    }
 
     return {
       agentId: input.agentId,
