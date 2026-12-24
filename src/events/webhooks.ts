@@ -149,8 +149,40 @@ const isBlockedIpv4 = (host: string, allowPrivateNetwork: boolean): boolean => {
   return false;
 };
 
+/** Canonical compressed IPv6 text, with any embedded dotted IPv4 rewritten to hex. */
+const canonicalIpv6 = (address: string): string => {
+  const [bare = ''] = address.split('%');
+  try {
+    return new URL(`http://[${bare}]/`).hostname.slice(1, -1);
+  } catch {
+    return bare;
+  }
+};
+
+/**
+ * Returns the IPv4 address carried by an IPv4-mapped (`::ffff:0:0/96`),
+ * NAT64 (`64:ff9b::/96`), or IPv4-compatible (`::/96`) IPv6 address.
+ */
+const embeddedIpv4 = (canonical: string): string | null => {
+  const match =
+    /^(?:::ffff:|64:ff9b::|::)(?:([0-9a-f]{1,4}):)?([0-9a-f]{1,4})$/.exec(
+      canonical
+    );
+  if (match === null) {
+    return null;
+  }
+  const high = Number.parseInt(match[1] ?? '0', 16);
+  const low = Number.parseInt(match[2] ?? '0', 16);
+  return [
+    Math.floor(high / 256),
+    high % 256,
+    Math.floor(low / 256),
+    low % 256,
+  ].join('.');
+};
+
 const isBlockedIpv6 = (host: string, allowPrivateNetwork: boolean): boolean => {
-  const stripped = host.replaceAll(/^\[|\]$/g, '').toLowerCase();
+  const stripped = canonicalIpv6(host.replaceAll(/^\[|\]$/g, '').toLowerCase());
   if (stripped === '::1') {
     return false;
   }
@@ -168,6 +200,11 @@ const isBlockedIpv6 = (host: string, allowPrivateNetwork: boolean): boolean => {
     (stripped.startsWith('fc') || stripped.startsWith('fd'))
   ) {
     return true;
+  }
+  const ipv4 = embeddedIpv4(stripped);
+  if (ipv4 !== null) {
+    // Loopback has its own spellings; an embedded one is never a valid target.
+    return ipv4.startsWith('127.') || isBlockedIpv4(ipv4, allowPrivateNetwork);
   }
   return false;
 };
@@ -447,23 +484,20 @@ const isBlockedResolvedAddress = (
     }
     return isBlockedIpv4(bare, allowPrivateNetwork);
   }
-  if (bare === '::1' || bare.startsWith('::ffff:127.')) {
+  if (canonicalIpv6(bare) === '::1') {
     return true;
-  }
-  if (bare.startsWith('::ffff:')) {
-    const mappedV4 = bare.slice('::ffff:'.length);
-    if (isIP(mappedV4) === 4) {
-      return isBlockedIpv4(mappedV4, allowPrivateNetwork);
-    }
   }
   return isBlockedIpv6(bare, allowPrivateNetwork);
 };
 
+/** A disallowed address is final; a name that does not resolve may resolve later. */
 const verifyResolvedTargetDns = async (
   targetUrl: string,
   allowPrivateNetwork: boolean,
   lookupFn: WebhookDnsLookupFn
-): Promise<Trails.Result<void, Trails.ValidationError>> => {
+): Promise<
+  Trails.Result<void, Trails.NetworkError | Trails.ValidationError>
+> => {
   const parsed = new URL(targetUrl);
   const bareHost = parsed.hostname.replaceAll(/^\[|\]$/g, '');
   if (isLoopbackHostname(parsed.hostname) || isIP(bareHost) !== 0) {
@@ -474,14 +508,14 @@ const verifyResolvedTargetDns = async (
     records = await lookupFn(bareHost);
   } catch (error) {
     return Trails.Result.err(
-      new Trails.ValidationError(
+      new Trails.NetworkError(
         `DNS resolution failed for webhook host "${bareHost}": ${error instanceof Error ? error.message : String(error)}`
       )
     );
   }
   if (records.length === 0) {
     return Trails.Result.err(
-      new Trails.ValidationError(
+      new Trails.NetworkError(
         `Webhook host "${bareHost}" resolved to no IP addresses`
       )
     );
@@ -506,7 +540,7 @@ const verifyResolvedTargetDns = async (
 
 /**
  * Durable Standard Webhooks emitter with stable `webhook-id` deduplication,
- * bounded exponential backoff on 5xx/network errors, immediate terminal stop on
+ * bounded exponential backoff on 5xx/network/DNS lookup errors, immediate terminal stop on
  * 4xx/410, and SSRF/HTTPS target validation.
  */
 export const createLifecycleWebhookEmitter = (
@@ -607,7 +641,7 @@ export const createLifecycleWebhookEmitter = (
       target.allowPrivateNetwork === true,
       lookupFn
     );
-    if (dnsCheck.isErr()) {
+    if (dnsCheck.isErr() && dnsCheck.error instanceof Trails.ValidationError) {
       options.database.run(
         `UPDATE webhook_deliveries
          SET status = 'failed_terminal', attempts = ?, last_http_status = NULL,
@@ -621,6 +655,9 @@ export const createLifecycleWebhookEmitter = (
     let httpStatus: number | null = null;
     let errorMessage: string | null = null;
     try {
+      if (dnsCheck.isErr()) {
+        throw dnsCheck.error;
+      }
       const response = await fetchFn(target.url, {
         body: row.payload_json,
         headers: {
