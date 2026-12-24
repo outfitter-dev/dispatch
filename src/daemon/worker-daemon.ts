@@ -47,6 +47,7 @@ import { ObservationStore } from '../store/observations/store.js';
 import { createArmedTeardownRetry } from './armed-teardown-retry.js';
 import { HumanDraftWaitGuard } from './draft-wait.js';
 import { createExitReports } from './exit-reports.js';
+import { createNoticeRetry } from './notice-retry.js';
 import { pendingDeliveryPageSql } from './pending-delivery.js';
 import type { PendingDeliveryRow } from './pending-delivery.js';
 
@@ -563,6 +564,8 @@ export const startWorkerDaemon = (
     run: runArmedTeardown,
   });
 
+  const noticeRetry = createNoticeRetry();
+
   const emitNewObservationEvents = async (): Promise<number> => {
     const rows = database
       .query<ObservationRow, [number]>(
@@ -601,13 +604,14 @@ export const startWorkerDaemon = (
               return proj.isOk() ? proj.value.completion.completionSeq : null;
             })();
       // The notice is keyed by this event, so it is written before the cursor
-      // moves past the event: an interrupted tick repeats it without a copy.
+      // moves past the event: an interrupted tick repeats it without a copy,
+      // and a notice that could not be stored holds the event for the next tick.
       if (
         !observeOnly &&
         row.conversation_id !== null &&
         (kind === 'session.blocked' || kind === 'session.exited')
       ) {
-        notifyParentOfChildTransition(options.identity, inbox, {
+        const notice = notifyParentOfChildTransition(options.identity, inbox, {
           childConversationId: row.conversation_id,
           detail:
             kind === 'session.blocked'
@@ -616,6 +620,9 @@ export const startWorkerDaemon = (
           eventId: `obs:${row.sequence}`,
           kind: kind === 'session.blocked' ? 'blocked' : 'exited',
         });
+        if (noticeRetry.shouldRetry(`obs:${row.sequence}`, notice)) {
+          break;
+        }
       }
       await emitLifecycle(
         {
@@ -863,13 +870,17 @@ export const startWorkerDaemon = (
       }
       const eventId = `rex-exit:${item.idempotencyKey}:${item.generation}`;
       // The notice is keyed by this exit, so it is written before the exit is
-      // recorded as reported: an interrupted run repeats it without a copy.
-      notifyParentOfChildTransition(options.identity, inbox, {
+      // recorded as reported: an interrupted run repeats it without a copy,
+      // and a notice that could not be stored leaves the exit for the next pass.
+      const notice = notifyParentOfChildTransition(options.identity, inbox, {
         childConversationId: item.conversationId,
         detail: `Managed Rex worker closed (${item.state})`,
         eventId,
         kind: 'exited',
       });
+      if (noticeRetry.shouldRetry(eventId, notice)) {
+        continue;
+      }
       await emitLifecycle(
         {
           blockId: block?.blockId ?? null,
