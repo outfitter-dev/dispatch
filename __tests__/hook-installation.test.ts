@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { checkInstalledHooks } from '../src/cli/doctor.js';
 import { registeredHookEvents } from '../src/hooks/installation-config.js';
 import {
   HookInstallationError,
@@ -688,5 +689,77 @@ describe('global hook installation', () => {
     expect(commands.every((cmd) => cmd.includes(paths.runtimePath))).toBe(true);
     expect(codex.hooks).not.toHaveProperty('Interrupt');
     expect(codex.hooks).toHaveProperty('SessionEnd', [unrelatedSessionEnd]);
+  });
+});
+
+describe('doctor check of installed hooks', () => {
+  test('passes a complete installation, including paths that need quoting', () => {
+    const paths = setup();
+    install(paths);
+    expect(checkInstalledHooks(paths.homeDirectory)).toEqual({
+      detail: 'Dispatch hooks ready for: codex, claude',
+      name: 'hooks',
+      status: 'pass',
+    });
+  });
+
+  test('reports each file that the installed command needs and cannot use', () => {
+    const paths = setup(join(makeTemporaryDirectory(), "it's here"));
+    const { installDirectory } = install(paths);
+    const check = () => checkInstalledHooks(paths.homeDirectory);
+
+    rmSync(paths.runtimePath);
+    expect(check()).toMatchObject({ status: 'fail' });
+    expect(check().detail).toContain(paths.runtimePath);
+    expect(check().detail).toContain('dispatch setup codex');
+    writeExecutable(paths.runtimePath);
+
+    chmodSync(paths.timeoutPath, 0o600);
+    expect(check()).toMatchObject({ status: 'fail' });
+    expect(check().detail).toContain(paths.timeoutPath);
+    chmodSync(paths.timeoutPath, 0o700);
+
+    for (const file of [
+      'hook-capture-wrapper.sh',
+      'hook-capture.js',
+      'hook-capture.bunfig.toml',
+    ]) {
+      const path = join(installDirectory, file);
+      const contents = readFileSync(path);
+      rmSync(path);
+      expect(check()).toMatchObject({ status: 'fail' });
+      expect(check().detail).toContain(path);
+      writeFileSync(path, contents);
+    }
+    expect(check()).toMatchObject({ status: 'pass' });
+  });
+
+  test('does not take other settings for installed hooks', () => {
+    const paths = setup();
+    const settingsPath = join(paths.homeDirectory, '.claude/settings.json');
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({ permissions: { allow: ['Bash(dispatch list)'] } })
+    );
+    expect(checkInstalledHooks(paths.homeDirectory)).toMatchObject({
+      status: 'warn',
+    });
+    expect(checkInstalledHooks(paths.homeDirectory).detail).toContain(
+      'No Dispatch hooks detected'
+    );
+
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        hooks: { Stop: [{ hooks: [{ command: 'bun hook-capture.ts' }] }] },
+      })
+    );
+    expect(checkInstalledHooks(paths.homeDirectory)).toMatchObject({
+      status: 'warn',
+    });
+    writeFileSync(settingsPath, '{');
+    expect(checkInstalledHooks(paths.homeDirectory).detail).toContain(
+      'not valid JSON'
+    );
   });
 });

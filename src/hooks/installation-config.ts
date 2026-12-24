@@ -17,6 +17,8 @@ const shellQuote = (value: string): string => {
 export const hookCommandPrefix = (wrapperPath: string): string =>
   `/bin/sh ${shellQuote(wrapperPath)} `;
 
+const HOOK_COMMAND_SUFFIX = ' >/dev/null 2>&1 || :';
+
 export const hookCommand = (input: {
   bundlePath: string;
   provider: HookProvider;
@@ -33,7 +35,44 @@ export const hookCommand = (input: {
     input.timeoutPath,
   ]
     .map(shellQuote)
-    .join(' ')} >/dev/null 2>&1 || :`;
+    .join(' ')}${HOOK_COMMAND_SUFFIX}`;
+
+export interface InstalledHookPaths {
+  readonly bundlePath: string;
+  readonly runtimePath: string;
+  readonly timeoutPath: string;
+  readonly wrapperPath: string;
+}
+
+/** Reads back the paths in a command that `hookCommand` wrote. */
+export const parseHookCommand = (
+  command: string
+): InstalledHookPaths | null => {
+  if (!command.endsWith(HOOK_COMMAND_SUFFIX)) {
+    return null;
+  }
+  const words = command
+    .slice(0, -HOOK_COMMAND_SUFFIX.length)
+    .match(/(?:'[^']*'|"[^"]*"|[^\s'"])+/g)
+    ?.map((word) =>
+      word.replaceAll(
+        /'([^']*)'|"([^"]*)"/g,
+        (_match, single: string | undefined, double: string | undefined) =>
+          single ?? double ?? ''
+      )
+    );
+  if (words?.length !== 6) {
+    return null;
+  }
+  const [shell, wrapperPath, runtimePath, bundlePath, , timeoutPath] = words;
+  return shell === '/bin/sh' &&
+    wrapperPath !== undefined &&
+    runtimePath !== undefined &&
+    bundlePath !== undefined &&
+    timeoutPath !== undefined
+    ? { bundlePath, runtimePath, timeoutPath, wrapperPath }
+    : null;
+};
 
 const validateHooks = (
   hooks: Record<string, unknown>,
@@ -84,6 +123,28 @@ export const parseSettings = (
     validateHooks(hooks, configPath);
   }
   return parsed;
+};
+
+/** Every distinct hook-capture command in one provider's settings. */
+export const findHookCaptureCommands = (
+  contents: Uint8Array,
+  configPath: string
+): string[] => {
+  const { hooks } = parseSettings(contents, configPath);
+  const commands = new Set<string>();
+  for (const groups of Object.values(isObject(hooks) ? hooks : {})) {
+    for (const group of Array.isArray(groups) ? groups : []) {
+      for (const handler of group.hooks) {
+        if (
+          typeof handler.command === 'string' &&
+          handler.command.includes('hook-capture')
+        ) {
+          commands.add(handler.command);
+        }
+      }
+    }
+  }
+  return [...commands];
 };
 
 const createHandler = (command: string, event: string) => {
