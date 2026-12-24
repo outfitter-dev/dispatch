@@ -298,35 +298,35 @@ const readRegisteredEntryFromFile = (
   return { entry, rawEntry };
 };
 
-export const detectClaudeChannelRegistration = (options: {
+interface RegistrationLookup {
   readonly cwd: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly homeDir?: string;
-}): ClaudeChannelRegistration => {
+}
+
+export const detectScopedRegistration = (
+  scope: ClaudeSetupScope,
+  options: RegistrationLookup
+): ClaudeChannelRegistration => {
   const home = resolveClaudeConfigHome(options.env, options.homeDir);
-  const localPath = resolveClaudeTargetPath('local', options.cwd, home);
-  const localMatch = readRegisteredEntryFromFile(localPath);
-  if (localMatch !== undefined) {
-    return {
-      configured: true,
-      entry: localMatch.entry,
-      path: localPath,
-      rawEntry: localMatch.rawEntry,
-      scope: 'local',
-    };
-  }
-  const userPath = resolveClaudeTargetPath('user', options.cwd, home);
-  const userMatch = readRegisteredEntryFromFile(userPath);
-  if (userMatch !== undefined) {
-    return {
-      configured: true,
-      entry: userMatch.entry,
-      path: userPath,
-      rawEntry: userMatch.rawEntry,
-      scope: 'user',
-    };
-  }
-  return { configured: false };
+  const path = resolveClaudeTargetPath(scope, options.cwd, home);
+  const match = readRegisteredEntryFromFile(path);
+  return match === undefined
+    ? { configured: false }
+    : {
+        configured: true,
+        entry: match.entry,
+        path,
+        rawEntry: match.rawEntry,
+        scope,
+      };
+};
+
+export const detectClaudeChannelRegistration = (
+  options: RegistrationLookup
+): ClaudeChannelRegistration => {
+  const local = detectScopedRegistration('local', options);
+  return local.configured ? local : detectScopedRegistration('user', options);
 };
 
 const resolveOptionalRemoteUrl = (

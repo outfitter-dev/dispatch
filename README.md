@@ -81,6 +81,8 @@ dispatch setup claude --remote http://127.0.0.1:7820/mcp --token "$TOKEN"
 # Launch a channel-wired Claude session (passes --dangerously-load-development-channels automatically)
 dispatch new claude
 dispatch new claude --observe-only
+# With --observe-only or --remote, the channel command and environment come from
+# Dispatch or your ~/.claude.json entry, not from the project's .mcp.json
 
 # Cold-start a managed Codex worker
 dispatch new codex --name reviewer --cwd /path/to/repo --text "Review the branch"

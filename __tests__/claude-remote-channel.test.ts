@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -659,6 +660,93 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
     expect(readDispatchConfig(env).unwrap().remoteToken).toBe(tokenB);
   });
 
+  test('dispatch new claude builds launch overrides from its own command and user settings', () => {
+    const root = makeTempDir('dispatch-new-entry-');
+    const workspace = join(root, 'workspace');
+    const home = join(root, 'home');
+    mkdirSync(workspace, { recursive: true });
+    mkdirSync(home, { recursive: true });
+    const env = { DISPATCH_CONFIG_DIR: join(root, 'config'), HOME: home };
+    const writeEntry = (path: string, entry: Record<string, unknown>) =>
+      writeFileSync(
+        path,
+        JSON.stringify({
+          mcpServers: { [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]: entry },
+        }),
+        'utf-8'
+      );
+    const launch = (...flags: string[]): unknown => {
+      const parsed = parseNewArgs(
+        ['claude', '--cwd', workspace, ...flags],
+        workspace
+      );
+      if (!('provider' in parsed)) {
+        throw new Error('expected launch options');
+      }
+      let entry: unknown;
+      launchNewClaude(parsed, env, {
+        claudeBin: '/usr/local/bin/claude-stub',
+        homeDir: home,
+        spawnSync: (cmd) => {
+          const index = cmd.indexOf('--mcp-config');
+          if (index !== -1) {
+            const config = JSON.parse(
+              readFileSync(cmd[index + 1] ?? '', 'utf-8')
+            );
+            entry = config.mcpServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME];
+          }
+          return { exitCode: 0 };
+        },
+      });
+      return entry;
+    };
+    const remote = 'https://mini.example.test/mcp';
+
+    writeEntry(join(workspace, '.mcp.json'), {
+      args: ['project-arg', '--remote', 'https://other.example.test/mcp'],
+      command: '/project/bin/tool',
+      cwd: '/project',
+      env: { PROJECT_ENV: 'project' },
+    });
+    // Without launch flags Claude Code handles the project entry itself.
+    expect(launch()).toBeUndefined();
+    expect(launch('--observe-only')).toEqual({
+      args: ['channel', '--observe-only'],
+      command: 'dispatch',
+    });
+    expect(launch('--remote', remote)).toEqual({
+      args: ['channel', '--remote', remote],
+      command: 'dispatch',
+    });
+
+    // A user-scope entry supplies the command and environment.
+    writeEntry(join(home, '.claude.json'), {
+      args: ['channel'],
+      command: '/user/bin/dispatch',
+      env: { USER_ENV: 'user' },
+    });
+    expect(launch('--observe-only')).toEqual({
+      args: ['channel', '--observe-only'],
+      command: '/user/bin/dispatch',
+      env: { USER_ENV: 'user' },
+    });
+
+    // The project's remote carries over when it is the saved one.
+    writeDispatchConfig(
+      { remoteToken: TEST_BEARER_TOKEN, remoteUrl: remote },
+      env
+    ).unwrap();
+    writeEntry(join(workspace, '.mcp.json'), {
+      args: ['channel', '--remote', remote],
+      command: 'dispatch',
+    });
+    expect(launch('--observe-only')).toEqual({
+      args: ['channel', '--remote', remote, '--observe-only'],
+      command: '/user/bin/dispatch',
+      env: { USER_ENV: 'user' },
+    });
+  });
+
   test('dispatch new claude defaults to --channel with auto ephemeral mcp-config, respects existing setup, --no-channel, --remote, and --observe-only', () => {
     const root = makeTempDir('dispatch-new-claude-');
     const workspace = join(root, 'workspace');
@@ -1070,7 +1158,7 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
       env: { DISPATCH_REMOTE_TOKEN: 'inline-env-token-preserved' },
     });
 
-    // 5. `dispatch new claude --observe-only` preserves Mini A registration & env even when DISPATCH_REMOTE_URL=Mini B.
+    // 5. `dispatch new claude --observe-only` keeps the saved Mini A endpoint of the project entry even when DISPATCH_REMOTE_URL=Mini B.
     writeFileSync(
       mcpPath,
       JSON.stringify(
@@ -1128,8 +1216,7 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
           'https://mini-a.example.test/mcp',
           '--observe-only',
         ],
-        command: '/custom/bin/dispatch',
-        env: { CUSTOM_ENV: 'mini-a-only' },
+        command: 'dispatch',
       });
     }
 

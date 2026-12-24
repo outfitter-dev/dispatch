@@ -19,15 +19,17 @@ import {
 } from '../services/identity.js';
 import { runtimeAgentStart } from '../trails/codex-start.js';
 import { runtimeWorkspaceEnsure } from '../trails/runtime-admin.js';
-import { readDispatchConfig } from './config.js';
+import { readDispatchConfig, remoteEndpointsMatch } from './config.js';
 import type { DispatchPreset } from './config.js';
 import {
   buildClaudeChannelMcpEntry,
   detectClaudeChannelRegistration,
+  detectScopedRegistration,
   DISPATCH_CLAUDE_CHANNEL_SERVER_NAME,
 } from './setup-claude.js';
 import type {
   ClaudeChannelMcpEntry,
+  ClaudeChannelRegistration,
   ClaudeSetupScope,
 } from './setup-claude.js';
 
@@ -334,6 +336,68 @@ const entryMatchesLaunchFlags = (
   return true;
 };
 
+/**
+ * The remote that a project entry names, when it is the user's saved remote.
+ * Any other remote has to come from the command line.
+ */
+const savedProjectRemote = (
+  registration: ClaudeChannelRegistration,
+  env: NodeJS.ProcessEnv
+): string | undefined => {
+  if (registration.scope !== 'local' || registration.entry === undefined) {
+    return undefined;
+  }
+  const remote = extractRemoteArg(registration.entry.args);
+  if (remote === undefined) {
+    return undefined;
+  }
+  const config = readDispatchConfig(env);
+  if (
+    config.isOk() &&
+    config.value.remoteUrl !== undefined &&
+    remoteEndpointsMatch(remote, config.value.remoteUrl)
+  ) {
+    return remote;
+  }
+  process.stderr.write(
+    `${registration.path} names a remote that is not your saved one, so this launch does not use it. Pass --remote to choose it.\n`
+  );
+  return undefined;
+};
+
+/**
+ * Builds the entry that a launch passes to Claude Code itself. Its command and
+ * environment come from Dispatch or from the user's own settings. Claude Code
+ * handles a project's `.mcp.json` entry.
+ */
+const buildLaunchEntry = (
+  registration: ClaudeChannelRegistration,
+  parsed: ParsedNewOptions,
+  env: NodeJS.ProcessEnv,
+  homeDir: string | undefined
+): {
+  entry: ClaudeChannelMcpEntry;
+  rawEntry: Readonly<Record<string, unknown>>;
+} => {
+  const remoteUrl = parsed.remoteUrl ?? savedProjectRemote(registration, env);
+  const user = detectScopedRegistration('user', {
+    cwd: parsed.cwd,
+    env,
+    homeDir,
+  });
+  if (user.entry !== undefined) {
+    return mergeExistingEntryWithLaunchFlags(user.entry, user.rawEntry, {
+      ...parsed,
+      remoteUrl,
+    });
+  }
+  const entry = buildClaudeChannelMcpEntry({
+    observeOnly: parsed.observeOnly,
+    remoteUrl,
+  });
+  return { entry, rawEntry: { args: [...entry.args], command: entry.command } };
+};
+
 const resolveClaudeChannelPlan = (
   parsed: ParsedNewOptions,
   env: NodeJS.ProcessEnv,
@@ -372,23 +436,7 @@ const resolveClaudeChannelPlan = (
       needsEphemeralConfig: false,
     };
   }
-  const merged =
-    registration.configured && registration.entry !== undefined
-      ? mergeExistingEntryWithLaunchFlags(
-          registration.entry,
-          registration.rawEntry,
-          parsed
-        )
-      : (() => {
-          const built = buildClaudeChannelMcpEntry({
-            observeOnly: parsed.observeOnly,
-            remoteUrl: parsed.remoteUrl,
-          });
-          return {
-            entry: built,
-            rawEntry: { args: [...built.args], command: built.command },
-          };
-        })();
+  const merged = buildLaunchEntry(registration, parsed, env, homeDir);
   return {
     initialized: registration.configured,
     mcpConfig: {
