@@ -604,6 +604,61 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
     expect(credUrlRes.isErr()).toBe(true);
   });
 
+  test('setup claude keeps a saved token only for the remote it was saved for', () => {
+    const root = makeTempDir('dispatch-remote-switch-');
+    const env = {
+      DISPATCH_CONFIG_DIR: join(root, 'config'),
+      HOME: root,
+    };
+    const mcpPath = join(root, '.mcp.json');
+    const setup = (args: readonly string[]) =>
+      runCli(['setup', 'claude', ...args], { cwd: root, env });
+    const hostA = 'https://host-a.example.test/mcp';
+    const hostB = 'https://host-b.example.test/mcp';
+
+    expect(
+      setup(['--remote', hostA, '--token', TEST_BEARER_TOKEN]).exitCode
+    ).toBe(0);
+    const same = setup(['--remote', hostA, '--json']);
+    expect(JSON.parse(same.stdout).remoteTokenRequired).toBe(false);
+    expect(readDispatchConfig(env).unwrap().remoteToken).toBe(
+      TEST_BEARER_TOKEN
+    );
+
+    // A token written into the MCP entry belongs to that entry's remote too.
+    const registered = JSON.parse(readFileSync(mcpPath, 'utf-8'));
+    registered.mcpServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME].env = {
+      CUSTOM_ENV: 'kept',
+      DISPATCH_REMOTE_TOKEN: TEST_BEARER_TOKEN,
+    };
+    writeFileSync(mcpPath, JSON.stringify(registered), 'utf-8');
+
+    const preview = setup(['--remote', hostB, '--dry-run']);
+    expect(preview.stdout).toContain('needs its own token');
+    expect(readDispatchConfig(env).unwrap().remoteToken).toBe(
+      TEST_BEARER_TOKEN
+    );
+
+    const switched = setup(['--remote', hostB]);
+    expect(switched.exitCode).toBe(0);
+    expect(switched.stdout).toContain('needs its own token');
+    expect(switched.stdout).not.toContain(TEST_BEARER_TOKEN);
+    const saved = readDispatchConfig(env).unwrap();
+    expect(saved.remoteUrl).toBe(hostB);
+    expect(saved.remoteToken).toBeUndefined();
+    expect(
+      detectClaudeChannelRegistration({ cwd: root, env, homeDir: root }).entry
+        ?.env
+    ).toEqual({ CUSTOM_ENV: 'kept' });
+
+    // Repeating the setup still says that a token is missing.
+    expect(setup(['--remote', hostB]).stdout).toContain('needs its own token');
+    const tokenB = 'dispatch-remote-token-for-host-b-0123456789';
+    const rotated = setup(['--token', tokenB]);
+    expect(rotated.stdout).not.toContain('needs its own token');
+    expect(readDispatchConfig(env).unwrap().remoteToken).toBe(tokenB);
+  });
+
   test('dispatch new claude defaults to --channel with auto ephemeral mcp-config, respects existing setup, --no-channel, --remote, and --observe-only', () => {
     const root = makeTempDir('dispatch-new-claude-');
     const workspace = join(root, 'workspace');

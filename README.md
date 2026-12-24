@@ -76,6 +76,7 @@ dispatch setup codex
 # Register the Claude Code lifecycle channel (local or remote over Rex tunnel)
 dispatch setup claude --scope local
 dispatch setup claude --remote http://127.0.0.1:7820/mcp --token "$TOKEN"
+# A saved token stays with its URL: pass --token again when you switch --remote
 
 # Launch a channel-wired Claude session (passes --dangerously-load-development-channels automatically)
 dispatch new claude

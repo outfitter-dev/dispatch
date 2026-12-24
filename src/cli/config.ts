@@ -201,6 +201,20 @@ export const writeDispatchConfig = (
   }
 };
 
+/** A saved remote token belongs to one origin and path. */
+export const remoteEndpointsMatch = (left: string, right: string): boolean => {
+  try {
+    const parsedLeft = new URL(left);
+    const parsedRight = new URL(right);
+    return (
+      parsedLeft.origin === parsedRight.origin &&
+      parsedLeft.pathname === parsedRight.pathname
+    );
+  } catch {
+    return false;
+  }
+};
+
 export type ResolvedServerConfig = Readonly<{
   bearerToken: string;
   bind: string;
