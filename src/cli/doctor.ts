@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { openIdentityStoreScope } from '../services/identity.js';
 import { readDispatchConfig, resolveDispatchConfigPath } from './config.js';
 import { getServerStatus } from './server.js';
+import type { ServerStatus } from './server.js';
 
 export type DoctorCheckStatus = 'fail' | 'pass' | 'warn';
 
@@ -190,6 +191,15 @@ const checkDatabase = async (env: NodeJS.ProcessEnv): Promise<DoctorCheck> => {
   }
 };
 
+const describeServer = (server: ServerStatus): string => {
+  if (server.state === 'unknown') {
+    return `Recorded as running (pid=${server.pid}) but did not answer; run \`dispatch server status\` again`;
+  }
+  return server.state === 'running'
+    ? `Running (pid=${server.pid}, host=${server.hostName ?? 'unknown'}, mcp=${server.mcpUrl ?? 'none'}, healthy=${server.healthy})`
+    : 'Not running (start with `dispatch server start`)';
+};
+
 export const runDoctorChecks = async (
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir()
@@ -209,11 +219,9 @@ export const runDoctorChecks = async (
     checkHooksReadOnly(home),
     await checkDatabase(env),
     {
-      detail: server.running
-        ? `Running (pid=${server.pid}, host=${server.hostName ?? 'unknown'}, mcp=${server.mcpUrl ?? 'none'}, healthy=${server.healthy})`
-        : 'Not running (start with `dispatch server start`)',
+      detail: describeServer(server),
       name: 'server',
-      status: server.running && !server.healthy ? 'warn' : 'pass',
+      status: server.state === 'unknown' ? 'warn' : 'pass',
     },
   ];
 

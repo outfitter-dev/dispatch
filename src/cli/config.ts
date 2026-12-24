@@ -56,6 +56,7 @@ export const serverStateSchema = z
     mcpUrl: z.string().url().optional(),
     pid: z.number().int().positive(),
     startedAt: z.string().min(1),
+    tlsCertPath: z.string().min(1).optional(),
     tunnelPid: z.number().int().positive().optional(),
   })
   .strict();

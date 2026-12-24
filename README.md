@@ -53,7 +53,7 @@ dispatch server status
 dispatch down
 ```
 
-`dispatch server start` persists a `0600` config and bearer token in `~/.config/dispatch/config.json`, runs the continuous hook-ingesting worker daemon, and serves the bearer-authenticated Streamable HTTP operator MCP on `127.0.0.1:7820` (pass `--tunnel` to also start `rex forward`).
+`dispatch server start` persists a `0600` config and bearer token in `~/.config/dispatch/config.json`, runs the continuous hook-ingesting worker daemon, and serves the bearer-authenticated Streamable HTTP operator MCP on `127.0.0.1:7820` (pass `--tunnel` to also start `rex forward`). With `--daemon` it returns once the server answers, and fails with the log path if the server exits first. When a recorded server does not answer, `status`, `stop` and `start` say that its state is unknown, leave its record in place and exit non-zero.
 
 ### 2. Open the live TUI and Attention Queue
 
