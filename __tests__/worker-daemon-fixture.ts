@@ -127,13 +127,10 @@ export const rexBlockClosed = (blockId: string): unknown => ({
   type: 'session_event',
 });
 
-/**
- * A parent and a managed child launched into block:child, with snapshots that
- * report the child's process as running or as exited with code 7.
- */
-export const launchOwnedChild = (identity: IdentityStore) => {
+/** An owned Rex workspace recorded through a stand-in Rex client. */
+export const ensureTestWorkspace = (identity: IdentityStore) => {
   let created = false;
-  const workspace = ensureRexWorkspace(
+  return ensureRexWorkspace(
     identity,
     { name: 'local', server: TEST_REX_SERVER, sessionLabel: 'dispatch' },
     {
@@ -150,6 +147,14 @@ export const launchOwnedChild = (identity: IdentityStore) => {
         created ? [{ id: 'session:owned', label: 'dispatch' }] : [],
     }
   ).unwrap();
+};
+
+/**
+ * A parent and a managed child launched into block:child, with snapshots that
+ * report the child's process as running or as exited with code 7.
+ */
+export const launchOwnedChild = (identity: IdentityStore) => {
+  const workspace = ensureTestWorkspace(identity);
   const register = () =>
     registerAgent(identity, {
       hostId: workspace.hostId,

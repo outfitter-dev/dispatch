@@ -4,7 +4,10 @@ import type {
   ProviderArchiveRegistry,
   ProviderArchiveRequest,
 } from '../providers/archive.js';
+import { hasPendingManagedLaunch } from '../store/identity/launch-reservation.js';
+import { internalError } from '../store/identity/errors.js';
 import type { IdentityStore } from '../store/identity/store.js';
+import { transactionResult } from '../store/identity/transaction.js';
 import type {
   Conversation,
   ConversationArchive,
@@ -31,6 +34,8 @@ export type ArchiveConversationResult = Readonly<{
 
 const liveBindingMessage =
   'Agent has a live runtime binding; stop it first with `dispatch stop`, or pass force to archive anyway';
+const pendingLaunchMessage =
+  'Agent has a managed launch in progress; wait for it to finish or reconcile it, or pass force to archive anyway';
 const loadingEnrollmentMessage =
   'Agent has an Antigravity delivery in progress; wait for it to finish, or pass force to archive anyway';
 
@@ -69,12 +74,44 @@ const guardLive = (
   if (binding.value !== null && binding.value.endedAt === null) {
     return Trails.Result.err(new Trails.ConflictError(liveBindingMessage));
   }
+  if (hasPendingManagedLaunch(identity.databaseConnection(), conversation.id)) {
+    return Trails.Result.err(new Trails.ConflictError(pendingLaunchMessage));
+  }
   if (identity.hasLoadingEnrollment(conversation.id)) {
     return Trails.Result.err(
       new Trails.ConflictError(loadingEnrollmentMessage)
     );
   }
   return Trails.Result.ok();
+};
+
+/**
+ * Applies the live guard and records the archive in one transaction, so a
+ * launch or bind from another process cannot land between the two.
+ */
+const guardAndArchive = (
+  identity: IdentityStore,
+  conversation: Conversation,
+  input: Readonly<{ force: boolean; reason?: string }>
+): ReturnType<IdentityStore['archiveConversation']> => {
+  try {
+    return transactionResult(identity.databaseConnection(), () => {
+      // An agent already archived (perhaps forced while live) only retries
+      // provider sync, so the live guard applies to the first archive.
+      if (!input.force && !identity.isConversationArchived(conversation.id)) {
+        const live = guardLive(identity, conversation);
+        if (live.isErr()) {
+          return live;
+        }
+      }
+      return identity.archiveConversation({
+        conversationId: conversation.id,
+        reason: input.reason,
+      });
+    });
+  } catch (error) {
+    return Trails.Result.err(internalError('Could not archive agent', error));
+  }
 };
 
 /** The request a provider adapter receives for one conversation. */
@@ -168,18 +205,7 @@ export const archiveConversation = async (
   if (conversation.isErr()) {
     return conversation;
   }
-  // An agent already archived (perhaps forced while live) only retries
-  // provider sync, so the live guard applies to the first archive.
-  if (!input.force && !identity.isConversationArchived(input.conversationId)) {
-    const live = guardLive(identity, conversation.value);
-    if (live.isErr()) {
-      return live;
-    }
-  }
-  const archived = identity.archiveConversation({
-    conversationId: input.conversationId,
-    reason: input.reason,
-  });
+  const archived = guardAndArchive(identity, conversation.value, input);
   if (archived.isErr()) {
     return archived;
   }
