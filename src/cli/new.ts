@@ -237,7 +237,10 @@ export interface ClaudeLaunchRuntimeOverrides {
   ) => { exitCode: number };
 }
 
-const stripEndpointArgs = (args: readonly string[]): string[] => {
+const stripEndpointArgs = (
+  args: readonly string[],
+  keepsToken: boolean
+): string[] => {
   const result: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -247,8 +250,11 @@ const stripEndpointArgs = (args: readonly string[]): string[] => {
     if (arg === '--local' || arg.startsWith('--remote=')) {
       continue;
     }
-    if (arg === '--remote') {
+    if (arg === '--remote' || (arg === '--token' && !keepsToken)) {
       i += 1;
+      continue;
+    }
+    if (arg.startsWith('--token=') && !keepsToken) {
       continue;
     }
     result.push(arg);
@@ -269,14 +275,14 @@ const mergeExistingEntryWithLaunchFlags = (
     existingEntry.env === undefined ? undefined : { ...existingEntry.env };
 
   if (parsed.remoteUrl !== undefined) {
-    const previousRemote = extractRemoteArg(args);
-    args = stripEndpointArgs(args);
+    // A token in the entry belongs to the remote that the entry used.
+    const previousRemote = extractRemoteArg(args) ?? env?.DISPATCH_REMOTE_URL;
+    const keepsToken =
+      previousRemote !== undefined &&
+      remoteEndpointsMatch(previousRemote, parsed.remoteUrl);
+    args = stripEndpointArgs(args, keepsToken);
     args.push('--remote', parsed.remoteUrl);
-    if (
-      env !== undefined &&
-      previousRemote !== parsed.remoteUrl &&
-      'DISPATCH_REMOTE_TOKEN' in env
-    ) {
+    if (env !== undefined && !keepsToken && 'DISPATCH_REMOTE_TOKEN' in env) {
       const { DISPATCH_REMOTE_TOKEN: _dropped, ...restEnv } = env;
       env = Object.keys(restEnv).length > 0 ? restEnv : undefined;
     }

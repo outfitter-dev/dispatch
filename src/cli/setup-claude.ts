@@ -429,23 +429,28 @@ const prepareRemoteDispatchConfig = (
   });
 };
 
-/** The remote named by `--remote <url>` or `--remote=<url>`. */
+/**
+ * The remote named by `--remote <url>` or `--remote=<url>`. The last one counts,
+ * as it does for the channel.
+ */
 export const extractRemoteArg = (
   args: readonly string[]
 ): string | undefined => {
+  let remote: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === undefined) {
       continue;
     }
     if (arg.startsWith('--remote=')) {
-      return arg.slice('--remote='.length);
+      remote = arg.slice('--remote='.length);
     }
     if (arg === '--remote') {
-      return args[i + 1];
+      i += 1;
+      remote = args[i];
     }
   }
-  return undefined;
+  return remote;
 };
 
 // A token in the entry's environment belongs to the remote that the entry named.

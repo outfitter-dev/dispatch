@@ -746,6 +746,59 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
       env: { USER_ENV: 'user' },
     });
 
+    // A token in the user entry belongs to the remote that the entry uses.
+    const entryToken = 'dispatch-entry-token-0123456789abcdef';
+    for (const tokenArgs of [
+      ['--token', entryToken],
+      [`--token=${entryToken}`],
+    ]) {
+      const writeUserEntry = (...endpoint: string[]) =>
+        writeEntry(join(home, '.claude.json'), {
+          args: ['channel', ...endpoint, ...tokenArgs],
+          command: '/user/bin/dispatch',
+          env: { DISPATCH_REMOTE_TOKEN: entryToken, USER_ENV: 'user' },
+        });
+      const withoutToken = {
+        args: ['channel', '--remote', remote],
+        command: '/user/bin/dispatch',
+        env: { USER_ENV: 'user' },
+      };
+      writeUserEntry('--remote', 'https://other.example.test/mcp');
+      expect(launch('--remote', remote)).toEqual(withoutToken);
+      writeUserEntry();
+      expect(launch('--remote', remote)).toEqual(withoutToken);
+      // The channel uses the last remote when an entry names several.
+      writeUserEntry(
+        '--remote',
+        'https://mini.example.test:443/mcp',
+        '--remote=https://other.example.test/mcp'
+      );
+      expect(launch('--remote', remote)).toEqual(withoutToken);
+
+      // Another spelling of the same remote keeps it.
+      writeUserEntry('--remote', 'https://MINI.example.test:443/mcp');
+      expect(launch('--remote', remote)).toEqual({
+        args: ['channel', ...tokenArgs, '--remote', remote],
+        command: '/user/bin/dispatch',
+        env: { DISPATCH_REMOTE_TOKEN: entryToken, USER_ENV: 'user' },
+      });
+    }
+    writeEntry(join(home, '.claude.json'), {
+      args: ['channel'],
+      command: '/user/bin/dispatch',
+      env: { DISPATCH_REMOTE_TOKEN: entryToken, DISPATCH_REMOTE_URL: remote },
+    });
+    expect(launch('--remote', remote)).toEqual({
+      args: ['channel', '--remote', remote],
+      command: '/user/bin/dispatch',
+      env: { DISPATCH_REMOTE_TOKEN: entryToken, DISPATCH_REMOTE_URL: remote },
+    });
+    writeEntry(join(home, '.claude.json'), {
+      args: ['channel'],
+      command: '/user/bin/dispatch',
+      env: { USER_ENV: 'user' },
+    });
+
     // The project's remote carries over when it is the saved one.
     writeDispatchConfig(
       { remoteToken: TEST_BEARER_TOKEN, remoteUrl: remote },
