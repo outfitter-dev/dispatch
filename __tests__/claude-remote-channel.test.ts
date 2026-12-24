@@ -634,6 +634,21 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
     };
     writeFileSync(mcpPath, JSON.stringify(registered), 'utf-8');
 
+    // Either spelling of the option names the same remote.
+    registered.mcpServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME].args = [
+      'channel',
+      `--remote=${hostA}`,
+    ];
+    writeFileSync(mcpPath, JSON.stringify(registered), 'utf-8');
+    expect(setup(['--remote', hostA]).exitCode).toBe(0);
+    expect(
+      detectClaudeChannelRegistration({ cwd: root, env, homeDir: root }).entry
+        ?.env
+    ).toEqual({
+      CUSTOM_ENV: 'kept',
+      DISPATCH_REMOTE_TOKEN: TEST_BEARER_TOKEN,
+    });
+
     const preview = setup(['--remote', hostB, '--dry-run']);
     expect(preview.stdout).toContain('needs its own token');
     expect(readDispatchConfig(env).unwrap().remoteToken).toBe(

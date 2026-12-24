@@ -26,6 +26,7 @@ import {
   detectClaudeChannelRegistration,
   detectScopedRegistration,
   DISPATCH_CLAUDE_CHANNEL_SERVER_NAME,
+  extractRemoteArg,
 } from './setup-claude.js';
 import type {
   ClaudeChannelMcpEntry,
@@ -253,22 +254,6 @@ const stripEndpointArgs = (args: readonly string[]): string[] => {
     result.push(arg);
   }
   return result;
-};
-
-const extractRemoteArg = (args: readonly string[]): string | undefined => {
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i];
-    if (arg === undefined) {
-      continue;
-    }
-    if (arg.startsWith('--remote=')) {
-      return arg.slice('--remote='.length);
-    }
-    if (arg === '--remote') {
-      return args[i + 1];
-    }
-  }
-  return undefined;
 };
 
 const mergeExistingEntryWithLaunchFlags = (

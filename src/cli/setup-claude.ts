@@ -429,6 +429,25 @@ const prepareRemoteDispatchConfig = (
   });
 };
 
+/** The remote named by `--remote <url>` or `--remote=<url>`. */
+export const extractRemoteArg = (
+  args: readonly string[]
+): string | undefined => {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === undefined) {
+      continue;
+    }
+    if (arg.startsWith('--remote=')) {
+      return arg.slice('--remote='.length);
+    }
+    if (arg === '--remote') {
+      return args[i + 1];
+    }
+  }
+  return undefined;
+};
+
 // A token in the entry's environment belongs to the remote that the entry named.
 const dropTokenOfPreviousRemote = (
   mergedEntry: Record<string, unknown>,
@@ -442,11 +461,14 @@ const dropTokenOfPreviousRemote = (
   ) {
     return;
   }
-  const args = Array.isArray(previousArgs) ? previousArgs : [];
-  const previousRemote: unknown = args[args.indexOf('--remote') + 1];
+  const args: readonly unknown[] = Array.isArray(previousArgs)
+    ? previousArgs
+    : [];
+  const previousRemote = extractRemoteArg(
+    args.filter((arg) => typeof arg === 'string')
+  );
   if (
-    args.includes('--remote') &&
-    typeof previousRemote === 'string' &&
+    previousRemote !== undefined &&
     remoteEndpointsMatch(previousRemote, nextRemoteUrl)
   ) {
     return;
