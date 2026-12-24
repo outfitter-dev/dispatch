@@ -68,12 +68,21 @@ describe('Webhook target addresses', () => {
     '[::ffff:127.0.0.1]',
     '[64:ff9b::a9fe:a9fe]',
     '[::169.254.169.254]',
+    '[2002:a00:5::1]',
+    '[2002:a9fe:a9fe:1:2:3:4:5]',
+    '[2002:7f00:1::]',
+    '[2002:7f00::1]',
   ])('applies the IPv4 rules to the address carried by %s', (host) => {
     expect(validateWebhookTargetUrl(`https://${host}/hook`).isErr()).toBe(true);
   });
 
   test('keeps public and explicitly allowed private addresses usable', () => {
-    for (const host of ['[2606:4700::1111]', '[::ffff:8.8.8.8]', '8.8.8.8']) {
+    for (const host of [
+      '[2606:4700::1111]',
+      '[::ffff:8.8.8.8]',
+      '[2002:808:808::1]',
+      '8.8.8.8',
+    ]) {
       expect(validateWebhookTargetUrl(`https://${host}/hook`).isOk()).toBe(
         true
       );

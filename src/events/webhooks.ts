@@ -161,13 +161,16 @@ const canonicalIpv6 = (address: string): string => {
 
 /**
  * Returns the IPv4 address carried by an IPv4-mapped (`::ffff:0:0/96`),
- * NAT64 (`64:ff9b::/96`), or IPv4-compatible (`::/96`) IPv6 address.
+ * NAT64 (`64:ff9b::/96`), IPv4-compatible (`::/96`), or 6to4 (`2002::/16`)
+ * IPv6 address.
  */
 const embeddedIpv4 = (canonical: string): string | null => {
   const match =
     /^(?:::ffff:|64:ff9b::|::)(?:([0-9a-f]{1,4}):)?([0-9a-f]{1,4})$/.exec(
       canonical
-    );
+    ) ??
+    // A group left out by `::` is zero.
+    /^2002:(?:([0-9a-f]{1,4})(?::([0-9a-f]{1,4}))?)?(?::|$)/.exec(canonical);
   if (match === null) {
     return null;
   }
