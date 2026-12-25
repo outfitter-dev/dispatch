@@ -453,28 +453,39 @@ export const extractRemoteArg = (
   return remote;
 };
 
-// A token in the entry's environment belongs to the remote that the entry named.
+/** The remote the channel uses for an entry: its argument, its environment, then the saved one. */
+const channelRemote = (
+  entry: { readonly args?: unknown; readonly env?: unknown },
+  savedRemoteUrl: string | undefined
+): string | undefined => {
+  const args: readonly unknown[] = Array.isArray(entry.args) ? entry.args : [];
+  const fromArgs = extractRemoteArg(
+    args.filter((arg) => typeof arg === 'string')
+  );
+  const fromEnv = extractStringEnv(entry.env)?.DISPATCH_REMOTE_URL?.trim();
+  return fromArgs ?? (fromEnv || savedRemoteUrl);
+};
+
+// A token in the entry's environment belongs to the remote that the entry used.
 const dropTokenOfPreviousRemote = (
   mergedEntry: Record<string, unknown>,
-  previousArgs: unknown,
-  nextRemoteUrl: string | undefined
+  previousEntry: unknown,
+  savedRemoteUrl: string | undefined
 ): void => {
   if (
-    nextRemoteUrl === undefined ||
+    !isPlainObject(previousEntry) ||
     !isPlainObject(mergedEntry.env) ||
     !('DISPATCH_REMOTE_TOKEN' in mergedEntry.env)
   ) {
     return;
   }
-  const args: readonly unknown[] = Array.isArray(previousArgs)
-    ? previousArgs
-    : [];
-  const previousRemote = extractRemoteArg(
-    args.filter((arg) => typeof arg === 'string')
-  );
+  const previousRemote = channelRemote(previousEntry, savedRemoteUrl);
+  const nextRemote = channelRemote(mergedEntry, savedRemoteUrl);
   if (
-    previousRemote !== undefined &&
-    remoteEndpointsMatch(previousRemote, nextRemoteUrl)
+    previousRemote === nextRemote ||
+    (previousRemote !== undefined &&
+      nextRemote !== undefined &&
+      remoteEndpointsMatch(previousRemote, nextRemote))
   ) {
     return;
   }
@@ -489,7 +500,7 @@ const dropTokenOfPreviousRemote = (
 const loadMergedMcpTarget = (
   targetPath: string,
   entry: ClaudeChannelMcpEntry,
-  remoteUrl: string | undefined
+  savedRemoteUrl: string | undefined
 ): Trails.Result<
   {
     changed: boolean;
@@ -531,11 +542,7 @@ const loadMergedMcpTarget = (
     args: [...entry.args],
     command: entry.command,
   };
-  dropTokenOfPreviousRemote(
-    mergedEntry,
-    isPlainObject(existingEntryRaw) ? existingEntryRaw.args : undefined,
-    remoteUrl
-  );
+  dropTokenOfPreviousRemote(mergedEntry, existingEntryRaw, savedRemoteUrl);
   const preservedEnv = extractStringEnv(mergedEntry.env);
   const effectiveEntry: ClaudeChannelMcpEntry = {
     args: entry.args,
@@ -680,7 +687,13 @@ export const setupClaudeMcpChannel = (
     observeOnly: options.observeOnly,
     remoteUrl: normalizedRemoteUrl,
   });
-  const prepared = loadMergedMcpTarget(targetPath, entry, normalizedRemoteUrl);
+  // Read before this setup saves a new remote. An unreadable config names none.
+  const savedConfig = readDispatchConfig(env);
+  const prepared = loadMergedMcpTarget(
+    targetPath,
+    entry,
+    savedConfig.isOk() ? savedConfig.value.remoteUrl : undefined
+  );
   if (prepared.isErr()) {
     return prepared;
   }
