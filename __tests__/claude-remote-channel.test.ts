@@ -832,7 +832,7 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
     expect(tokenAfterSetup(hostA, ['--local'], hostA).token).toBeUndefined();
   });
 
-  test('setup claude leaves the token of the other scope with the remote it was used for', () => {
+  test('setup claude refuses a remote change that would move the token of the other scope', () => {
     const hostA = 'https://host-a.example.test/mcp';
     const hostB = 'https://host-b.example.test/mcp';
     const entryToken = 'dispatch-entry-token-0123456789abcdef';
@@ -842,30 +842,43 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
       dryRun?: boolean;
       entryEnv?: Readonly<Record<string, string>>;
       linked?: boolean;
+      ownConfigDir?: boolean;
       remoteUrl?: string;
       savedUrl?: string;
       scope?: 'local' | 'user';
+      shellUrl?: string;
     }
     const setUp = (options: Setup) => {
       const root = makeTempDir('dispatch-other-scope-');
       const workspace = join(root, 'workspace');
       mkdirSync(workspace);
-      const env = { DISPATCH_CONFIG_DIR: join(root, 'config'), HOME: root };
+      const env = {
+        DISPATCH_CONFIG_DIR: join(root, 'config'),
+        HOME: root,
+        ...(options.shellUrl === undefined
+          ? {}
+          : { DISPATCH_REMOTE_URL: options.shellUrl }),
+      };
       if (options.savedUrl !== undefined) {
         writeDispatchConfig({ remoteUrl: options.savedUrl }, env).unwrap();
       }
       const scope = options.scope ?? 'local';
-      const otherPath =
+      const [otherPath, targetPath] =
         scope === 'local'
-          ? join(root, '.claude.json')
-          : join(workspace, '.mcp.json');
+          ? [join(root, '.claude.json'), join(workspace, '.mcp.json')]
+          : [join(workspace, '.mcp.json'), join(root, '.claude.json')];
       const filePath = options.linked ? join(root, 'linked.json') : otherPath;
       const before = JSON.stringify({
         mcpServers: {
           [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]: {
             args: ['channel', ...(options.args ?? [])],
             command: 'dispatch',
-            env: options.entryEnv ?? { DISPATCH_REMOTE_TOKEN: entryToken },
+            env: {
+              ...(options.entryEnv ?? { DISPATCH_REMOTE_TOKEN: entryToken }),
+              ...(options.ownConfigDir
+                ? { DISPATCH_CONFIG_DIR: join(root, 'own-config') }
+                : {}),
+            },
           },
           other: { command: 'other' },
         },
@@ -884,59 +897,52 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
         remoteUrl: options.remoteUrl ?? hostB,
         scope,
       });
-      const after = readFileSync(otherPath, 'utf-8');
-      const file = JSON.parse(after);
-      const entry = file.mcpServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME];
-      const channel = parseClaudeChannelArgs([
-        '--lifecycle',
-        ...entry.args.slice(1),
-      ]);
-      if ('error' in channel || 'help' in channel) {
-        throw new Error('setup wrote channel arguments that do not parse');
-      }
       return {
-        file,
-        mode: resolveClaudeChannelMode(channel, { ...env, ...entry.env }),
         otherPath,
+        otherScope: scope === 'local' ? 'user' : 'local',
         result,
         savedUrl: readDispatchConfig(env).unwrap().remoteUrl,
-        unchanged: after === before,
+        targetWritten: existsSync(targetPath),
+        unchanged: readFileSync(otherPath, 'utf-8') === before,
       };
     };
 
-    // An entry that relied on the saved remote now names it.
-    const followsSaved: readonly Setup[] = [
+    // An entry with a token that names no remote would follow the new one.
+    const refused: readonly Setup[] = [
+      { savedUrl: hostA },
+      { savedUrl: hostA, scope: 'user' },
+      {
+        args: ['--token', entryToken],
+        entryEnv: { CUSTOM_ENV: 'kept' },
+        savedUrl: hostA,
+      },
+      { dryRun: true, savedUrl: hostA },
+      { linked: true, savedUrl: hostA },
+      { savedUrl: hostA, shellUrl: hostA },
+      // With no remote before, the token had none to go to.
       {},
-      { scope: 'user' },
-      { args: ['--token', entryToken], entryEnv: { CUSTOM_ENV: 'kept' } },
+      { args: ['--token', entryToken] },
     ];
-    for (const options of followsSaved) {
-      const kept = setUp({ savedUrl: hostA, ...options });
-      expect(kept.mode.unwrap()).toMatchObject({
-        bearerToken: entryToken,
-        remoteUrl: hostA,
-      });
-      expect(kept.savedUrl).toBe(hostB);
-      expect(kept.result.unwrap().otherEntry).toEqual({
-        change: 'remote_kept',
-        path: kept.otherPath,
-      });
-      expect(kept.file.theme).toBe('dark');
-      expect(kept.file.mcpServers.other).toEqual({ command: 'other' });
-      expect(statSync(kept.otherPath).mode % 0o1000).toBe(0o600);
+    for (const options of refused) {
+      const outcome = setUp(options);
+      expect(outcome.result.isErr()).toBe(true);
+      const message = outcome.result.isErr()
+        ? outcome.result.error.message
+        : '';
+      expect(message).toContain(outcome.otherPath);
+      expect(message).toContain(
+        `dispatch setup claude --scope ${outcome.otherScope} --remote`
+      );
+      expect(message).toContain('remove');
+      expect(message).not.toContain(entryToken);
+      // Nothing is written anywhere, in either scope or in the saved config.
+      expect(outcome.unchanged).toBe(true);
+      expect(outcome.targetWritten).toBe(false);
+      expect(outcome.savedUrl).toBe(options.savedUrl);
     }
 
-    // With no remote before, the token has none to stay with.
-    for (const args of [[], ['--token', entryToken]]) {
-      const removed = setUp({ args });
-      expect(removed.mode.unwrap()).toMatchObject({
-        bearerToken: savedToken,
-        remoteUrl: hostB,
-      });
-      expect(removed.result.unwrap().otherEntry?.change).toBe('token_removed');
-    }
-
-    // Nothing to do when the entry's remote does not follow the saved one.
+    // Setup goes ahead, and leaves the other scope alone, when its entry's
+    // token stays with the same remote.
     const unaffected: readonly Setup[] = [
       { remoteUrl: hostA },
       { args: ['--remote', hostA] },
@@ -948,22 +954,19 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
         },
       },
       { entryEnv: { CUSTOM_ENV: 'kept' } },
+      // The entry reads its saved remote from a config of its own.
+      { ownConfigDir: true },
+      // The shell already sent the entry to the remote being saved.
+      { shellUrl: hostB },
     ];
     for (const options of unaffected) {
       const same = setUp({ savedUrl: hostA, ...options });
+      expect(same.result.isOk()).toBe(true);
       expect(same.unchanged).toBe(true);
-      expect(same.result.unwrap().otherEntry).toBeUndefined();
+      expect(same.targetWritten).toBe(true);
+      expect(same.savedUrl).toBe(options.remoteUrl ?? hostB);
+      expect(same.result.unwrap()).not.toHaveProperty('otherEntry');
     }
-
-    const preview = setUp({ dryRun: true, savedUrl: hostA });
-    expect(preview.unchanged).toBe(true);
-    expect(preview.result.unwrap().otherEntry?.change).toBe('remote_kept');
-
-    // A linked file is not rewritten, so the saved remote stays as it was.
-    const linked = setUp({ linked: true, savedUrl: hostA });
-    expect(linked.result.isErr()).toBe(true);
-    expect(linked.unchanged).toBe(true);
-    expect(linked.savedUrl).toBe(hostA);
   });
 
   test('dispatch new claude --remote keeps the token of an entry that relies on the same remote', () => {
