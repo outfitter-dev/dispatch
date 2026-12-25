@@ -13,6 +13,8 @@ import {
   writeServerState,
 } from '../src/cli/config.js';
 import { getServerStatus, stopRunningServer } from '../src/cli/server.js';
+import { startOperatorMcpHttpServer } from '../src/http/operator-mcp.js';
+import { openIdentityStore } from '../src/store/identity/store.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const cliBin = join(repoRoot, 'bin', 'cli.ts');
@@ -244,6 +246,41 @@ describe('Dispatch server lifecycle', () => {
       });
       expect(isPidAlive(stub.pid)).toBe(true);
       expect(readServerState(env)?.pid).toBe(stub.pid);
+    },
+    PROCESS_TEST_TIMEOUT_MS
+  );
+
+  test.skipIf(Bun.which('openssl') === null)(
+    'stopping a TLS server also closes its loopback health address',
+    async () => {
+      const { dir } = setup();
+      const identity = openIdentityStore(':memory:').unwrap();
+      cleanups.push(() => {
+        identity.close();
+      });
+      const server = startOperatorMcpHttpServer({
+        bearerToken: BEARER_TOKEN,
+        identity,
+        instanceId: 'stopped-instance',
+        port: 0,
+        tls: issuePrivateCertificate(dir),
+      }).unwrap();
+      const health = server.localHealthUrl ?? '';
+      try {
+        const answer = await fetch(health);
+        expect(answer.status).toBe(200);
+      } finally {
+        await server.stop();
+      }
+      const port = Number(new URL(health).port);
+      // The port can be bound again only when the listener is gone.
+      const next = Bun.serve({
+        fetch: () => new Response(),
+        hostname: '127.0.0.1',
+        port,
+      });
+      expect(next.port).toBe(port);
+      await next.stop(true);
     },
     PROCESS_TEST_TIMEOUT_MS
   );
