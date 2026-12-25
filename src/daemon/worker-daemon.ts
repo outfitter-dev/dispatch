@@ -236,6 +236,32 @@ const currentManagedBlockForConversation = (
   };
 };
 
+const managedBlockForConversationGeneration = (
+  identity: IdentityStore,
+  conversationId: string,
+  generation: number
+): { blockId: string; server: string; sessionId: string } | null => {
+  const bindings = identity.listBindings(conversationId);
+  if (bindings.isErr()) {
+    return null;
+  }
+  const binding = bindings.value.find(
+    (candidate) => candidate.generation === generation
+  );
+  if (binding === undefined) {
+    return null;
+  }
+  const { rexBlockId, rexServer, rexSessionId } = binding;
+  if (rexBlockId === null || rexServer === null || rexSessionId === null) {
+    return null;
+  }
+  return {
+    blockId: rexBlockId,
+    server: rexServer,
+    sessionId: rexSessionId,
+  };
+};
+
 const conversationForBlockId = (
   identity: IdentityStore,
   blockId: string
@@ -420,6 +446,8 @@ export const startWorkerDaemon = (
   let rexStream: RexEventStreamHandle | null = null;
   // Where the pending-delivery scan resumes when one tick could not reach the end.
   let deliveryScanCursor: { createdAt: string; id: string } | null = null;
+  // Set when a connect-time launch inventory failed or left a launch unknown.
+  let managedLaunchReconcileRetry = false;
 
   const triggerWebhookFlush = (): void => {
     const emitter = options.webhookEmitter;
@@ -728,6 +756,7 @@ export const startWorkerDaemon = (
     // Held rows (unapproved sender, no queue thread id) get no attempt, so a
     // fixed window of the oldest rows could hide every newer deliverable one.
     // Page past them, and resume from the cursor when a tick runs out of pages.
+    const scanStartCursor = deliveryScanCursor;
     let cursor = deliveryScanCursor ?? { createdAt: '', id: '' };
     let reachedEnd = false;
     const pending: PendingDeliveryRow[] = [];
@@ -765,6 +794,7 @@ export const startWorkerDaemon = (
     }
     deliveryScanCursor = reachedEnd ? null : cursor;
 
+    let leftUnfinished = false;
     for (const row of pending) {
       const block = currentManagedBlockForConversation(
         options.identity,
@@ -776,6 +806,7 @@ export const startWorkerDaemon = (
           probe = screenProbe(block.server, block.blockId, block.sessionId);
         } catch {
           probeFailures += 1;
+          leftUnfinished = true;
           continue;
         }
         const decision = draftWaitGuard.evaluate({
@@ -786,6 +817,7 @@ export const startWorkerDaemon = (
         });
         if (!decision.allow) {
           deferred += 1;
+          leftUnfinished = true;
           continue;
         }
       }
@@ -817,6 +849,11 @@ export const startWorkerDaemon = (
         });
         emitted += 1;
       }
+    }
+    // Draft wait and a failed screen probe leave the message pending. Keep the
+    // next tick on this scan's start so those rows are not skipped by the cursor.
+    if (leftUnfinished) {
+      deliveryScanCursor = scanStartCursor;
     }
     return { deferred, delivered, emitted, probeFailures };
   };
@@ -861,9 +898,10 @@ export const startWorkerDaemon = (
 
   const reportPendingExits = async (trigger: string): Promise<void> => {
     for (const item of exitReports?.pending() ?? []) {
-      const block = currentManagedBlockForConversation(
+      const block = managedBlockForConversationGeneration(
         options.identity,
-        item.conversationId
+        item.conversationId,
+        item.generation
       );
       if (block !== null) {
         draftWaitGuard.clearBlock(block.blockId);
@@ -921,6 +959,25 @@ export const startWorkerDaemon = (
     await pass;
   };
 
+  const reconcileClient = (): ManagedReconcileClient | null => {
+    if (options.reconcileClient !== undefined) {
+      return options.reconcileClient;
+    }
+    const server = resolveRexServer();
+    return server === null ? null : createRexManagedReconcileClient(server);
+  };
+
+  const reconcileOpenLaunches = (client: ManagedReconcileClient): void => {
+    const reconciled = reconcileManagedLaunches(
+      options.identity,
+      options.hostId,
+      client
+    );
+    managedLaunchReconcileRetry =
+      reconciled.isErr() ||
+      reconciled.value.some((item) => item.state === 'unknown');
+  };
+
   const ensureRexEventStream = (): void => {
     if (
       stopped ||
@@ -933,8 +990,7 @@ export const startWorkerDaemon = (
     if (server === null) {
       return;
     }
-    const client =
-      options.reconcileClient ?? createRexManagedReconcileClient(server);
+    const client = reconcileClient() ?? createRexManagedReconcileClient(server);
     rexStream = createRexEventReconciler({
       client,
       hostId: options.hostId,
@@ -945,7 +1001,7 @@ export const startWorkerDaemon = (
           return;
         }
         // Whatever closed while no stream was watching shows up in a fresh inventory.
-        reconcileManagedLaunches(options.identity, options.hostId, client);
+        reconcileOpenLaunches(client);
         await reportClosedLaunches('stream_connected');
       },
       onEvent: handleRexEvent,
@@ -965,6 +1021,12 @@ export const startWorkerDaemon = (
     const repliesObserved = await emitNewReplyEvents();
     if (!observeOnly) {
       await armedTeardowns.retryDue();
+      if (managedLaunchReconcileRetry) {
+        const client = reconcileClient();
+        if (client !== null) {
+          reconcileOpenLaunches(client);
+        }
+      }
       // A launch closed by another process is reported from its record.
       await reportClosedLaunches('launch_record');
     }
