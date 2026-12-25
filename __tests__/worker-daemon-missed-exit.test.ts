@@ -24,28 +24,56 @@ const setup = () => {
   const world = launchOwnedChild(identity);
   const rex = fakeRexEvents();
   const events: string[] = [];
+  const exitBlocks: (string | null)[] = [];
   let snapshot: ManagedRexSnapshot = world.running;
+  let inspections = 0;
+  let failInspections = 0;
+  let clockOffsetMs = 0;
   const start = (overrides: Partial<WorkerDaemonOptions> = {}) =>
     startWorkerDaemon({
+      clock: () => new Date(Date.now() + clockOffsetMs),
       hookStateDir: join(stateDir, 'hooks'),
       hostId: world.hostId,
       identity,
       onLifecycleEvent: (event) => {
         events.push(event.kind);
+        if (event.kind === 'session.exited') {
+          exitBlocks.push(event.blockId);
+        }
       },
       pollIntervalMs: 0,
-      reconcileClient: { inspect: () => snapshot },
+      reconcileClient: {
+        inspect: () => {
+          inspections += 1;
+          if (failInspections > 0) {
+            failInspections -= 1;
+            throw new Error('Rex command did not complete successfully');
+          }
+          return snapshot;
+        },
+      },
       rexServer: world.workspace.server,
       spawnRexEvents: rex.spawn,
       ...overrides,
     });
   return {
+    advanceClock: (ms: number): void => {
+      clockOffsetMs += ms;
+    },
     close: (): void => {
       identity.close();
       rmSync(stateDir, { force: true, recursive: true });
     },
+    countInspection: (): void => {
+      inspections += 1;
+    },
     events,
+    exitBlocks,
+    failNextInspection: (): void => {
+      failInspections = 1;
+    },
     identity,
+    inspections: (): number => inspections,
     rex,
     setSnapshot: (next: ManagedRexSnapshot): void => {
       snapshot = next;
@@ -154,6 +182,109 @@ describe('Worker daemon notices a worker exit it did not watch', () => {
 
       expect(fixture.events).toEqual([]);
       expect(fixture.world.parentNotices()).toBe(0);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  test('a worker that exited before the new stream was listening is reported at its first event', async () => {
+    const fixture = setup();
+    try {
+      const daemon = fixture.start();
+      await until(() => fixture.inspections() === 1);
+      await sleep(50);
+      expect(fixture.events).toEqual([]);
+
+      // The process ended after the inventory and before Rex sent events here,
+      // so no event tells of it. An unrelated event shows the stream is live.
+      fixture.setSnapshot(fixture.world.exited);
+      fixture.rex.processes[0]?.line({ payload: {}, type: 'client_joined' });
+      await until(() => fixture.events.includes('session.exited'));
+      expect(fixture.events).toEqual(['session.exited']);
+      expect(fixture.world.parentNotices()).toBe(1);
+
+      // The inventory is repeated once for a connection, not for every event.
+      const afterFirstEvent = fixture.inspections();
+      fixture.rex.processes[0]?.line({ payload: {}, type: 'client_joined' });
+      await sleep(50);
+      expect(fixture.inspections()).toBe(afterFirstEvent);
+      await daemon.stop();
+    } finally {
+      fixture.close();
+    }
+  });
+
+  test('an inventory that could not inspect a launch is taken again on a later tick', async () => {
+    const fixture = setup();
+    try {
+      fixture.setSnapshot(fixture.world.exited);
+      fixture.failNextInspection();
+      const daemon = fixture.start();
+      await until(() => fixture.inspections() === 1);
+      await daemon.runTick();
+      expect(fixture.events).toEqual([]);
+      expect(fixture.inspections()).toBe(1);
+
+      fixture.advanceClock(5000);
+      await daemon.runTick();
+      expect(fixture.events).toEqual(['session.exited']);
+      expect(fixture.world.parentNotices()).toBe(1);
+
+      // A complete inventory is not repeated.
+      const settled = fixture.inspections();
+      fixture.advanceClock(120_000);
+      await daemon.runTick();
+      expect(fixture.inspections()).toBe(settled);
+      await daemon.stop();
+    } finally {
+      fixture.close();
+    }
+  });
+
+  test('an inventory that never completes is retried a bounded number of times', async () => {
+    const fixture = setup();
+    try {
+      const daemon = fixture.start({
+        reconcileClient: {
+          inspect: () => {
+            fixture.countInspection();
+            throw new Error('Rex command did not complete successfully');
+          },
+        },
+      });
+      await until(() => fixture.inspections() === 1);
+      for (let tick = 0; tick < 12; tick += 1) {
+        fixture.advanceClock(120_000);
+        await daemon.runTick();
+      }
+      expect(fixture.inspections()).toBe(6);
+      await daemon.stop();
+    } finally {
+      fixture.close();
+    }
+  });
+
+  test('a delayed exit report names the block that closed, not its replacement', async () => {
+    const fixture = setup();
+    try {
+      const daemon = fixture.start();
+      await until(() => fixture.rex.processes.length === 1);
+      await daemon.runTick();
+      reconcileManagedLaunches(fixture.identity, fixture.world.hostId, {
+        inspect: () => fixture.world.exited,
+      }).unwrap();
+      // The agent is running again in another block before the report is made.
+      fixture.identity
+        .databaseConnection()
+        .run(
+          "UPDATE runtime_bindings SET rex_block_id = 'block:replacement', ended_at = NULL WHERE conversation_id = ?",
+          [fixture.world.child.canonicalConversationId]
+        );
+      await daemon.runTick();
+      await daemon.stop();
+
+      expect(fixture.events).toEqual(['session.exited']);
+      expect(fixture.exitBlocks).toEqual(['block:child']);
     } finally {
       fixture.close();
     }

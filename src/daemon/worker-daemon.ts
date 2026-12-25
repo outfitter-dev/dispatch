@@ -47,6 +47,8 @@ import { ObservationStore } from '../store/observations/store.js';
 import { createArmedTeardownRetry } from './armed-teardown-retry.js';
 import { HumanDraftWaitGuard } from './draft-wait.js';
 import { createExitReports } from './exit-reports.js';
+import { createLaunchInventory } from './launch-inventory.js';
+import type { LaunchInventory } from './launch-inventory.js';
 import { createNoticeRetry } from './notice-retry.js';
 import { pendingDeliveryPageSql } from './pending-delivery.js';
 import type { PendingDeliveryRow } from './pending-delivery.js';
@@ -861,12 +863,11 @@ export const startWorkerDaemon = (
 
   const reportPendingExits = async (trigger: string): Promise<void> => {
     for (const item of exitReports?.pending() ?? []) {
-      const block = currentManagedBlockForConversation(
-        options.identity,
-        item.conversationId
-      );
-      if (block !== null) {
-        draftWaitGuard.clearBlock(block.blockId);
+      // The block of the launch that closed. The conversation may already run
+      // in another block, whose draft wait is not this exit's to clear.
+      const { blockId } = item;
+      if (blockId !== null) {
+        draftWaitGuard.clearBlock(blockId);
       }
       const eventId = `rex-exit:${item.idempotencyKey}:${item.generation}`;
       // The notice is keyed by this exit, so it is written before the exit is
@@ -883,7 +884,7 @@ export const startWorkerDaemon = (
       }
       await emitLifecycle(
         {
-          blockId: block?.blockId ?? null,
+          blockId,
           completionSeq: null,
           conversationId: item.conversationId,
           correlationId: null,
@@ -921,6 +922,7 @@ export const startWorkerDaemon = (
     await pass;
   };
 
+  let launchInventory: LaunchInventory | null = null;
   const ensureRexEventStream = (): void => {
     if (
       stopped ||
@@ -935,20 +937,38 @@ export const startWorkerDaemon = (
     }
     const client =
       options.reconcileClient ?? createRexManagedReconcileClient(server);
+    launchInventory = observeOnly
+      ? null
+      : createLaunchInventory({
+          clock,
+          report: reportClosedLaunches,
+          run: () => {
+            const launches = reconcileManagedLaunches(
+              options.identity,
+              options.hostId,
+              client
+            );
+            return (
+              launches.isOk() &&
+              launches.value.every((launch) => launch.state !== 'unknown')
+            );
+          },
+        });
     rexStream = createRexEventReconciler({
       client,
       hostId: options.hostId,
       identity: options.identity,
       observeOnly,
+      // Whatever closed while no stream was watching shows up in a fresh
+      // inventory. Rex does not say when it starts sending events to a new
+      // stream, so the inventory is taken again at the stream's first event.
       onConnected: async () => {
-        if (observeOnly) {
-          return;
-        }
-        // Whatever closed while no stream was watching shows up in a fresh inventory.
-        reconcileManagedLaunches(options.identity, options.hostId, client);
-        await reportClosedLaunches('stream_connected');
+        await launchInventory?.take('stream_connected');
       },
       onEvent: handleRexEvent,
+      onFirstLine: async () => {
+        await launchInventory?.take('stream_connected');
+      },
       onReconciled: async (trigger) => {
         await reportClosedLaunches(trigger.kind);
       },
@@ -965,6 +985,7 @@ export const startWorkerDaemon = (
     const repliesObserved = await emitNewReplyEvents();
     if (!observeOnly) {
       await armedTeardowns.retryDue();
+      await launchInventory?.retryDue();
       // A launch closed by another process is reported from its record.
       await reportClosedLaunches('launch_record');
     }

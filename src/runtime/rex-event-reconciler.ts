@@ -151,6 +151,8 @@ export type RexEventReconcilerOptions = Readonly<{
   /** Runs each time the event stream starts or restarts. */
   onConnected?: () => void | Promise<void>;
   onEvent?: (event: RexEvent) => void | Promise<void>;
+  /** Runs once for each connection, when its first event line arrives. */
+  onFirstLine?: () => void | Promise<void>;
   onReconciled?: (
     trigger: RexEvent,
     results: readonly ManagedReconciliation[]
@@ -197,6 +199,7 @@ export const createRexEventReconciler = (
         await options.onReconciled?.(event, reconciled.value);
       }
     },
+    onFirstLine: options.onFirstLine,
     onStateChange: options.onStateChange,
     server: options.server,
     signal: options.signal,

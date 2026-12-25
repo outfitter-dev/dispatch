@@ -12,11 +12,15 @@ const tableExists = (database: Database, name: string): boolean =>
     )
     .get(name) !== null;
 
+/** A closed launch with the block it ran in, from the launch's own record. */
+export type ClosedLaunch = ManagedReconciliation &
+  Readonly<{ blockId: string | null }>;
+
 export type ExitReports = Readonly<{
   /** Records the report. False when it was already recorded. */
   claim: (exit: ManagedReconciliation) => boolean;
   /** Launches that reconciliation closed and no daemon has reported yet. */
-  pending: () => readonly ManagedReconciliation[];
+  pending: () => readonly ClosedLaunch[];
 }>;
 
 /**
@@ -65,7 +69,7 @@ export const createExitReports = (
     .immediate();
 
   let sourcesReady = false;
-  const pending = (): readonly ManagedReconciliation[] => {
+  const pending = (): readonly ClosedLaunch[] => {
     sourcesReady ||=
       tableExists(database, 'managed_rex_launches') &&
       tableExists(database, 'managed_rex_reconciliations');
@@ -73,8 +77,11 @@ export const createExitReports = (
       return [];
     }
     return database
-      .query<{ evidence: string }, [string]>(
-        `SELECT r.evidence FROM managed_rex_launches l
+      .query<{ blockId: string | null; evidence: string }, [string]>(
+        `SELECT r.evidence,
+                CASE WHEN json_valid(l.receipt)
+                  THEN json_extract(l.receipt, '$.blockId') END AS blockId
+         FROM managed_rex_launches l
          JOIN managed_rex_reconciliations r USING (host_id, idempotency_key)
          WHERE l.host_id = ? AND l.state = 'closed'
            AND json_extract(r.evidence, '$.lifecycleClosed') = 1
@@ -88,11 +95,18 @@ export const createExitReports = (
          ORDER BY l.idempotency_key`
       )
       .all(hostId)
-      .flatMap(({ evidence }) => {
+      .flatMap(({ blockId, evidence }) => {
         const parsed = managedReconciliationSchema.safeParse(
           JSON.parse(evidence)
         );
-        return parsed.success ? [parsed.data] : [];
+        return parsed.success
+          ? [
+              {
+                ...parsed.data,
+                blockId: typeof blockId === 'string' ? blockId : null,
+              },
+            ]
+          : [];
       });
   };
 
