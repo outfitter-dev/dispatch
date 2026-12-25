@@ -192,7 +192,16 @@ const readProcessStartTime = (pid: number): string | null => {
   return value.length > 0 ? value : null;
 };
 
+/** `status` is null when the command did not finish, such as on a timeout. */
 export type RunRexCli = (args: readonly string[]) => { status: number | null };
+
+/** Rex answered with a failure. A command that did not finish says nothing. */
+const isRefusal = (status: number | null): boolean =>
+  status !== null && status !== 0;
+
+// Longer than the time the process gets, so a slow answer ends as an unfinished
+// command and never as an exit code that looks like a refusal.
+const REX_SEND_TIMEOUT = '30s';
 
 const defaultRunRexCli: RunRexCli = (args) => {
   const result = spawnSync('rex', args, {
@@ -299,6 +308,8 @@ export const createRexAgentStopClient = (
         const res = runCli([
           '--server',
           server,
+          '--timeout',
+          REX_SEND_TIMEOUT,
           'send',
           '-s',
           sessionId,
@@ -307,11 +318,19 @@ export const createRexAgentStopClient = (
           '--submit',
           '/exit',
         ]);
-        return { method: 'send_submit', sent: res.status === 0 };
+        return res.status === 0
+          ? { method: 'send_submit', sent: true }
+          : {
+              method: 'send_submit',
+              refused: isRefusal(res.status),
+              sent: false,
+            };
       }
       const sendText = runCli([
         '--server',
         server,
+        '--timeout',
+        REX_SEND_TIMEOUT,
         'send',
         '-s',
         sessionId,
@@ -320,7 +339,11 @@ export const createRexAgentStopClient = (
         '/exit',
       ]);
       if (sendText.status !== 0) {
-        return { method: 'send_and_enter', sent: false };
+        return {
+          method: 'send_and_enter',
+          refused: isRefusal(sendText.status),
+          sent: false,
+        };
       }
       const sendEnter = runCli([
         '--server',

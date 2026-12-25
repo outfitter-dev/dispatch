@@ -17,7 +17,7 @@ export type ArmedTeardownRetry = Readonly<{
 
 /**
  * An armed teardown runs when the daemon sees the turn end. If that attempt
- * fails before the exit is sent (Rex unavailable, daemon interrupted), nothing
+ * fails before the exit is sent (Rex unavailable or refusing, daemon interrupted), nothing
  * else would run it for an idle agent, so the daemon retries it with backoff.
  */
 export const createArmedTeardownRetry = (

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { startWorkerDaemon } from '../src/daemon/worker-daemon.js';
+import type { DispatchLifecycleEvent } from '../src/daemon/worker-daemon.js';
 import type { AgentStopClient } from '../src/runtime/agent-stop.js';
 import {
   getArmedTeardown,
@@ -23,7 +24,8 @@ type ExitBehaviour = 'exits' | 'ignores-exit';
  */
 const setup = async (
   behaviour: ExitBehaviour = 'exits',
-  clientKind: 'rex-cli' | 'stand-in' = 'stand-in'
+  clientKind: 'rex-cli' | 'stand-in' = 'stand-in',
+  sendSubmit = true
 ) => {
   const stateDir = mkdtempSync(join(tmpdir(), 'dispatch-daemon-arm-'));
   const identity = openIdentityStore(join(stateDir, 'identity.db')).unwrap();
@@ -55,6 +57,10 @@ const setup = async (
   let failInspections = 0;
   let failCapabilityProbes = 0;
   let beforeInspection: (() => void) | null = null;
+  /** Exit codes of the next Rex commands; null is a command that timed out. */
+  const answers: (number | null)[] = [];
+  const commands: ('enter' | 'text')[] = [];
+  const events: DispatchLifecycleEvent[] = [];
   const standIn: AgentStopClient = {
     forceCloseBlock: () => true,
     inspectTarget: () => {
@@ -92,7 +98,7 @@ const setup = async (
         TEST_REX_SERVER,
         {},
         { instance_id: 'instance-one' },
-        { sendSubmit: true }
+        { sendSubmit }
       );
     },
     invoke: () => ({
@@ -105,33 +111,40 @@ const setup = async (
       status: exited ? 'absent' : 'present',
     }),
     readStartTime: () => 'generation-1',
-    runCli: () => {
-      exitsSent += 1;
-      exited = behaviour === 'exits';
-      return { status: 0 };
+    runCli: (args) => {
+      commands.push(args.includes('send-key') ? 'enter' : 'text');
+      const status = answers.length > 0 ? (answers.shift() ?? null) : 0;
+      if (status === 0) {
+        exitsSent += 1;
+        exited = behaviour === 'exits';
+      }
+      return { status };
     },
   });
   const client = clientKind === 'rex-cli' ? rexCli : standIn;
   record('UserPromptSubmit');
-  const armed = await stopManagedAgent(
-    identity,
-    {
-      armAtTurnEnd: true,
-      confirm: true,
-      conversationId,
-      expectedBlockId: 'block:child',
-      expectedInstanceId: 'instance-one',
-      expectedProcessGeneration: 'generation-1',
-      expectedProcessPid: 123,
-      expectedSessionId: 'session:owned',
-      gracefulTimeoutMs: 100,
-      hostId: world.hostId,
-      operatorReference: 'test-operator',
-    },
-    client,
-    observations
-  );
-  expect(armed.unwrap().action).toBe('armed');
+  const arm = async (): Promise<void> => {
+    const armed = await stopManagedAgent(
+      identity,
+      {
+        armAtTurnEnd: true,
+        confirm: true,
+        conversationId,
+        expectedBlockId: 'block:child',
+        expectedInstanceId: 'instance-one',
+        expectedProcessGeneration: 'generation-1',
+        expectedProcessPid: 123,
+        expectedSessionId: 'session:owned',
+        gracefulTimeoutMs: 100,
+        hostId: world.hostId,
+        operatorReference: 'test-operator',
+      },
+      client,
+      observations
+    );
+    expect(armed.unwrap().action).toBe('armed');
+  };
+  await arm();
   let clockOffsetMs = 0;
   const startDaemon = () =>
     startWorkerDaemon({
@@ -140,6 +153,9 @@ const setup = async (
       hostId: world.hostId,
       identity,
       observations,
+      onLifecycleEvent: (event) => {
+        events.push(event);
+      },
       pollIntervalMs: 0,
       startRexEventStream: false,
       stopClient: client,
@@ -148,6 +164,13 @@ const setup = async (
     advanceClock: (ms: number): void => {
       clockOffsetMs += ms;
     },
+    answerNextCommands: (...statuses: (number | null)[]): void => {
+      answers.push(...statuses);
+    },
+    arm,
+    /** The reports that an armed stop was given up. */
+    blockedReports: (): DispatchLifecycleEvent[] =>
+      events.filter((event) => event.detail.trigger === 'armed_stop_refused'),
     /** Another process records its own send just before this one would. */
     claimSendElsewhereBeforeNextInspection: (): void => {
       beforeInspection = () => {
@@ -163,6 +186,7 @@ const setup = async (
       identity.close();
       rmSync(stateDir, { force: true, recursive: true });
     },
+    commands,
     exitsSent: (): number => exitsSent,
     failNextCapabilityProbe: (): void => {
       failCapabilityProbes = 1;
@@ -170,6 +194,7 @@ const setup = async (
     failNextInspection: (): void => {
       failInspections = 1;
     },
+    parentNotices: world.parentNotices,
     record,
     startDaemon,
     stillArmed: (): boolean =>
@@ -319,4 +344,92 @@ describe('Worker daemon armed teardown', () => {
       fixture.close();
     }
   });
+
+  test('sends again after Rex refused the exit', async () => {
+    const fixture = await setup('exits', 'rex-cli');
+    try {
+      const daemon = fixture.startDaemon();
+      fixture.record('Stop');
+      fixture.answerNextCommands(1);
+      await daemon.runTick();
+      expect(fixture.commands).toEqual(['text']);
+      expect(fixture.stillArmed()).toBe(true);
+
+      fixture.advanceClock(5000);
+      await daemon.runTick();
+      expect(fixture.commands).toEqual(['text', 'text']);
+      expect(fixture.exitsSent()).toBe(1);
+      expect(fixture.stillArmed()).toBe(false);
+      expect(fixture.blockedReports()).toHaveLength(0);
+      await daemon.stop();
+    } finally {
+      fixture.close();
+    }
+  });
+
+  test('gives up after five refusals, across restarts, and reports it once', async () => {
+    const fixture = await setup('exits', 'rex-cli');
+    try {
+      fixture.answerNextCommands(1, 1, 1, 1, 1);
+      fixture.record('Stop');
+      for (let run = 0; run < 8; run += 1) {
+        const daemon = fixture.startDaemon();
+        await daemon.runTick();
+        fixture.advanceClock(120_000);
+        fixture.record('Stop');
+        await daemon.runTick();
+        await daemon.stop();
+      }
+      expect(fixture.commands).toHaveLength(5);
+      expect(fixture.exitsSent()).toBe(0);
+      expect(fixture.stillArmed()).toBe(true);
+      const reports = fixture.blockedReports();
+      expect(reports).toHaveLength(1);
+      expect(reports[0]).toMatchObject({
+        blockId: 'block:child',
+        detail: { refusals: 5 },
+        kind: 'session.blocked',
+      });
+      expect(fixture.parentNotices()).toBe(1);
+
+      // The operator arms the stop again: it starts over.
+      fixture.record('UserPromptSubmit');
+      await fixture.arm();
+      const daemon = fixture.startDaemon();
+      fixture.record('Stop');
+      await daemon.runTick();
+      expect(fixture.exitsSent()).toBe(1);
+      expect(fixture.stillArmed()).toBe(false);
+      await daemon.stop();
+    } finally {
+      fixture.close();
+    }
+  });
+
+  test.each([
+    ['a send that timed out', true, [null], ['text']],
+    ['a text step that timed out', false, [null], ['text']],
+    ['a refused Enter after the text', false, [0, 1], ['text', 'enter']],
+  ] as const)(
+    'never repeats %s',
+    async (_name, sendSubmit, statuses, commands) => {
+      const fixture = await setup('ignores-exit', 'rex-cli', sendSubmit);
+      try {
+        const daemon = fixture.startDaemon();
+        fixture.record('Stop');
+        fixture.answerNextCommands(...statuses);
+        await daemon.runTick();
+        for (let tick = 0; tick < 3; tick += 1) {
+          fixture.advanceClock(120_000);
+          fixture.record('Stop');
+          await daemon.runTick();
+        }
+        expect(fixture.commands).toEqual([...commands]);
+        expect(fixture.stillArmed()).toBe(true);
+        await daemon.stop();
+      } finally {
+        fixture.close();
+      }
+    }
+  );
 });

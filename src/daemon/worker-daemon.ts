@@ -15,7 +15,9 @@ import { createDefaultProviderArchiveRegistry } from '../providers/archive.js';
 import type { ConversationArchiver } from '../runtime/conversation-archive.js';
 import {
   executeArmedTeardownIfPending,
+  claimRefusedArmReport,
   getArmedTeardown,
+  listUnreportedRefusedArms,
 } from '../runtime/agent-stop.js';
 import { reconcileManagedLaunches } from '../runtime/managed-reconcile.js';
 import type { ManagedReconcileClient } from '../runtime/managed-reconcile.js';
@@ -990,6 +992,46 @@ export const startWorkerDaemon = (
     await pass;
   };
 
+  /** Tells the parent and every listener that an armed stop was given up. */
+  const reportRefusedArmedStops = async (): Promise<void> => {
+    for (const arm of listUnreportedRefusedArms(
+      options.identity,
+      options.hostId
+    )) {
+      const eventId = `armed-stop-refused:${arm.conversationId}:${arm.armedAt}`;
+      const message = `Rex refused its armed exit ${arm.exitRefusals} times and it is not sent again; stop the agent again, with force if Rex still refuses`;
+      const notice = notifyParentOfChildTransition(options.identity, inbox, {
+        childConversationId: arm.conversationId,
+        detail: message,
+        eventId,
+        kind: 'blocked',
+      });
+      if (noticeRetry.shouldRetry(eventId, notice)) {
+        continue;
+      }
+      await emitLifecycle(
+        {
+          blockId: arm.expectedBlockId,
+          completionSeq: null,
+          conversationId: arm.conversationId,
+          correlationId: null,
+          detail: {
+            message,
+            refusals: arm.exitRefusals,
+            trigger: 'armed_stop_refused',
+          },
+          eventId,
+          hostId: options.hostId,
+          kind: 'session.blocked',
+          occurredAt: clock().toISOString(),
+          provider: null,
+        },
+        undefined,
+        () => claimRefusedArmReport(options.identity, arm)
+      );
+    }
+  };
+
   let launchInventory: LaunchInventory | null = null;
   const ensureRexEventStream = (): void => {
     if (
@@ -1053,6 +1095,7 @@ export const startWorkerDaemon = (
     const repliesObserved = await emitNewReplyEvents();
     if (!observeOnly) {
       await armedTeardowns.retryDue();
+      await reportRefusedArmedStops();
       await launchInventory?.retryDue();
       // A launch closed by another process is reported from its record.
       await reportClosedLaunches('launch_record');
