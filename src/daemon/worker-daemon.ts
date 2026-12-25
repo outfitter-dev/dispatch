@@ -47,10 +47,14 @@ import { ObservationStore } from '../store/observations/store.js';
 import { createArmedTeardownRetry } from './armed-teardown-retry.js';
 import { HumanDraftWaitGuard } from './draft-wait.js';
 import { createExitReports } from './exit-reports.js';
+import { createHeldBackDeliveries } from './held-back-deliveries.js';
 import { createLaunchInventory } from './launch-inventory.js';
 import type { LaunchInventory } from './launch-inventory.js';
 import { createNoticeRetry } from './notice-retry.js';
-import { pendingDeliveryPageSql } from './pending-delivery.js';
+import {
+  pendingDeliveryByIdSql,
+  pendingDeliveryPageSql,
+} from './pending-delivery.js';
 import type { PendingDeliveryRow } from './pending-delivery.js';
 
 export type DispatchLifecycleEventKind =
@@ -422,6 +426,31 @@ export const startWorkerDaemon = (
   let rexStream: RexEventStreamHandle | null = null;
   // Where the pending-delivery scan resumes when one tick could not reach the end.
   let deliveryScanCursor: { createdAt: string; id: string } | null = null;
+  const heldBackDeliveries = createHeldBackDeliveries({
+    rewindScan: (row) => {
+      if (
+        deliveryScanCursor !== null &&
+        (row.created_at < deliveryScanCursor.createdAt ||
+          (row.created_at === deliveryScanCursor.createdAt &&
+            row.id < deliveryScanCursor.id))
+      ) {
+        deliveryScanCursor = { createdAt: row.created_at, id: row.id };
+      }
+    },
+    stillPending: (row) => {
+      const hostedOwned =
+        database
+          .query(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_local_correspondence'"
+          )
+          .get() !== null;
+      return database
+        .query<PendingDeliveryRow, [string, string]>(
+          pendingDeliveryByIdSql({ excludeHostedOwned: hostedOwned })
+        )
+        .get(options.hostId, row.id);
+    },
+  });
 
   const triggerWebhookFlush = (): void => {
     const emitter = options.webhookEmitter;
@@ -767,7 +796,12 @@ export const startWorkerDaemon = (
     }
     deliveryScanCursor = reachedEnd ? null : cursor;
 
-    for (const row of pending) {
+    const order = heldBackDeliveries.startTick(pending);
+    for (const row of order.rows) {
+      if (order.waitsBehind(row)) {
+        // Not probed: it goes out after the message ahead of it.
+        continue;
+      }
       const block = currentManagedBlockForConversation(
         options.identity,
         row.recipient_actor_id
@@ -778,6 +812,7 @@ export const startWorkerDaemon = (
           probe = screenProbe(block.server, block.blockId, block.sessionId);
         } catch {
           probeFailures += 1;
+          order.holdBack(row, 'probe_failure');
           continue;
         }
         const decision = draftWaitGuard.evaluate({
@@ -788,9 +823,11 @@ export const startWorkerDaemon = (
         });
         if (!decision.allow) {
           deferred += 1;
+          order.holdBack(row, 'draft_wait');
           continue;
         }
       }
+      order.goesOut(row);
       const attempt = await deliverCodexMessage({
         codexPath: options.codexPath,
         idempotencyKey: `daemon-auto:${row.id}`,
@@ -820,7 +857,12 @@ export const startWorkerDaemon = (
         emitted += 1;
       }
     }
-    return { deferred, delivered, emitted, probeFailures };
+    return {
+      deferred: deferred + order.waitedOnDrafts(),
+      delivered,
+      emitted,
+      probeFailures,
+    };
   };
 
   const handleRexEvent = async (event: RexEvent): Promise<void> => {

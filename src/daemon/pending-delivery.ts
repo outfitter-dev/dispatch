@@ -11,35 +11,30 @@ const HOSTED_OWNED_FILTER =
   "AND NOT EXISTS (SELECT 1 FROM hosted_local_correspondence h WHERE json_extract(h.admission, '$.localMessageId') = m.id)";
 
 /**
- * One page of messages that asked for delivery and have no attempt yet, oldest
- * first, after the `(created_at, id)` cursor.
+ * Messages that asked for delivery and have no attempt yet.
  *
  * A message is a candidate only when it froze the generation of the
  * recipient's live managed binding. One addressed while the recipient had no
  * live binding froze none; no attempt can be reserved for it, so it stays in
  * the inbox for the recipient to read.
- *
- * `CROSS JOIN` fixes the join order: live bindings first, then each
- * recipient's messages from the cursor through the
- * `(recipient_actor_id, created_at, id)` index. The row-value comparison is
- * what lets SQLite seek there, so a page reads forward from the cursor for
- * each live recipient instead of rereading the queue from its start.
- *
- * Parameters: host id, cursor `created_at`, cursor `id`.
  */
-export const pendingDeliveryPageSql = (
-  options: Readonly<{ excludeHostedOwned: boolean; pageSize: number }>
+const candidateSql = (
+  options: Readonly<{
+    excludeHostedOwned: boolean;
+    from: string;
+    position: string;
+    tail: string;
+  }>
 ): string => {
   const hostedOwned = options.excludeHostedOwned ? HOSTED_OWNED_FILTER : '';
   return `SELECT m.id, m.created_at, m.sender_actor_id, m.recipient_actor_id, m.recipient_native_conversation_id
-         FROM runtime_bindings rb
-         CROSS JOIN inbox_messages m
+         ${options.from}
            ON m.recipient_actor_id = rb.conversation_id
           AND m.recipient_binding_generation = rb.generation
          WHERE rb.ended_at IS NULL
            AND rb.authority = 'manage'
            AND m.host_id = ?
-           AND (m.created_at, m.id) > (?, ?)
+           AND ${options.position}
            AND m.activation = 'request_delivery'
            AND m.recipient_provider = 'codex'
            AND m.recipient_profile_key = 'default'
@@ -64,6 +59,44 @@ export const pendingDeliveryPageSql = (
              WHERE f.message_id = m.id
                AND f.fact_type IN ('read', 'ack', 'reply')
            )
-         ORDER BY m.created_at ASC, m.id ASC
-         LIMIT ${options.pageSize}`;
+         ${options.tail}`;
 };
+
+/**
+ * One page of candidates, oldest first, after the `(created_at, id)` cursor.
+ *
+ * `CROSS JOIN` fixes the join order: live bindings first, then each
+ * recipient's messages from the cursor through the
+ * `(recipient_actor_id, created_at, id)` index. The row-value comparison is
+ * what lets SQLite seek there, so a page reads forward from the cursor for
+ * each live recipient instead of rereading the queue from its start.
+ *
+ * Parameters: host id, cursor `created_at`, cursor `id`.
+ */
+export const pendingDeliveryPageSql = (
+  options: Readonly<{ excludeHostedOwned: boolean; pageSize: number }>
+): string =>
+  candidateSql({
+    excludeHostedOwned: options.excludeHostedOwned,
+    from: `FROM runtime_bindings rb
+         CROSS JOIN inbox_messages m`,
+    position: '(m.created_at, m.id) > (?, ?)',
+    tail: `ORDER BY m.created_at ASC, m.id ASC
+         LIMIT ${options.pageSize}`,
+  });
+
+/**
+ * One message, when it is still a candidate.
+ *
+ * Parameters: host id, message id.
+ */
+export const pendingDeliveryByIdSql = (
+  options: Readonly<{ excludeHostedOwned: boolean }>
+): string =>
+  candidateSql({
+    excludeHostedOwned: options.excludeHostedOwned,
+    from: `FROM inbox_messages m
+         JOIN runtime_bindings rb`,
+    position: 'm.id = ?',
+    tail: '',
+  });

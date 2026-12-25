@@ -91,6 +91,88 @@ const setup = (heldBacklog: number, recipient: 'other' | 'same') => {
   };
 };
 
+/**
+ * One approved recipient whose pane cannot be read on the first tick, queued
+ * ahead of more approved messages for another recipient than one tick sends.
+ */
+const setupUnreadablePane = (laterMessages: number) => {
+  const hookDir = mkdtempSync(join(tmpdir(), 'dispatch-daemon-delivery-'));
+  const identity = openIdentityStore(':memory:').unwrap();
+  let nowMs = Date.parse('2026-12-09T01:00:00.000Z');
+  const inbox = new InboxStore(identity, {
+    attemptIdGenerator: randomUUID,
+    clock: () => {
+      nowMs += 1000;
+      return new Date(nowMs).toISOString();
+    },
+    messageIdGenerator: randomUUID,
+  });
+  const host = identity.ensureHost({ name: 'local' }).unwrap();
+  const coordinator = registerTestAgent(identity, host.id);
+  const first = registerTestAgent(identity, host.id, {
+    blockId: 'block:first',
+    manage: true,
+  });
+  const later = registerTestAgent(identity, host.id, { manage: true });
+  const send = (recipient: { id: string }, key: string): string =>
+    inbox
+      .send({
+        activation: 'request_delivery',
+        body: key,
+        hostId: host.id,
+        idempotencyKey: key,
+        recipientReference: recipient.id,
+        senderActorId: coordinator.id,
+      })
+      .unwrap().id;
+  const firstIds = [send(first, 'first-1'), send(first, 'first-2')];
+  for (let index = 0; index < laterMessages; index += 1) {
+    send(later, `later-${index}`);
+  }
+  const submitted: string[] = [];
+  let unreadableProbes = 1;
+  const daemon = startWorkerDaemon({
+    approvedSenderActorIds: new Set([coordinator.id]),
+    codexPath: process.execPath,
+    hookStateDir: hookDir,
+    hostId: host.id,
+    identity,
+    inbox,
+    observations: new ObservationStore(identity),
+    pollIntervalMs: 0,
+    screenProbe: () => {
+      if (unreadableProbes > 0) {
+        unreadableProbes -= 1;
+        throw new Error('Rex command did not complete successfully');
+      }
+      return { attached: false, screenTail: null };
+    },
+    startRexEventStream: false,
+    submitCodexQueue: (input) => {
+      submitted.push(input.threadId);
+      return Promise.resolve(
+        Trails.Result.ok({
+          queueId: 'codex-queue-1',
+          status: 'accepted_pending' as const,
+          threadId: input.threadId,
+        })
+      );
+    },
+  });
+  return {
+    close: async (): Promise<void> => {
+      await daemon.stop();
+      identity.close();
+      rmSync(hookDir, { force: true, recursive: true });
+    },
+    daemon,
+    /** How many of the first recipient's two messages have a delivery attempt, in order. */
+    firstAttempts: (): number[] =>
+      firstIds.map((id) => inbox.listAttempts(id).unwrap().length),
+    submitted,
+  };
+};
+
 describe('Worker daemon automatic delivery with held messages', () => {
   test('delivers an approved message queued behind a page of held messages in one tick', async () => {
     const fixture = setup(200, 'same');
@@ -158,6 +240,34 @@ describe('Worker daemon automatic delivery with held messages', () => {
       );
     } finally {
       identity.close();
+    }
+  });
+
+  test('a message held back on one tick is tried again on the next, ahead of the rest of the queue', async () => {
+    const fixture = setupUnreadablePane(200);
+    try {
+      const first = await fixture.daemon.runTick();
+      expect(first.probeFailures).toBe(1);
+      // The later message for the same recipient waits behind the first.
+      expect(fixture.firstAttempts()).toEqual([0, 0]);
+      expect(first.autoDelivered).toBeGreaterThan(0);
+
+      // The scan is far from wrapping, and the held-back message goes out now.
+      await fixture.daemon.runTick();
+      expect(fixture.firstAttempts()).toEqual([1, 0]);
+
+      await fixture.daemon.runTick();
+      expect(fixture.firstAttempts()).toEqual([1, 1]);
+      expect(fixture.submitted.length).toBeLessThan(202);
+
+      for (let tick = 0; tick < 4; tick += 1) {
+        await fixture.daemon.runTick();
+      }
+      expect(fixture.submitted).toHaveLength(202);
+      expect(new Set(fixture.submitted).size).toBe(2);
+      expect(fixture.firstAttempts()).toEqual([1, 1]);
+    } finally {
+      await fixture.close();
     }
   });
 });
