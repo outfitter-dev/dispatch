@@ -83,6 +83,11 @@ export type AgentStopClient = Readonly<{
     blockId: string;
     expectedInstanceId: string;
   }) => LiveProcessSnapshot | null;
+  /**
+   * Finishes every read an exit needs before it is sent, such as asking Rex
+   * what it supports. It sends nothing; a throw means the exit cannot be sent.
+   */
+  prepareGracefulExit?: () => void;
   sendGracefulExit: (input: {
     blockId: string;
     expectedInstanceId: string;
@@ -229,8 +234,8 @@ export const getArmedTeardown = (
 
 /**
  * Armed teardowns on one host whose graceful exit has not been sent yet,
- * oldest first. Once the exit was sent, `triggered_at` is set and the arm is
- * left to the next turn boundary or the operator, never resent on a timer.
+ * oldest first. Once the exit was handed to Rex, `triggered_at` is set and the
+ * arm is left to the operator: no timer and no later turn end sends it again.
  */
 export const listUnsentArmedTeardowns = (
   identity: IdentityStore,
@@ -248,16 +253,33 @@ export const listUnsentArmedTeardowns = (
     .map(toArmRecord);
 };
 
-const markArmedExitSent = (
+/**
+ * Records that the exit of this arm is about to be handed to Rex. Only one
+ * caller gets `true` for an arm, in this process or another, and only that
+ * caller may send: a crash or an unconfirmed exit must not lead to a second
+ * exit typed into the same pane.
+ */
+const claimArmedExitSend = (
   identity: IdentityStore,
-  conversationId: string
-): void => {
+  arm: TeardownArmRecord
+): boolean =>
   identity.databaseConnection().run(
     `UPDATE managed_teardown_arms SET triggered_at = ?
-     WHERE conversation_id = ? AND state = 'armed'`,
-    [new Date().toISOString(), conversationId]
+     WHERE conversation_id = ? AND state = 'armed' AND triggered_at IS NULL
+       AND armed_at = ? AND expected_block_id = ? AND expected_instance_id = ?`,
+    [
+      new Date().toISOString(),
+      arm.conversationId,
+      arm.armedAt,
+      arm.expectedBlockId,
+      arm.expectedInstanceId,
+    ]
+  ).changes === 1;
+
+const exitAlreadySent = (conversationId: string): Trails.ConflictError =>
+  new Trails.ConflictError(
+    `The armed exit for ${conversationId} was already sent and is not confirmed, so it is not sent again automatically; stop the agent again, with force: true if it does not exit`
   );
-};
 
 export const checkSessionTombstone = (
   identity: IdentityStore,
@@ -814,6 +836,15 @@ const persistTeardownArm = (
   );
 };
 
+/** A throw from the preparation leaves nothing sent. */
+const prepareAndSendGracefulExit = (
+  client: AgentStopClient,
+  target: Parameters<AgentStopClient['sendGracefulExit']>[0]
+): ReturnType<AgentStopClient['sendGracefulExit']> => {
+  client.prepareGracefulExit?.();
+  return client.sendGracefulExit(target);
+};
+
 type StopArchiveFields = Pick<
   StopAgentReceipt,
   'archiveError' | 'archived' | 'providerArchive'
@@ -986,7 +1017,7 @@ export const stopManagedAgent = async (
         );
       }
     } else {
-      const sent = client.sendGracefulExit({
+      const sent = prepareAndSendGracefulExit(client, {
         blockId: request.expectedBlockId,
         expectedInstanceId: request.expectedInstanceId,
         sessionId: liveSessionId,
@@ -1055,7 +1086,8 @@ export const stopManagedAgent = async (
 };
 
 /**
- * Executes an armed turn-boundary teardown when a `Stop` hook arrives.
+ * Executes an armed turn-boundary teardown when a `Stop` hook arrives or the
+ * daemon retries it. The exit goes out at most once per arm.
  */
 export const executeArmedTeardownIfPending = async (
   identity: IdentityStore,
@@ -1068,7 +1100,11 @@ export const executeArmedTeardownIfPending = async (
   if (arm === null) {
     return Trails.Result.ok(null);
   }
-  return await stopManagedAgent(
+  if (arm.triggeredAt !== null) {
+    return Trails.Result.err(exitAlreadySent(arm.conversationId));
+  }
+  let sentElsewhere = false;
+  const outcome = await stopManagedAgent(
     identity,
     {
       archive: arm.archiveOnStop,
@@ -1088,10 +1124,14 @@ export const executeArmedTeardownIfPending = async (
     {
       ...client,
       sendGracefulExit: (target) => {
-        // Record the send before it happens: a crash or an unconfirmed exit
-        // must not lead to a second exit typed into the same pane.
-        if (target.blockId === arm.expectedBlockId) {
-          markArmedExitSent(identity, arm.conversationId);
+        // The send is recorded after every read that can fail without sending
+        // and immediately before the command is handed to Rex.
+        if (
+          target.blockId === arm.expectedBlockId &&
+          !claimArmedExitSend(identity, arm)
+        ) {
+          sentElsewhere = true;
+          return { method: 'send_submit', sent: false };
         }
         return client.sendGracefulExit(target);
       },
@@ -1099,4 +1139,7 @@ export const executeArmedTeardownIfPending = async (
     observations,
     archiver
   );
+  return sentElsewhere && outcome.isErr()
+    ? Trails.Result.err(exitAlreadySent(arm.conversationId))
+    : outcome;
 };

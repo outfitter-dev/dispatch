@@ -207,6 +207,7 @@ export const createRexAgentStopClient = (
   server: string,
   options: Readonly<{
     capabilities?: RexCapabilities;
+    discoverCapabilities?: () => RexCapabilities;
     invoke?: (args: string[]) => unknown;
     readStartTime?: (pid: number) => string | null;
     runCli?: RunRexCli;
@@ -222,7 +223,9 @@ export const createRexAgentStopClient = (
   let cachedCaps = options.capabilities;
 
   const getCaps = (): RexCapabilities => {
-    cachedCaps ??= discoverRexCapabilities(server);
+    cachedCaps ??= (
+      options.discoverCapabilities ?? (() => discoverRexCapabilities(server))
+    )();
     return cachedCaps;
   };
 
@@ -284,6 +287,10 @@ export const createRexAgentStopClient = (
       } catch {
         return null;
       }
+    },
+
+    prepareGracefulExit: () => {
+      getCaps();
     },
 
     sendGracefulExit: ({ blockId, sessionId }) => {
