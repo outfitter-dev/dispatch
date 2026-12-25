@@ -16,6 +16,7 @@ import * as Trails from '@ontrails/core';
 import {
   dispatchConfigSchema,
   readDispatchConfig,
+  remoteEndpointsMatch,
   resolveDispatchConfigPath,
   writeDispatchConfig,
 } from './config.js';
@@ -49,6 +50,8 @@ export interface SetupClaudeResult {
   readonly configPath?: string;
   readonly dryRun: boolean;
   readonly entry: ClaudeChannelMcpEntry;
+  /** No token is saved for the remote URL that this setup configures. */
+  readonly remoteTokenRequired: boolean;
   readonly savedRemoteConfig: boolean;
   readonly scope: ClaudeSetupScope;
   readonly serverName: typeof DISPATCH_CLAUDE_CHANNEL_SERVER_NAME;
@@ -295,35 +298,35 @@ const readRegisteredEntryFromFile = (
   return { entry, rawEntry };
 };
 
-export const detectClaudeChannelRegistration = (options: {
+interface RegistrationLookup {
   readonly cwd: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly homeDir?: string;
-}): ClaudeChannelRegistration => {
+}
+
+export const detectScopedRegistration = (
+  scope: ClaudeSetupScope,
+  options: RegistrationLookup
+): ClaudeChannelRegistration => {
   const home = resolveClaudeConfigHome(options.env, options.homeDir);
-  const localPath = resolveClaudeTargetPath('local', options.cwd, home);
-  const localMatch = readRegisteredEntryFromFile(localPath);
-  if (localMatch !== undefined) {
-    return {
-      configured: true,
-      entry: localMatch.entry,
-      path: localPath,
-      rawEntry: localMatch.rawEntry,
-      scope: 'local',
-    };
-  }
-  const userPath = resolveClaudeTargetPath('user', options.cwd, home);
-  const userMatch = readRegisteredEntryFromFile(userPath);
-  if (userMatch !== undefined) {
-    return {
-      configured: true,
-      entry: userMatch.entry,
-      path: userPath,
-      rawEntry: userMatch.rawEntry,
-      scope: 'user',
-    };
-  }
-  return { configured: false };
+  const path = resolveClaudeTargetPath(scope, options.cwd, home);
+  const match = readRegisteredEntryFromFile(path);
+  return match === undefined
+    ? { configured: false }
+    : {
+        configured: true,
+        entry: match.entry,
+        path,
+        rawEntry: match.rawEntry,
+        scope,
+      };
+};
+
+export const detectClaudeChannelRegistration = (
+  options: RegistrationLookup
+): ClaudeChannelRegistration => {
+  const local = detectScopedRegistration('local', options);
+  return local.configured ? local : detectScopedRegistration('user', options);
 };
 
 const resolveOptionalRemoteUrl = (
@@ -401,8 +404,15 @@ const prepareRemoteDispatchConfig = (
     });
   }
 
+  const { remoteToken: savedToken, ...settings } = existing;
+  const keepsSavedToken =
+    savedToken !== undefined &&
+    (normalizedRemoteUrl === undefined ||
+      (existing.remoteUrl !== undefined &&
+        remoteEndpointsMatch(existing.remoteUrl, normalizedRemoteUrl)));
   const validated = validateCandidateDispatchConfig({
-    ...existing,
+    ...settings,
+    ...(keepsSavedToken ? { remoteToken: savedToken } : {}),
     ...(normalizedRemoteUrl === undefined
       ? {}
       : { remoteUrl: normalizedRemoteUrl }),
@@ -419,9 +429,78 @@ const prepareRemoteDispatchConfig = (
   });
 };
 
+/**
+ * The remote named by `--remote <url>` or `--remote=<url>`. The last one counts,
+ * as it does for the channel.
+ */
+export const extractRemoteArg = (
+  args: readonly string[]
+): string | undefined => {
+  let remote: string | undefined;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === undefined) {
+      continue;
+    }
+    if (arg.startsWith('--remote=')) {
+      remote = arg.slice('--remote='.length);
+    }
+    if (arg === '--remote') {
+      i += 1;
+      remote = args[i];
+    }
+  }
+  return remote;
+};
+
+/** The remote the channel uses for an entry: its argument, its environment, then the saved one. */
+const channelRemote = (
+  entry: { readonly args?: unknown; readonly env?: unknown },
+  savedRemoteUrl: string | undefined
+): string | undefined => {
+  const args: readonly unknown[] = Array.isArray(entry.args) ? entry.args : [];
+  const fromArgs = extractRemoteArg(
+    args.filter((arg) => typeof arg === 'string')
+  );
+  const fromEnv = extractStringEnv(entry.env)?.DISPATCH_REMOTE_URL?.trim();
+  return fromArgs ?? (fromEnv || savedRemoteUrl);
+};
+
+// A token in the entry's environment belongs to the remote that the entry used.
+const dropTokenOfPreviousRemote = (
+  mergedEntry: Record<string, unknown>,
+  previousEntry: unknown,
+  savedRemoteUrl: string | undefined
+): void => {
+  if (
+    !isPlainObject(previousEntry) ||
+    !isPlainObject(mergedEntry.env) ||
+    !('DISPATCH_REMOTE_TOKEN' in mergedEntry.env)
+  ) {
+    return;
+  }
+  const previousRemote = channelRemote(previousEntry, savedRemoteUrl);
+  const nextRemote = channelRemote(mergedEntry, savedRemoteUrl);
+  if (
+    previousRemote === nextRemote ||
+    (previousRemote !== undefined &&
+      nextRemote !== undefined &&
+      remoteEndpointsMatch(previousRemote, nextRemote))
+  ) {
+    return;
+  }
+  const { DISPATCH_REMOTE_TOKEN: _dropped, ...env } = mergedEntry.env;
+  if (Object.keys(env).length > 0) {
+    mergedEntry.env = env;
+  } else {
+    delete mergedEntry.env;
+  }
+};
+
 const loadMergedMcpTarget = (
   targetPath: string,
-  entry: ClaudeChannelMcpEntry
+  entry: ClaudeChannelMcpEntry,
+  savedRemoteUrl: string | undefined
 ): Trails.Result<
   {
     changed: boolean;
@@ -463,6 +542,7 @@ const loadMergedMcpTarget = (
     args: [...entry.args],
     command: entry.command,
   };
+  dropTokenOfPreviousRemote(mergedEntry, existingEntryRaw, savedRemoteUrl);
   const preservedEnv = extractStringEnv(mergedEntry.env);
   const effectiveEntry: ClaudeChannelMcpEntry = {
     args: entry.args,
@@ -542,6 +622,7 @@ const runTokenOnlyRotation = (input: {
         observeOnly: input.observeOnly,
         remoteUrl: input.existingRemoteUrl,
       }),
+    remoteTokenRequired: false,
     savedRemoteConfig: committed.value.savedRemoteConfig,
     scope: input.scope,
     serverName: DISPATCH_CLAUDE_CHANNEL_SERVER_NAME,
@@ -550,6 +631,15 @@ const runTokenOnlyRotation = (input: {
     written: false,
   });
 };
+
+const isRemoteTokenRequired = (
+  remoteUrl: string | undefined,
+  config: DispatchConfig | undefined,
+  entry: ClaudeChannelMcpEntry
+): boolean =>
+  remoteUrl !== undefined &&
+  config?.remoteToken === undefined &&
+  entry.env?.DISPATCH_REMOTE_TOKEN === undefined;
 
 export const setupClaudeMcpChannel = (
   options: SetupClaudeOptions = {}
@@ -597,7 +687,13 @@ export const setupClaudeMcpChannel = (
     observeOnly: options.observeOnly,
     remoteUrl: normalizedRemoteUrl,
   });
-  const prepared = loadMergedMcpTarget(targetPath, entry);
+  // Read before this setup saves a new remote. An unreadable config names none.
+  const savedConfig = readDispatchConfig(env);
+  const prepared = loadMergedMcpTarget(
+    targetPath,
+    entry,
+    savedConfig.isOk() ? savedConfig.value.remoteUrl : undefined
+  );
   if (prepared.isErr()) {
     return prepared;
   }
@@ -636,6 +732,11 @@ export const setupClaudeMcpChannel = (
       : { configPath: committed.value.configPath }),
     dryRun,
     entry: effectiveEntry,
+    remoteTokenRequired: isRemoteTokenRequired(
+      normalizedRemoteUrl,
+      remotePrep.value.candidateConfig,
+      effectiveEntry
+    ),
     savedRemoteConfig: committed.value.savedRemoteConfig,
     scope,
     serverName: DISPATCH_CLAUDE_CHANNEL_SERVER_NAME,
@@ -654,7 +755,7 @@ const printSetupClaudeUsage = (): void => {
       '',
       'Options:',
       '  --scope <local|user>  Write to <cwd>/.mcp.json (default) or ~/.claude.json',
-      '  --remote <url>        Configure remote HTTP MCP URL (also saves remoteUrl to Dispatch config)',
+      '  --remote <url>        Configure remote HTTP MCP URL (also saves remoteUrl to Dispatch config; a new URL needs its own --token)',
       '  --token <token>       Save or rotate remote bearer token in 0600 ~/.config/dispatch/config.json (never .mcp.json)',
       '  --save-remote         Persist --remote URL in ~/.config/dispatch/config.json',
       '  --observe-only        Configure channel in observe-only mode',
@@ -785,6 +886,11 @@ const formatHumanSummary = (result: SetupClaudeResult): string => {
     lines.push(`Saved remote settings to ${result.configPath} (0600).`);
   } else if (result.dryRun && result.configPath !== undefined) {
     lines.push(`Would save remote settings to ${result.configPath} (0600).`);
+  }
+  if (result.remoteTokenRequired) {
+    lines.push(
+      'This remote needs its own token, and none is saved for it. Save one with `dispatch setup claude --token <token>`.'
+    );
   }
   return `${lines.join('\n')}\n`;
 };

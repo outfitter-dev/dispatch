@@ -53,6 +53,8 @@ export const serverStateSchema = z
     hostId: z.string().min(1),
     hostName: z.string().min(1),
     instanceId: z.string().min(1).optional(),
+    /** Loopback health address of a server that uses TLS or another interface. */
+    localHealthUrl: z.string().url().optional(),
     mcpUrl: z.string().url().optional(),
     pid: z.number().int().positive(),
     startedAt: z.string().min(1),
@@ -201,6 +203,20 @@ export const writeDispatchConfig = (
   }
 };
 
+/** A saved remote token belongs to one origin and path. */
+export const remoteEndpointsMatch = (left: string, right: string): boolean => {
+  try {
+    const parsedLeft = new URL(left);
+    const parsedRight = new URL(right);
+    return (
+      parsedLeft.origin === parsedRight.origin &&
+      parsedLeft.pathname === parsedRight.pathname
+    );
+  } catch {
+    return false;
+  }
+};
+
 export type ResolvedServerConfig = Readonly<{
   bearerToken: string;
   bind: string;
@@ -253,6 +269,7 @@ const firstDefined = <T>(
 const persistInitialConfig = (
   existing: DispatchConfig,
   resolved: Omit<ResolvedServerConfig, 'configPath' | 'generatedToken'>,
+  hostName: string | undefined,
   env: NodeJS.ProcessEnv
 ): Trails.Result<string, Trails.TrailsError> =>
   writeDispatchConfig(
@@ -260,7 +277,7 @@ const persistInitialConfig = (
       ...existing,
       bearerToken: existing.bearerToken ?? resolved.bearerToken,
       bind: existing.bind ?? resolved.bind,
-      hostName: existing.hostName ?? resolved.hostName,
+      ...(hostName === undefined ? {} : { hostName }),
       port: existing.port ?? resolved.port,
       ...(resolved.rexServer === undefined
         ? {}
@@ -269,10 +286,26 @@ const persistInitialConfig = (
     env
   );
 
+/** Makes a host name the default for later starts. */
+export const saveServerHostName = (
+  hostName: string,
+  env: NodeJS.ProcessEnv = process.env
+): Trails.Result<string, Trails.TrailsError> => {
+  const loaded = readDispatchConfig(env);
+  if (loaded.isErr()) {
+    return loaded;
+  }
+  return loaded.value.hostName === hostName
+    ? Trails.Result.ok(resolveDispatchConfigPath(env))
+    : writeDispatchConfig({ ...loaded.value, hostName }, env);
+};
+
 /**
  * Loads `~/.config/dispatch/config.json` and ensures a persistent 0600 bearer
  * token exists when none was supplied via environment or config, so
  * `dispatch server start` works on a fresh machine with zero manual env vars.
+ * An overriding host name is not saved here; `saveServerHostName` does that once
+ * the server has started.
  */
 export const ensureServerConfig = (
   env: NodeJS.ProcessEnv = process.env,
@@ -291,11 +324,21 @@ export const ensureServerConfig = (
   if (envPort.isErr()) {
     return envPort;
   }
+  const requestedHostName = dispatchConfigSchema.shape.hostName.safeParse(
+    overrides.hostName
+  );
+  if (!requestedHostName.success) {
+    return Trails.Result.err(
+      new Trails.ValidationError(
+        'Invalid host name: expected 1-80 characters that are not all blank'
+      )
+    );
+  }
   const existing = loaded.value;
   const { bearerToken, generatedToken } = resolveTokenValue(env, existing);
   const hostName =
     firstDefined(
-      overrides.hostName,
+      requestedHostName.data,
       env.DISPATCH_HOST_NAME,
       env.DISPATCH_STATION_NAME,
       existing.hostName
@@ -321,7 +364,13 @@ export const ensureServerConfig = (
     ...(rexServer === undefined ? {} : { rexServer }),
   };
   if (generatedToken || existing.hostName === undefined) {
-    const saved = persistInitialConfig(existing, resolved, env);
+    const saved = persistInitialConfig(
+      existing,
+      resolved,
+      existing.hostName ??
+        (requestedHostName.data === undefined ? hostName : undefined),
+      env
+    );
     if (saved.isErr()) {
       return saved;
     }

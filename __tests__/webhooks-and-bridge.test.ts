@@ -290,6 +290,93 @@ describe('Signed Standard Webhooks, Outpost wake bridge, and Claude lifecycle ch
     }
   });
 
+  describe('overlapping redeliveries to the Outpost wake bridge', () => {
+    const nowSec = 1_796_000_000;
+    const signedRequest = (): Request => {
+      const payload = JSON.stringify({
+        blockId: 'block:1',
+        completionSeq: 1,
+        conversationId: null,
+        correlationId: null,
+        detail: {},
+        eventId: 'overlap:1',
+        hostId: 'ho_alpha',
+        kind: 'session.turn_stopped',
+        occurredAt: '2026-12-09T00:00:00.000Z',
+        provider: 'codex',
+        schemaVersion: 1,
+      });
+      return new Request('http://127.0.0.1/bridge', {
+        body: payload,
+        headers: {
+          'webhook-id': 'msg_overlap',
+          'webhook-signature': signStandardWebhook({
+            payload,
+            secret: WHSEC_SECRET,
+            timestampSec: nowSec,
+            webhookId: 'msg_overlap',
+          }),
+          'webhook-timestamp': String(nowSec),
+        },
+        method: 'POST',
+      });
+    };
+
+    test('wake once and answer the duplicate after the first wake settles', async () => {
+      const release = Promise.withResolvers<null>();
+      let wakes = 0;
+      const handler = createOutpostWakeBridgeHandler({
+        nowSec: () => nowSec,
+        onWake: async () => {
+          wakes += 1;
+          await release.promise;
+        },
+        secret: WHSEC_SECRET,
+      });
+      const responses = Promise.all([
+        handler(signedRequest()),
+        handler(signedRequest()),
+      ]);
+      await Bun.sleep(5);
+      release.resolve(null);
+      const settled = await responses;
+      const bodies = await Promise.all(
+        settled.map((response) => response.json())
+      );
+      expect(wakes).toBe(1);
+      expect(bodies.map((body) => body.deduplicated).toSorted()).toEqual([
+        false,
+        true,
+      ]);
+    });
+
+    test('a failed wake fails every waiter and leaves the id retryable', async () => {
+      let wakes = 0;
+      const handler = createOutpostWakeBridgeHandler({
+        nowSec: () => nowSec,
+        onWake: async () => {
+          wakes += 1;
+          await Bun.sleep(5);
+          if (wakes === 1) {
+            throw new Error('outpost offline');
+          }
+        },
+        secret: WHSEC_SECRET,
+      });
+      const settled = await Promise.allSettled([
+        handler(signedRequest()),
+        handler(signedRequest()),
+      ]);
+      expect(settled.map(({ status }) => status)).toEqual([
+        'rejected',
+        'rejected',
+      ]);
+      const retry = await handler(signedRequest());
+      expect(await retry.json()).toMatchObject({ deduplicated: false });
+      expect(wakes).toBe(2);
+    });
+  });
+
   test('opt-in Claude Code stdio lifecycle channel shim emits notifications/claude/channel wakes', async () => {
     const hookDir = mkdtempSync(join(tmpdir(), 'dispatch-claude-shim-'));
     const identity = openIdentityStore(':memory:').unwrap();

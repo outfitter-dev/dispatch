@@ -385,6 +385,14 @@ export const ensureHostOperatorActor = (
   return registered.value.conversation.id;
 };
 
+const MAX_ATTENTION_IMPACT = 100;
+
+/** Impact is chosen by the sender, so it is kept to whole numbers from 0 to 100. */
+const normalizeImpact = (impact: number): number =>
+  Number.isNaN(impact)
+    ? 0
+    : Math.trunc(Math.min(MAX_ATTENTION_IMPACT, Math.max(0, impact)));
+
 /** Ensures the Attention Queue tables exist without modifying `schema_migrations`. */
 export const ensureAttentionQueueSchema = (database: Database): void => {
   database.run(`
@@ -703,12 +711,13 @@ export class AttentionQueueStore {
     this.reconcileInterrupted();
   }
 
+  /** Repeating an explicit `id` returns the item that is already stored. */
   enqueue(input: EnqueueAttentionItemInput): AttentionQueueItem {
     const id = input.id ?? this.idGenerator();
     const now = input.createdAt ?? this.clock();
     const choices = normalizeAttentionChoices(input.choices);
     const context = input.context ?? '';
-    const impact = Math.trunc(input.impact ?? 0);
+    const impact = normalizeImpact(input.impact ?? 0);
     const provider = input.provider ?? 'unknown';
     const requiresDigestPin =
       input.requiresDigestPin ?? input.kind === 'approval';
@@ -724,14 +733,15 @@ export class AttentionQueueStore {
       targetGeneration,
     });
 
-    this.database
+    const { changes } = this.database
       .query(
         `INSERT INTO attention_queue_items (
           id, host_id, agent_id, agent_label, provider, block_id, kind,
           impact, summary, context, choices_json, requires_digest_pin,
           target_generation, source_message_id, content_digest, status,
           created_at, updated_at, resolved_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL)
+        ON CONFLICT(id) DO NOTHING`
       )
       .run(
         id,
@@ -752,6 +762,13 @@ export class AttentionQueueStore {
         now,
         now
       );
+    if (changes === 0) {
+      const existing = input.id === undefined ? null : this.getItem(id);
+      if (existing === null) {
+        throw new Error(`Attention item ${id} could not be stored`);
+      }
+      return existing;
+    }
 
     return {
       agentId: input.agentId,
@@ -792,7 +809,7 @@ export class AttentionQueueStore {
         const impact =
           input.impact === undefined
             ? existing.impact
-            : Math.trunc(input.impact);
+            : normalizeImpact(input.impact);
         const blockId =
           input.blockId === undefined ? existing.blockId : input.blockId;
         const requiresDigestPin =

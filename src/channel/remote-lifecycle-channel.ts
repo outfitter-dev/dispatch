@@ -5,7 +5,7 @@ import { deriveMcpToolName } from '@ontrails/core';
 import { connectStdio, createServer } from '@ontrails/mcp';
 
 import * as appModule from '../app.js';
-import { readDispatchConfig } from '../cli/config.js';
+import { readDispatchConfig, remoteEndpointsMatch } from '../cli/config.js';
 import type { DispatchLifecycleEvent } from '../daemon/worker-daemon.js';
 import { isLoopbackBindHostname } from '../http/operator-mcp.js';
 import { formatLifecycleChannelNotification } from './lifecycle-channel.js';
@@ -190,19 +190,6 @@ export const parseClaudeChannelArgs = (
     ...(remoteUrl === undefined ? {} : { remoteUrl }),
     ...(token === undefined ? {} : { token }),
   };
-};
-
-const remoteEndpointsMatch = (left: string, right: string): boolean => {
-  try {
-    const parsedLeft = new URL(left);
-    const parsedRight = new URL(right);
-    return (
-      parsedLeft.origin === parsedRight.origin &&
-      parsedLeft.pathname === parsedRight.pathname
-    );
-  } catch {
-    return false;
-  }
 };
 
 const isPlaintextRemoteAllowed = (

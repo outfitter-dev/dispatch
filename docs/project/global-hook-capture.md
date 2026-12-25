@@ -64,7 +64,10 @@ so even a missing wrapper returns success. Handlers run asynchronously except
 SessionEnd. The wrapper suppresses stdout/stderr, requires a timeout utility,
 and bounds the collector to one second with a 0.2-second forced-kill grace.
 Missing runtime/helper/timeout utility, invalid input, and storage errors drop
-the event. The collector emits no control or context response.
+the event. The collector emits no control or context response. Because that is
+silent, `dispatch doctor` reads the installed command and fails its `hooks`
+check when the wrapper, runtime, collector bundle, runtime config or timeout
+utility is missing or not usable.
 
 Claude's ordinary async hooks do not enforce the native timeout, so the wrapper
 is essential. Codex always executes SessionEnd synchronously; it can therefore

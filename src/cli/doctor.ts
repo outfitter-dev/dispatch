@@ -1,10 +1,23 @@
-import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
+import {
+  accessSync,
+  constants,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  statSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
+import {
+  findHookCaptureCommands,
+  parseHookCommand,
+} from '../hooks/installation-config.js';
+import type { InstalledHookPaths } from '../hooks/installation-config.js';
 import { openIdentityStoreScope } from '../services/identity.js';
 import { readDispatchConfig, resolveDispatchConfigPath } from './config.js';
 import { getServerStatus } from './server.js';
+import type { ServerStatus } from './server.js';
 
 export type DoctorCheckStatus = 'fail' | 'pass' | 'warn';
 
@@ -115,25 +128,94 @@ const checkConfigPermissions = (env: NodeJS.ProcessEnv): DoctorCheck => {
   }
 };
 
-const checkHooksReadOnly = (home: string): DoctorCheck => {
-  const codexHooks = join(home, '.codex', 'hooks.json');
-  const claudeSettings = join(home, '.claude', 'settings.json');
-  const found: string[] = [];
-  for (const [label, filePath] of [
-    ['codex', codexHooks],
-    ['claude', claudeSettings],
-  ] as const) {
-    if (!existsSync(filePath)) {
-      continue;
+const isUsableFile = (path: string, mode: number): boolean => {
+  try {
+    accessSync(path, mode);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
+
+// The installed command drops events silently when one of these is unusable.
+const unusableHookFiles = (paths: InstalledHookPaths): string[] =>
+  [
+    { mode: constants.R_OK, path: paths.wrapperPath },
+    { mode: constants.X_OK, path: paths.runtimePath },
+    { mode: constants.R_OK, path: paths.bundlePath },
+    {
+      mode: constants.R_OK,
+      path: join(dirname(paths.bundlePath), 'hook-capture.bunfig.toml'),
+    },
+    { mode: constants.X_OK, path: paths.timeoutPath },
+  ]
+    .filter(({ mode, path }) => !isUsableFile(path, mode))
+    .map(({ path }) => path);
+
+interface HookInspection {
+  readonly found: string[];
+  readonly unreadable: string[];
+  readonly unusable: Set<string>;
+}
+
+const inspectProviderHooks = (
+  label: string,
+  filePath: string,
+  inspection: HookInspection
+): void => {
+  if (!existsSync(filePath)) {
+    return;
+  }
+  try {
+    const commands = findHookCaptureCommands(readFileSync(filePath), filePath);
+    if (commands.length > 0) {
+      inspection.found.push(label);
     }
-    try {
-      const content = readFileSync(filePath, 'utf-8');
-      if (content.includes('dispatch') || content.includes('hook-capture')) {
-        found.push(label);
+    for (const command of commands) {
+      const paths = parseHookCommand(command);
+      if (paths === null) {
+        inspection.unreadable.push(
+          `${filePath}: a hook-capture command is not in the installed form`
+        );
+        continue;
       }
-    } catch {
-      // Ignore unreadable user file in read-only doctor check.
+      for (const path of unusableHookFiles(paths)) {
+        inspection.unusable.add(path);
+      }
     }
+  } catch (error) {
+    inspection.unreadable.push(
+      error instanceof Error ? error.message : `${filePath}: unreadable`
+    );
+  }
+};
+
+export const checkInstalledHooks = (home: string): DoctorCheck => {
+  const inspection: HookInspection = {
+    found: [],
+    unreadable: [],
+    unusable: new Set(),
+  };
+  inspectProviderHooks('codex', join(home, '.codex/hooks.json'), inspection);
+  inspectProviderHooks(
+    'claude',
+    join(home, '.claude/settings.json'),
+    inspection
+  );
+  const { found, unreadable, unusable } = inspection;
+  if (unusable.size > 0) {
+    return {
+      detail: `Dispatch hooks (${found.join(', ')}) cannot capture events because these files are missing or not usable: ${[...unusable].join(', ')}; run \`dispatch setup codex\` to reinstall`,
+      name: 'hooks',
+      status: 'fail',
+    };
+  }
+  if (unreadable.length > 0) {
+    return {
+      detail: `Could not verify hooks: ${unreadable.join('; ')}`,
+      name: 'hooks',
+      status: 'warn',
+    };
   }
   if (found.length === 0) {
     return {
@@ -144,7 +226,7 @@ const checkHooksReadOnly = (home: string): DoctorCheck => {
     };
   }
   return {
-    detail: `Dispatch hooks present for: ${found.join(', ')}`,
+    detail: `Dispatch hooks ready for: ${found.join(', ')}`,
     name: 'hooks',
     status: 'pass',
   };
@@ -190,6 +272,15 @@ const checkDatabase = async (env: NodeJS.ProcessEnv): Promise<DoctorCheck> => {
   }
 };
 
+const describeServer = (server: ServerStatus): string => {
+  if (server.state === 'unknown') {
+    return `Recorded as running (pid=${server.pid}) but did not answer; run \`dispatch server status\` again`;
+  }
+  return server.state === 'running'
+    ? `Running (pid=${server.pid}, host=${server.hostName ?? 'unknown'}, mcp=${server.mcpUrl ?? 'none'}, healthy=${server.healthy})`
+    : 'Not running (start with `dispatch server start`)';
+};
+
 export const runDoctorChecks = async (
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir()
@@ -206,14 +297,12 @@ export const runDoctorChecks = async (
     checkCliBinary('codex'),
     checkCliBinary('claude'),
     checkConfigPermissions(env),
-    checkHooksReadOnly(home),
+    checkInstalledHooks(home),
     await checkDatabase(env),
     {
-      detail: server.running
-        ? `Running (pid=${server.pid}, host=${server.hostName ?? 'unknown'}, mcp=${server.mcpUrl ?? 'none'}, healthy=${server.healthy})`
-        : 'Not running (start with `dispatch server start`)',
+      detail: describeServer(server),
       name: 'server',
-      status: server.running && !server.healthy ? 'warn' : 'pass',
+      status: server.state === 'unknown' ? 'warn' : 'pass',
     },
   ];
 

@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, openSync, readFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import type { IncomingMessage } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { dirname, join } from 'node:path';
+import { text } from 'node:stream/consumers';
+
+import { z } from 'zod';
 
 import {
   defaultHookStateDir,
@@ -17,8 +23,11 @@ import {
   readServerState,
   removeServerState,
   resolveServerLogPath,
+  resolveServerStatePath,
+  saveServerHostName,
   writeServerState,
 } from './config.js';
+import type { ServerState } from './config.js';
 
 export interface ServerStartOptions {
   bind?: string;
@@ -54,75 +63,138 @@ const parseOptionalNonNegativeInt = (
   return value;
 };
 
-const probeServerInstance = async (
-  mcpUrl: string | undefined,
-  expectedPid: number,
-  expectedInstanceId: string | undefined
-): Promise<{ healthy: boolean; identityVerified: boolean }> => {
-  if (mcpUrl === undefined) {
-    return { healthy: false, identityVerified: false };
-  }
+const healthAnswerSchema = z.object({
+  instanceId: z.string().optional(),
+  ok: z.literal(true),
+  pid: z.number(),
+});
+
+/**
+ * What the recorded address says about the recorded process. `unknown` means it
+ * gave no usable answer: a busy server looks the same as a stuck one, so callers
+ * must not treat it as stopped.
+ */
+type ServerProbe = 'other' | 'unknown' | 'verified';
+
+type ServerIdentity = Pick<
+  ServerState,
+  'instanceId' | 'localHealthUrl' | 'mcpUrl' | 'pid'
+>;
+
+const isConnectionRefused = (error: unknown): boolean =>
+  error instanceof Error &&
+  'code' in error &&
+  (error.code === 'ECONNREFUSED' || error.code === 'ConnectionRefused');
+
+/**
+ * Asks the recorded address for `/health`, without credentials. `node:http` is
+ * used because `fetch` follows redirects and sends requests through a
+ * configured proxy, and this answer must come from the recorded address.
+ *
+ * A server that uses TLS records a loopback address for this, because this
+ * machine may be unable to verify its certificate. Without that address, an
+ * answer that cannot be verified is no answer.
+ */
+const requestHealth = async (
+  healthUrl: URL
+): Promise<{ body: string; status: number }> => {
+  const signal = AbortSignal.timeout(1500);
+  const { promise, reject, resolve } = Promise.withResolvers<IncomingMessage>();
+  const request =
+    healthUrl.protocol === 'https:'
+      ? httpsRequest(healthUrl, { agent: false, signal }, resolve)
+      : httpRequest(healthUrl, { agent: false, signal }, resolve);
+  request.on('error', reject);
+  request.end();
+  const response = await promise;
+  return { body: await text(response), status: response.statusCode ?? 0 };
+};
+
+const parseJson = (body: string): unknown => {
   try {
-    const healthUrl = new URL('/health', mcpUrl).toString();
-    const response = await fetch(healthUrl, {
-      headers: { connection: 'close' },
-      signal: AbortSignal.timeout(1500),
-    });
-    if (!response.ok) {
-      return { healthy: false, identityVerified: false };
-    }
-    const body = (await response.json()) as {
-      instanceId?: unknown;
-      ok?: unknown;
-      pid?: unknown;
-    };
-    const healthy = body.ok === true;
-    const identityVerified =
-      healthy &&
-      (expectedInstanceId === undefined
-        ? body.pid === expectedPid
-        : body.instanceId === expectedInstanceId && body.pid === expectedPid);
-    return { healthy, identityVerified };
+    return JSON.parse(body);
   } catch {
-    return { healthy: false, identityVerified: false };
+    return null;
   }
 };
 
-export const getServerStatus = async (
-  env: NodeJS.ProcessEnv = process.env
-): Promise<{
+const probeServerInstance = async (
+  state: ServerIdentity
+): Promise<ServerProbe> => {
+  const address = state.localHealthUrl ?? state.mcpUrl;
+  if (address === undefined) {
+    return 'unknown';
+  }
+  try {
+    const { body, status } = await requestHealth(new URL('/health', address));
+    if (status >= 500) {
+      return 'unknown';
+    }
+    const answer = healthAnswerSchema.safeParse(parseJson(body));
+    return status === 200 &&
+      answer.success &&
+      answer.data.pid === state.pid &&
+      (state.instanceId === undefined ||
+        answer.data.instanceId === state.instanceId)
+      ? 'verified'
+      : 'other';
+  } catch (error) {
+    // Nothing listens there, and a running server always does.
+    return isConnectionRefused(error) ? 'other' : 'unknown';
+  }
+};
+
+export interface ServerStatus {
   healthy: boolean;
   hostId?: string;
   hostName?: string;
   mcpUrl?: string;
   pid?: number;
-  running: boolean;
-  startedAt?: string;
+  /** Absent when the recorded server did not answer; see `state`. */
+  running?: boolean;
   staleStateRemoved?: boolean;
-}> => {
-  const state = readServerState(env);
-  if (state === null) {
-    return { healthy: false, running: false };
+  startedAt?: string;
+  state: 'running' | 'stopped' | 'unknown';
+}
+
+export const getServerStatus = async (
+  env: NodeJS.ProcessEnv = process.env
+): Promise<ServerStatus> => {
+  const recorded = readServerState(env);
+  if (recorded === null) {
+    return { healthy: false, running: false, state: 'stopped' };
   }
-  if (!isPidAlive(state.pid)) {
+  if (!isPidAlive(recorded.pid)) {
     removeServerState(env);
-    return { healthy: false, running: false, staleStateRemoved: true };
+    return {
+      healthy: false,
+      running: false,
+      staleStateRemoved: true,
+      state: 'stopped',
+    };
   }
-  const probe = await probeServerInstance(
-    state.mcpUrl,
-    state.pid,
-    state.instanceId
-  );
-  return {
-    healthy: probe.identityVerified,
-    hostId: state.hostId,
-    hostName: state.hostName,
-    mcpUrl: state.mcpUrl,
-    pid: state.pid,
-    running: probe.identityVerified,
-    startedAt: state.startedAt,
+  const probe = await probeServerInstance(recorded);
+  const details = {
+    healthy: probe === 'verified',
+    hostId: recorded.hostId,
+    hostName: recorded.hostName,
+    mcpUrl: recorded.mcpUrl,
+    pid: recorded.pid,
+    startedAt: recorded.startedAt,
   };
+  if (probe === 'unknown') {
+    return { ...details, state: 'unknown' };
+  }
+  return probe === 'verified'
+    ? { ...details, running: true, state: 'running' }
+    : { ...details, running: false, state: 'stopped' };
 };
+
+const describeUnansweredServer = (
+  pid: number | undefined,
+  env: NodeJS.ProcessEnv
+): string =>
+  `Dispatch server (pid=${pid}) is recorded as running but did not answer, so its state is unknown. Try again shortly. If that process is not a Dispatch server, remove ${resolveServerStatePath(env)}.`;
 
 export const stopRunningServer = async (
   env: NodeJS.ProcessEnv = process.env
@@ -130,6 +202,7 @@ export const stopRunningServer = async (
   alreadyStopped: boolean;
   pid?: number;
   stopped: boolean;
+  unknown?: boolean;
 }> => {
   const state = readServerState(env);
   if (state === null) {
@@ -141,20 +214,26 @@ export const stopRunningServer = async (
   }
   // Verify the live process at state.pid actually owns this Dispatch instance
   // before sending SIGTERM, preventing signals to unrelated reused PIDs.
-  const probe = await probeServerInstance(
-    state.mcpUrl,
-    state.pid,
-    state.instanceId
-  );
-  if (!probe.identityVerified) {
+  const probe = await probeServerInstance(state);
+  if (probe === 'unknown') {
+    return {
+      alreadyStopped: false,
+      pid: state.pid,
+      stopped: false,
+      unknown: true,
+    };
+  }
+  if (probe === 'other') {
     removeServerState(env);
     return { alreadyStopped: true, pid: state.pid, stopped: false };
   }
   try {
     process.kill(state.pid, 'SIGTERM');
   } catch {
-    removeServerState(env);
-    return { alreadyStopped: true, pid: state.pid, stopped: false };
+    if (!isPidAlive(state.pid)) {
+      removeServerState(env);
+      return { alreadyStopped: true, pid: state.pid, stopped: false };
+    }
   }
   const deadline = Date.now() + 5000;
   while (
@@ -178,7 +257,7 @@ export const stopRunningServer = async (
 const spawnDetachedServer = (
   options: ServerStartOptions,
   env: NodeJS.ProcessEnv
-): { logPath: string; pid: number } => {
+): { child: ReturnType<typeof Bun.spawn>; logPath: string } => {
   const logPath = resolveServerLogPath(env);
   mkdirSync(dirname(logPath), { mode: 0o700, recursive: true });
   const cliEntry = join(dirname(import.meta.dir), '..', 'bin', 'cli.ts');
@@ -206,7 +285,73 @@ const spawnDetachedServer = (
     stdout: outFd,
   });
   child.unref();
-  return { logPath, pid: child.pid };
+  return { child, logPath };
+};
+
+const DAEMON_START_TIMEOUT_MS = 15_000;
+
+/** Waits until the detached server answers as itself, exits, or runs out of time. */
+const waitForDetachedServer = async (
+  child: ReturnType<typeof Bun.spawn>,
+  env: NodeJS.ProcessEnv
+): Promise<'exited' | 'running' | 'starting'> => {
+  const deadline = Date.now() + DAEMON_START_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      return 'exited';
+    }
+    const state = readServerState(env);
+    if (
+      state?.pid === child.pid &&
+      (await probeServerInstance(state)) === 'verified'
+    ) {
+      return 'running';
+    }
+    await Bun.sleep(100);
+  }
+  return 'starting';
+};
+
+const startDetachedServer = async (
+  options: ServerStartOptions,
+  env: NodeJS.ProcessEnv
+): Promise<number> => {
+  const cfg = ensureServerConfig(env, {
+    bind: options.bind,
+    hostName: options.hostName,
+    port: options.port,
+    rexServer: options.rexServer,
+  });
+  if (cfg.isErr()) {
+    process.stderr.write(`${cfg.error.message}\n`);
+    return 1;
+  }
+  const { child, logPath } = spawnDetachedServer(options, env);
+  const outcome = await waitForDetachedServer(child, env);
+  const started = outcome === 'running';
+  if (options.json === true) {
+    process.stdout.write(
+      `${JSON.stringify({
+        configPath: cfg.value.configPath,
+        daemon: true,
+        logPath,
+        pid: child.pid,
+        started,
+        ...(outcome === 'exited' ? { exitCode: child.exitCode } : {}),
+      })}\n`
+    );
+  } else if (started) {
+    process.stdout.write(
+      `Started Dispatch server in background (pid=${child.pid}, log=${logPath}).\n`
+    );
+  } else {
+    process.stderr.write(
+      outcome === 'exited'
+        ? `Dispatch server exited before it was ready (exit code ${child.exitCode}). See ${logPath}.\n`
+        : `Dispatch server (pid=${child.pid}) has not answered yet. Check \`dispatch server status\` and ${logPath}.\n`
+    );
+  }
+  return started ? 0 : 1;
 };
 
 const readTlsConfig = (
@@ -363,6 +508,9 @@ const startForegroundServer = async (
         hostId: ensuredHost.id,
         hostName: ensuredHost.name,
         instanceId,
+        ...(mcpServer.localHealthUrl === undefined
+          ? {}
+          : { localHealthUrl: mcpServer.localHealthUrl }),
         mcpUrl: mcpServer.mcpUrl,
         pid: process.pid,
         startedAt: new Date().toISOString(),
@@ -371,6 +519,9 @@ const startForegroundServer = async (
       env
     );
     stateOwned = true;
+    if (options.hostName !== undefined) {
+      saveServerHostName(cfg.hostName, env).unwrap();
+    }
 
     writeStartupBanner(options, {
       configPath: cfg.configPath,
@@ -417,12 +568,14 @@ const printServerUsage = (): void => {
       '  status   Show running status, host identity, and MCP URL',
       '',
       'Options (start):',
-      '  --host-name <name>   Host name for this machine (persisted in config)',
+      '  --host-name <name>   Host name for this machine (saved for later starts once started)',
+      '                       A name not used before registers a new host; agents',
+      '                       stay with the host they were started on',
       '  --bind <addr>        HTTP bind address (default: 127.0.0.1)',
       '  --port <port>        HTTP port (default: 7820)',
       '  --rex-server <addr>  Rex server address override',
       '  --tunnel             Also launch `rex forward` for the MCP port',
-      '  --daemon             Run detached in the background',
+      '  --daemon             Run detached in the background; returns once it answers',
       '  --print-token        Print the bearer token on startup',
       '  --json               Output machine-readable JSON',
       '  -h, --help           Show this help',
@@ -475,10 +628,12 @@ const runServerStatusSubcommand = async (
     process.stdout.write(
       `Dispatch server is running (pid=${status.pid}, host=${status.hostName} [${status.hostId}], mcp=${status.mcpUrl ?? 'none'}, healthy=${status.healthy})\n`
     );
+  } else if (status.state === 'unknown') {
+    process.stdout.write(`${describeUnansweredServer(status.pid, env)}\n`);
   } else {
     process.stdout.write('Dispatch server is stopped.\n');
   }
-  return status.running && status.healthy ? 0 : 1;
+  return status.state === 'running' ? 0 : 1;
 };
 
 const runServerStopSubcommand = async (
@@ -497,6 +652,10 @@ const runServerStopSubcommand = async (
   if (result.alreadyStopped) {
     process.stdout.write('Dispatch server is not running.\n');
     return 0;
+  }
+  if (result.unknown === true) {
+    process.stderr.write(`${describeUnansweredServer(result.pid, env)}\n`);
+    return 1;
   }
   process.stderr.write(
     `Timed out waiting for Dispatch server (pid=${result.pid}) to stop.\n`
@@ -547,29 +706,12 @@ export const runServerCommand = async (
     );
     return 0;
   }
+  if (existing.state === 'unknown') {
+    process.stderr.write(`${describeUnansweredServer(existing.pid, env)}\n`);
+    return 1;
+  }
   if (parsed.daemon === true) {
-    const cfg = ensureServerConfig(env, {
-      bind: parsed.bind,
-      hostName: parsed.hostName,
-      port: parsed.port,
-      rexServer: parsed.rexServer,
-    });
-    if (cfg.isErr()) {
-      process.stderr.write(`${cfg.error.message}\n`);
-      return 1;
-    }
-    const launched = spawnDetachedServer(parsed, env);
-    process.stdout.write(
-      json
-        ? `${JSON.stringify({
-            configPath: cfg.value.configPath,
-            daemon: true,
-            logPath: launched.logPath,
-            pid: launched.pid,
-          })}\n`
-        : `Started Dispatch server in background (pid=${launched.pid}, log=${launched.logPath}).\n`
-    );
-    return 0;
+    return await startDetachedServer(parsed, env);
   }
   return await startForegroundServer(parsed, env);
 };

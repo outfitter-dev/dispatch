@@ -53,7 +53,7 @@ dispatch server status
 dispatch down
 ```
 
-`dispatch server start` persists a `0600` config and bearer token in `~/.config/dispatch/config.json`, runs the continuous hook-ingesting worker daemon, and serves the bearer-authenticated Streamable HTTP operator MCP on `127.0.0.1:7820` (pass `--tunnel` to also start `rex forward`).
+`dispatch server start` persists a `0600` config and bearer token in `~/.config/dispatch/config.json`, runs the continuous hook-ingesting worker daemon, and serves the bearer-authenticated Streamable HTTP operator MCP on `127.0.0.1:7820` (pass `--tunnel` to also start `rex forward`). `--host-name <name>` is saved for later starts once the server has started; a name that was not used before registers a new host, and existing agents stay with the host they were started on. With `--daemon` it returns once the server answers, and fails with the log path if the server exits first. When a recorded server does not answer, `status`, `stop` and `start` say that its state is unknown, leave its record in place and exit non-zero.
 
 ### 2. Open the live TUI and Attention Queue
 
@@ -76,10 +76,13 @@ dispatch setup codex
 # Register the Claude Code lifecycle channel (local or remote over Rex tunnel)
 dispatch setup claude --scope local
 dispatch setup claude --remote http://127.0.0.1:7820/mcp --token "$TOKEN"
+# A saved token stays with its URL: pass --token again when you switch --remote
 
 # Launch a channel-wired Claude session (passes --dangerously-load-development-channels automatically)
 dispatch new claude
 dispatch new claude --observe-only
+# With --observe-only or --remote, the channel command and environment come from
+# Dispatch or your ~/.claude.json entry, not from the project's .mcp.json
 
 # Cold-start a managed Codex worker
 dispatch new codex --name reviewer --cwd /path/to/repo --text "Review the branch"

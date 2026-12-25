@@ -102,6 +102,8 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     nativeThrowRemaining: 0,
     nativeThrows: false,
     receiptFailures: 0,
+    rejectAttempts: 0,
+    rejectFailures: 0,
     reserveDenied: false,
     reserveRetryable: false,
     revokeOnReserve: false,
@@ -136,8 +138,14 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       id: string,
       reply: Parameters<typeof remote.recordReply>[2]
     ) => Promise.resolve(remote.recordReply(host, id, reply)),
-    reject: (id: string, reason: Parameters<typeof remote.reject>[2]) =>
-      Promise.resolve(remote.reject(host, id, reason)),
+    reject(id: string, reason: Parameters<typeof remote.reject>[2]) {
+      controls.rejectAttempts += 1;
+      if (controls.rejectFailures > 0) {
+        controls.rejectFailures -= 1;
+        return Promise.reject(new Error('offline'));
+      }
+      return Promise.resolve(remote.reject(host, id, reason));
+    },
     reserve(id: string, currentTarget: typeof target) {
       if (controls.reserveRetryable) {
         return Promise.reject(new Error('host_request_retryable'));
@@ -526,7 +534,7 @@ test('an archived target is rejected per message without blocking other recipien
   }
 });
 
-test('an oversized local reply stays recoverable while a sibling reply uploads', async () => {
+test('an oversized local reply ends the operation visibly while a sibling reply uploads', async () => {
   const context = setup();
   try {
     const a = context.request('A');
@@ -548,15 +556,56 @@ test('an oversized local reply stays recoverable while a sibling reply uploads',
         })
         .unwrap();
     }
+    context.controls.rejectFailures = 1;
     await context.adapter.flush();
-    expect(context.inspect(a.receipt.id).reply).toBeNull();
-    expect(context.adapter.inspect(a.receipt.id)?.lastError).toBe(
-      'recovery_pending'
-    );
+    expect(context.inspect(a.receipt.id).rejection).toBeNull();
+    await context.adapter.flush();
+    await context.adapter.flush();
+    expect(context.controls.rejectAttempts).toBe(2);
+    expect(context.inspect(a.receipt.id)).toMatchObject({
+      providerReceipt: { state: 'accepted' },
+      rejection: { reason: 'reply_too_large' },
+      reply: null,
+    });
+    expect(context.adapter.inspect(a.receipt.id)).toMatchObject({
+      lastError: 'reply_too_large',
+      providerState: 'accepted',
+      replyUploaded: false,
+    });
     expect(context.inspect(b.receipt.id).reply?.body).toBe('reply-B');
     expect(
       context.inbox.listInbox(context.senders.A.id).unwrap()[0]?.body
     ).toHaveLength(16_385);
+  } finally {
+    context.close();
+  }
+});
+
+test('a reply that fits is uploaded even when an oversized one came first', async () => {
+  const context = setup();
+  try {
+    const envelope = context.request('A');
+    const admitted = await context.adapter.admit(envelope);
+    await context.adapter.flush();
+    for (const [key, body] of [
+      ['long', 'x'.repeat(16_385)],
+      ['short', 'y'.repeat(16_384)],
+    ] as const) {
+      context.inbox
+        .reply({
+          body,
+          idempotencyKey: key,
+          messageId: admitted.localMessageId ?? '',
+          provenance: { kind: 'native_tool', reference: 'test-worker' },
+          recipientActorId: context.recipient.id,
+        })
+        .unwrap();
+    }
+    await context.adapter.flush();
+    expect(context.inspect(envelope.receipt.id)).toMatchObject({
+      rejection: null,
+      reply: { body: 'y'.repeat(16_384) },
+    });
   } finally {
     context.close();
   }

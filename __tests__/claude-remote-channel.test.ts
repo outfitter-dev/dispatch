@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -604,6 +605,322 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
     expect(credUrlRes.isErr()).toBe(true);
   });
 
+  test('setup claude keeps a saved token only for the remote it was saved for', () => {
+    const root = makeTempDir('dispatch-remote-switch-');
+    const env = {
+      DISPATCH_CONFIG_DIR: join(root, 'config'),
+      HOME: root,
+    };
+    const mcpPath = join(root, '.mcp.json');
+    const setup = (args: readonly string[]) =>
+      runCli(['setup', 'claude', ...args], { cwd: root, env });
+    const hostA = 'https://host-a.example.test/mcp';
+    const hostB = 'https://host-b.example.test/mcp';
+
+    expect(
+      setup(['--remote', hostA, '--token', TEST_BEARER_TOKEN]).exitCode
+    ).toBe(0);
+    const same = setup(['--remote', hostA, '--json']);
+    expect(JSON.parse(same.stdout).remoteTokenRequired).toBe(false);
+    expect(readDispatchConfig(env).unwrap().remoteToken).toBe(
+      TEST_BEARER_TOKEN
+    );
+
+    // A token written into the MCP entry belongs to that entry's remote too.
+    const registered = JSON.parse(readFileSync(mcpPath, 'utf-8'));
+    registered.mcpServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME].env = {
+      CUSTOM_ENV: 'kept',
+      DISPATCH_REMOTE_TOKEN: TEST_BEARER_TOKEN,
+    };
+    writeFileSync(mcpPath, JSON.stringify(registered), 'utf-8');
+
+    // Either spelling of the option names the same remote.
+    registered.mcpServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME].args = [
+      'channel',
+      `--remote=${hostA}`,
+    ];
+    writeFileSync(mcpPath, JSON.stringify(registered), 'utf-8');
+    expect(setup(['--remote', hostA]).exitCode).toBe(0);
+    expect(
+      detectClaudeChannelRegistration({ cwd: root, env, homeDir: root }).entry
+        ?.env
+    ).toEqual({
+      CUSTOM_ENV: 'kept',
+      DISPATCH_REMOTE_TOKEN: TEST_BEARER_TOKEN,
+    });
+
+    const preview = setup(['--remote', hostB, '--dry-run']);
+    expect(preview.stdout).toContain('needs its own token');
+    expect(readDispatchConfig(env).unwrap().remoteToken).toBe(
+      TEST_BEARER_TOKEN
+    );
+
+    const switched = setup(['--remote', hostB]);
+    expect(switched.exitCode).toBe(0);
+    expect(switched.stdout).toContain('needs its own token');
+    expect(switched.stdout).not.toContain(TEST_BEARER_TOKEN);
+    const saved = readDispatchConfig(env).unwrap();
+    expect(saved.remoteUrl).toBe(hostB);
+    expect(saved.remoteToken).toBeUndefined();
+    expect(
+      detectClaudeChannelRegistration({ cwd: root, env, homeDir: root }).entry
+        ?.env
+    ).toEqual({ CUSTOM_ENV: 'kept' });
+
+    // Repeating the setup still says that a token is missing.
+    expect(setup(['--remote', hostB]).stdout).toContain('needs its own token');
+    const tokenB = 'dispatch-remote-token-for-host-b-0123456789';
+    const rotated = setup(['--token', tokenB]);
+    expect(rotated.stdout).not.toContain('needs its own token');
+    expect(readDispatchConfig(env).unwrap().remoteToken).toBe(tokenB);
+  });
+
+  test('setup claude keeps an entry token exactly while the channel uses the same remote', () => {
+    const hostA = 'https://host-a.example.test/mcp';
+    const hostB = 'https://host-b.example.test/mcp';
+    const entryToken = 'dispatch-entry-token-0123456789abcdef';
+    const savedToken = 'dispatch-saved-token-0123456789abcdef';
+    const resolveAfterSetup = (options: {
+      args?: readonly string[];
+      entryUrl?: string;
+      remoteUrl?: string;
+      savedUrl?: string;
+    }) => {
+      const root = makeTempDir('dispatch-entry-token-');
+      const env = { DISPATCH_CONFIG_DIR: join(root, 'config'), HOME: root };
+      if (options.savedUrl !== undefined) {
+        writeDispatchConfig(
+          { remoteToken: savedToken, remoteUrl: options.savedUrl },
+          env
+        ).unwrap();
+      }
+      const mcpPath = join(root, '.claude.json');
+      const entry = {
+        args: ['channel', ...(options.args ?? [])],
+        command: 'dispatch',
+        env: {
+          CUSTOM_ENV: 'kept',
+          DISPATCH_REMOTE_TOKEN: entryToken,
+          ...(options.entryUrl === undefined
+            ? {}
+            : { DISPATCH_REMOTE_URL: options.entryUrl }),
+        },
+      };
+      writeFileSync(
+        mcpPath,
+        JSON.stringify({
+          mcpServers: { [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]: entry },
+        }),
+        'utf-8'
+      );
+      setupClaudeMcpChannel({
+        cwd: root,
+        env,
+        homeDir: root,
+        remoteUrl: options.remoteUrl,
+        scope: 'user',
+      }).unwrap();
+      const written = detectClaudeChannelRegistration({
+        cwd: root,
+        env,
+        homeDir: root,
+      }).entry;
+      expect(written?.env?.CUSTOM_ENV).toBe('kept');
+      const channel = parseClaudeChannelArgs([
+        '--lifecycle',
+        ...(written?.args.slice(1) ?? []),
+      ]);
+      if ('error' in channel || 'help' in channel) {
+        throw new Error('setup wrote channel arguments that do not parse');
+      }
+      return {
+        mode: resolveClaudeChannelMode(channel, {
+          ...env,
+          ...written?.env,
+        }).unwrap(),
+        token: written?.env?.DISPATCH_REMOTE_TOKEN,
+      };
+    };
+
+    // The entry can name its remote in its environment, or rely on the saved one.
+    expect(
+      resolveAfterSetup({ entryUrl: hostA, remoteUrl: hostA, savedUrl: hostB })
+    ).toMatchObject({
+      mode: { bearerToken: entryToken, remoteUrl: hostA },
+      token: entryToken,
+    });
+    expect(
+      resolveAfterSetup({ remoteUrl: hostA, savedUrl: hostA })
+    ).toMatchObject({
+      mode: { bearerToken: entryToken, remoteUrl: hostA },
+      token: entryToken,
+    });
+    expect(resolveAfterSetup({ entryUrl: hostA })).toMatchObject({
+      mode: { bearerToken: entryToken, remoteUrl: hostA },
+      token: entryToken,
+    });
+    expect(
+      resolveAfterSetup({ args: ['--remote', hostA], savedUrl: hostA })
+    ).toMatchObject({
+      mode: { bearerToken: entryToken, remoteUrl: hostA },
+      token: entryToken,
+    });
+
+    // Without --remote, the channel goes on to the entry's or the saved remote.
+    const toSaved = resolveAfterSetup({
+      args: ['--remote', hostA],
+      savedUrl: hostB,
+    });
+    expect(toSaved.token).toBeUndefined();
+    expect(toSaved.mode).toMatchObject({
+      bearerToken: savedToken,
+      remoteUrl: hostB,
+    });
+    const toLocal = resolveAfterSetup({ args: ['--remote', hostA] });
+    expect(toLocal.token).toBeUndefined();
+    expect(toLocal.mode.mode).toBe('local_lifecycle');
+  });
+
+  test('dispatch new claude builds launch overrides from its own command and user settings', () => {
+    const root = makeTempDir('dispatch-new-entry-');
+    const workspace = join(root, 'workspace');
+    const home = join(root, 'home');
+    mkdirSync(workspace, { recursive: true });
+    mkdirSync(home, { recursive: true });
+    const env = { DISPATCH_CONFIG_DIR: join(root, 'config'), HOME: home };
+    const writeEntry = (path: string, entry: Record<string, unknown>) =>
+      writeFileSync(
+        path,
+        JSON.stringify({
+          mcpServers: { [DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]: entry },
+        }),
+        'utf-8'
+      );
+    const launch = (...flags: string[]): unknown => {
+      const parsed = parseNewArgs(
+        ['claude', '--cwd', workspace, ...flags],
+        workspace
+      );
+      if (!('provider' in parsed)) {
+        throw new Error('expected launch options');
+      }
+      let entry: unknown;
+      launchNewClaude(parsed, env, {
+        claudeBin: '/usr/local/bin/claude-stub',
+        homeDir: home,
+        spawnSync: (cmd) => {
+          const index = cmd.indexOf('--mcp-config');
+          if (index !== -1) {
+            const config = JSON.parse(
+              readFileSync(cmd[index + 1] ?? '', 'utf-8')
+            );
+            entry = config.mcpServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME];
+          }
+          return { exitCode: 0 };
+        },
+      });
+      return entry;
+    };
+    const remote = 'https://mini.example.test/mcp';
+
+    writeEntry(join(workspace, '.mcp.json'), {
+      args: ['project-arg', '--remote', 'https://other.example.test/mcp'],
+      command: '/project/bin/tool',
+      cwd: '/project',
+      env: { PROJECT_ENV: 'project' },
+    });
+    // Without launch flags Claude Code handles the project entry itself.
+    expect(launch()).toBeUndefined();
+    expect(launch('--observe-only')).toEqual({
+      args: ['channel', '--observe-only'],
+      command: 'dispatch',
+    });
+    expect(launch('--remote', remote)).toEqual({
+      args: ['channel', '--remote', remote],
+      command: 'dispatch',
+    });
+
+    // A user-scope entry supplies the command and environment.
+    writeEntry(join(home, '.claude.json'), {
+      args: ['channel'],
+      command: '/user/bin/dispatch',
+      env: { USER_ENV: 'user' },
+    });
+    expect(launch('--observe-only')).toEqual({
+      args: ['channel', '--observe-only'],
+      command: '/user/bin/dispatch',
+      env: { USER_ENV: 'user' },
+    });
+
+    // A token in the user entry belongs to the remote that the entry uses.
+    const entryToken = 'dispatch-entry-token-0123456789abcdef';
+    for (const tokenArgs of [
+      ['--token', entryToken],
+      [`--token=${entryToken}`],
+    ]) {
+      const writeUserEntry = (...endpoint: string[]) =>
+        writeEntry(join(home, '.claude.json'), {
+          args: ['channel', ...endpoint, ...tokenArgs],
+          command: '/user/bin/dispatch',
+          env: { DISPATCH_REMOTE_TOKEN: entryToken, USER_ENV: 'user' },
+        });
+      const withoutToken = {
+        args: ['channel', '--remote', remote],
+        command: '/user/bin/dispatch',
+        env: { USER_ENV: 'user' },
+      };
+      writeUserEntry('--remote', 'https://other.example.test/mcp');
+      expect(launch('--remote', remote)).toEqual(withoutToken);
+      writeUserEntry();
+      expect(launch('--remote', remote)).toEqual(withoutToken);
+      // The channel uses the last remote when an entry names several.
+      writeUserEntry(
+        '--remote',
+        'https://mini.example.test:443/mcp',
+        '--remote=https://other.example.test/mcp'
+      );
+      expect(launch('--remote', remote)).toEqual(withoutToken);
+
+      // Another spelling of the same remote keeps it.
+      writeUserEntry('--remote', 'https://MINI.example.test:443/mcp');
+      expect(launch('--remote', remote)).toEqual({
+        args: ['channel', ...tokenArgs, '--remote', remote],
+        command: '/user/bin/dispatch',
+        env: { DISPATCH_REMOTE_TOKEN: entryToken, USER_ENV: 'user' },
+      });
+    }
+    writeEntry(join(home, '.claude.json'), {
+      args: ['channel'],
+      command: '/user/bin/dispatch',
+      env: { DISPATCH_REMOTE_TOKEN: entryToken, DISPATCH_REMOTE_URL: remote },
+    });
+    expect(launch('--remote', remote)).toEqual({
+      args: ['channel', '--remote', remote],
+      command: '/user/bin/dispatch',
+      env: { DISPATCH_REMOTE_TOKEN: entryToken, DISPATCH_REMOTE_URL: remote },
+    });
+    writeEntry(join(home, '.claude.json'), {
+      args: ['channel'],
+      command: '/user/bin/dispatch',
+      env: { USER_ENV: 'user' },
+    });
+
+    // The project's remote carries over when it is the saved one.
+    writeDispatchConfig(
+      { remoteToken: TEST_BEARER_TOKEN, remoteUrl: remote },
+      env
+    ).unwrap();
+    writeEntry(join(workspace, '.mcp.json'), {
+      args: ['channel', '--remote', remote],
+      command: 'dispatch',
+    });
+    expect(launch('--observe-only')).toEqual({
+      args: ['channel', '--remote', remote, '--observe-only'],
+      command: '/user/bin/dispatch',
+      env: { USER_ENV: 'user' },
+    });
+  });
+
   test('dispatch new claude defaults to --channel with auto ephemeral mcp-config, respects existing setup, --no-channel, --remote, and --observe-only', () => {
     const root = makeTempDir('dispatch-new-claude-');
     const workspace = join(root, 'workspace');
@@ -1015,7 +1332,7 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
       env: { DISPATCH_REMOTE_TOKEN: 'inline-env-token-preserved' },
     });
 
-    // 5. `dispatch new claude --observe-only` preserves Mini A registration & env even when DISPATCH_REMOTE_URL=Mini B.
+    // 5. `dispatch new claude --observe-only` keeps the saved Mini A endpoint of the project entry even when DISPATCH_REMOTE_URL=Mini B.
     writeFileSync(
       mcpPath,
       JSON.stringify(
@@ -1073,8 +1390,7 @@ describe('Remote Claude lifecycle channel, setup claude, and channel-enabled new
           'https://mini-a.example.test/mcp',
           '--observe-only',
         ],
-        command: '/custom/bin/dispatch',
-        env: { CUSTOM_ENV: 'mini-a-only' },
+        command: 'dispatch',
       });
     }
 

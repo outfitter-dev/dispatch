@@ -20,6 +20,7 @@ import {
   resolveDispatchConfigPath,
   writeDispatchConfig,
   writeServerState,
+  saveServerHostName,
 } from '../src/cli/config.js';
 import { runDoctorChecks } from '../src/cli/doctor.js';
 import {
@@ -101,6 +102,35 @@ describe('Unified dispatch CLI (DIS-161)', () => {
     symlinkSync(targetFile, join(linkDir, 'config.json'));
     const symResult = readDispatchConfig({ DISPATCH_CONFIG_DIR: linkDir });
     expect(symResult.isErr()).toBe(true);
+  });
+
+  test('a host name for one start is saved only when the start asks for it', () => {
+    const dir = makeTempDir('dispatch-host-name-');
+    const env: NodeJS.ProcessEnv = {
+      DISPATCH_CONFIG_DIR: join(dir, 'config'),
+    };
+    const start = (hostName?: string, extra: NodeJS.ProcessEnv = {}) =>
+      ensureServerConfig({ ...env, ...extra }, { hostName, port: 7899 });
+
+    expect(start('one').unwrap().hostName).toBe('one');
+    expect(readDispatchConfig(env).unwrap().hostName).toBeUndefined();
+    expect(start('x'.repeat(81)).isErr()).toBe(true);
+    saveServerHostName('one', env).unwrap();
+    const initial = readDispatchConfig(env).unwrap();
+    expect(initial.hostName).toBe('one');
+    expect(start('two').unwrap().hostName).toBe('two');
+    expect(start().unwrap().hostName).toBe('one');
+    saveServerHostName('two', env).unwrap();
+    expect(readDispatchConfig(env).unwrap()).toEqual({
+      ...initial,
+      hostName: 'two',
+    });
+
+    // The environment applies to one start and is not saved over the config.
+    expect(
+      start(undefined, { DISPATCH_HOST_NAME: 'three' }).unwrap().hostName
+    ).toBe('three');
+    expect(start().unwrap().hostName).toBe('two');
   });
 
   test('parseNewArgs applies ADR-0015 presets, namePrefix, and Claude channel defaults', () => {
