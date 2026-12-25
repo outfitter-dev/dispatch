@@ -1,6 +1,6 @@
 import type { PendingDeliveryRow } from './pending-delivery.js';
 
-export type HeldBackReason = 'draft_wait' | 'probe_failure';
+export type HeldBackReason = 'draft_wait' | 'probe_failure' | 'store_failure';
 
 interface HeldBack {
   /** The scan moved past later messages for the same recipient. */
@@ -11,8 +11,8 @@ interface HeldBack {
 
 /** The delivery order of one tick. */
 export type DeliveryTick = Readonly<{
-  /** The message goes out now: nothing is ahead of it any more. */
-  goesOut: (row: PendingDeliveryRow) => void;
+  /** The message is done: it went out, or it was refused for good. */
+  done: (row: PendingDeliveryRow) => void;
   /** The message could not be finished on this tick. */
   holdBack: (row: PendingDeliveryRow, reason: HeldBackReason) => void;
   /** Held-back messages first, then what the scan found. */
@@ -29,7 +29,8 @@ export type DeliveryTick = Readonly<{
 
 /**
  * Remembers the oldest message of each recipient that a tick could not finish
- * (a draft in the pane, a pane that could not be read). The delivery scan has
+ * (a draft in the pane, a pane that could not be read, a delivery that a
+ * locked database could not record). The delivery scan has
  * moved on by the next tick, so that message is tried again first, wherever
  * the scan has got to, and the recipient's later messages wait behind it.
  * When it is done, the scan is sent back to it for the ones that waited, so
@@ -68,7 +69,7 @@ export const createHeldBackDeliveries = (
     let waitedOnDrafts = 0;
 
     return {
-      goesOut: (row) => {
+      done: (row) => {
         const held = heldBack.get(row.recipient_actor_id);
         if (held !== undefined) {
           release(held);

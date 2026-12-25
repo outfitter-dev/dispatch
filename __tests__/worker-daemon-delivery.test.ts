@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -172,6 +173,165 @@ const setupUnreadablePane = (laterMessages: number) => {
     submitted,
   };
 };
+
+type LockedStep = 'accept' | 'begin' | 'reserve';
+
+/** Another connection holds the write lock during one inbox step. */
+class LockedInbox extends InboxStore {
+  lockedStep: LockedStep | null = null;
+  other: Database | null = null;
+
+  private during<TResult>(step: LockedStep, run: () => TResult): TResult {
+    if (this.lockedStep !== step) {
+      return run();
+    }
+    this.lockedStep = null;
+    this.other?.run('BEGIN IMMEDIATE');
+    try {
+      return run();
+    } finally {
+      this.other?.run('ROLLBACK');
+    }
+  }
+
+  override reserveAttempt(input: Parameters<InboxStore['reserveAttempt']>[0]) {
+    return this.during('reserve', () => super.reserveAttempt(input));
+  }
+
+  override beginSubmission(attemptId: string) {
+    return this.during('begin', () => super.beginSubmission(attemptId));
+  }
+
+  override recordAcceptedPending(
+    input: Parameters<InboxStore['recordAcceptedPending']>[0]
+  ) {
+    return this.during('accept', () => super.recordAcceptedPending(input));
+  }
+}
+
+/** Two approved messages for one recipient, and a second database connection. */
+const setupTwoMessages = (firstBody = 'first') => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'dispatch-daemon-delivery-'));
+  const databasePath = join(stateDir, 'identity.db');
+  const identity = openIdentityStore(databasePath).unwrap();
+  let nowMs = Date.parse('2026-12-09T01:00:00.000Z');
+  const inbox = new LockedInbox(identity, {
+    attemptIdGenerator: randomUUID,
+    clock: () => {
+      nowMs += 1000;
+      return new Date(nowMs).toISOString();
+    },
+    messageIdGenerator: randomUUID,
+  });
+  const host = identity.ensureHost({ name: 'local' }).unwrap();
+  const coordinator = registerTestAgent(identity, host.id);
+  const worker = registerTestAgent(identity, host.id, { manage: true });
+  const names = new Map<string, string>();
+  for (const [name, body] of [
+    ['first', firstBody],
+    ['second', 'second'],
+  ] as const) {
+    const sent = inbox
+      .send({
+        activation: 'request_delivery',
+        body,
+        hostId: host.id,
+        idempotencyKey: name,
+        recipientReference: worker.id,
+        senderActorId: coordinator.id,
+      })
+      .unwrap();
+    names.set(sent.id, name);
+  }
+  const other = new Database(databasePath);
+  inbox.other = other;
+  const submitted: string[] = [];
+  const daemon = startWorkerDaemon({
+    approvedSenderActorIds: new Set([coordinator.id]),
+    codexPath: process.execPath,
+    hookStateDir: join(stateDir, 'hooks'),
+    hostId: host.id,
+    identity,
+    inbox,
+    observations: new ObservationStore(identity),
+    pollIntervalMs: 0,
+    startRexEventStream: false,
+    submitCodexQueue: (input) => {
+      for (const [id, name] of names) {
+        if (input.message.includes(id)) {
+          submitted.push(name);
+        }
+      }
+      return Promise.resolve(
+        Trails.Result.ok({
+          queueId: 'codex-queue-1',
+          status: 'accepted_pending' as const,
+          threadId: input.threadId,
+        })
+      );
+    },
+  });
+  return {
+    close: async (): Promise<void> => {
+      await daemon.stop();
+      other.close();
+      identity.close();
+      rmSync(stateDir, { force: true, recursive: true });
+    },
+    daemon,
+    lockDuring: (step: LockedStep): void => {
+      inbox.lockedStep = step;
+    },
+    submitted,
+  };
+};
+
+describe('Worker daemon automatic delivery while the database is locked', () => {
+  test.each(['reserve', 'begin'] as const)(
+    'keeps the order when the %s step cannot be recorded',
+    async (step) => {
+      const fixture = setupTwoMessages();
+      try {
+        fixture.lockDuring(step);
+        await fixture.daemon.runTick();
+        expect(fixture.submitted).toEqual([]);
+
+        for (let tick = 0; tick < 4; tick += 1) {
+          await fixture.daemon.runTick();
+        }
+        expect(fixture.submitted).toEqual(['first', 'second']);
+      } finally {
+        await fixture.close();
+      }
+    }
+  );
+
+  test('never repeats a message whose acceptance could not be recorded', async () => {
+    const fixture = setupTwoMessages();
+    try {
+      fixture.lockDuring('accept');
+      await fixture.daemon.runTick();
+      expect(fixture.submitted[0]).toBe('first');
+
+      for (let tick = 0; tick < 4; tick += 1) {
+        await fixture.daemon.runTick();
+      }
+      expect(fixture.submitted).toEqual(['first', 'second']);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test('a message that is refused for good does not hold the next one', async () => {
+    const fixture = setupTwoMessages('first\0');
+    try {
+      await fixture.daemon.runTick();
+      expect(fixture.submitted).toEqual(['second']);
+    } finally {
+      await fixture.close();
+    }
+  });
+});
 
 describe('Worker daemon automatic delivery with held messages', () => {
   test('delivers an approved message queued behind a page of held messages in one tick', async () => {

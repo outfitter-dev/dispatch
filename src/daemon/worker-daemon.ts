@@ -39,6 +39,7 @@ import {
   migrateWorkerOwnership,
   notifyParentOfChildTransition,
 } from '../runtime/worker-ownership.js';
+import { isTransientStoreError } from '../store/identity/errors.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import type { Provider } from '../store/identity/types.js';
 import { InboxStore } from '../store/inbox/store.js';
@@ -48,6 +49,7 @@ import { createArmedTeardownRetry } from './armed-teardown-retry.js';
 import { HumanDraftWaitGuard } from './draft-wait.js';
 import { createExitReports } from './exit-reports.js';
 import { createHeldBackDeliveries } from './held-back-deliveries.js';
+import type { DeliveryTick } from './held-back-deliveries.js';
 import { createLaunchInventory } from './launch-inventory.js';
 import type { LaunchInventory } from './launch-inventory.js';
 import { createNoticeRetry } from './notice-retry.js';
@@ -727,6 +729,69 @@ export const startWorkerDaemon = (
     return count;
   };
 
+  /** Why the recipient's pane cannot take a message now; null when it can. */
+  const paneHoldsDelivery = (
+    block: Readonly<{ blockId: string; server: string; sessionId: string }>,
+    nowMs: number
+  ): 'draft_wait' | 'probe_failure' | null => {
+    let probe: { attached: boolean; screenTail: string | null };
+    try {
+      probe = screenProbe(block.server, block.blockId, block.sessionId);
+    } catch {
+      return 'probe_failure';
+    }
+    const decision = draftWaitGuard.evaluate({
+      attached: probe.attached,
+      blockId: block.blockId,
+      nowMs,
+      screenTail: probe.screenTail,
+    });
+    return decision.allow ? null : 'draft_wait';
+  };
+
+  /** Delivers one message and settles its place in the order; true when it was accepted. */
+  const deliverPending = async (
+    row: PendingDeliveryRow,
+    blockId: string | null,
+    order: DeliveryTick
+  ): Promise<boolean> => {
+    const attempt = await deliverCodexMessage({
+      codexPath: options.codexPath,
+      idempotencyKey: `daemon-auto:${row.id}`,
+      inbox,
+      localHostId: options.hostId,
+      messageId: row.id,
+      submit: options.submitCodexQueue,
+    });
+    if (attempt.isErr() && isTransientStoreError(attempt.error)) {
+      // The next tick asks the store again. A message whose submission had
+      // already begun is no longer pending then, so it is never sent twice.
+      order.holdBack(row, 'store_failure');
+      return false;
+    }
+    order.done(row);
+    if (attempt.isErr() || attempt.value.status !== 'accepted_pending') {
+      return false;
+    }
+    await emitLifecycle({
+      blockId,
+      completionSeq: null,
+      conversationId: row.recipient_actor_id,
+      correlationId: row.id,
+      detail: {
+        attemptId: attempt.value.id,
+        messageId: row.id,
+        status: attempt.value.status,
+      },
+      eventId: `deliver:${attempt.value.id}`,
+      hostId: options.hostId,
+      kind: 'message.delivered',
+      occurredAt: clock().toISOString(),
+      provider: 'codex',
+    });
+    return true;
+  };
+
   const autoDeliverPending = async (): Promise<{
     delivered: number;
     deferred: number;
@@ -806,54 +871,15 @@ export const startWorkerDaemon = (
         options.identity,
         row.recipient_actor_id
       );
-      if (block !== null) {
-        let probe: { attached: boolean; screenTail: string | null };
-        try {
-          probe = screenProbe(block.server, block.blockId, block.sessionId);
-        } catch {
-          probeFailures += 1;
-          order.holdBack(row, 'probe_failure');
-          continue;
-        }
-        const decision = draftWaitGuard.evaluate({
-          attached: probe.attached,
-          blockId: block.blockId,
-          nowMs,
-          screenTail: probe.screenTail,
-        });
-        if (!decision.allow) {
-          deferred += 1;
-          order.holdBack(row, 'draft_wait');
-          continue;
-        }
+      const paneHold = block === null ? null : paneHoldsDelivery(block, nowMs);
+      if (paneHold !== null) {
+        probeFailures += paneHold === 'probe_failure' ? 1 : 0;
+        deferred += paneHold === 'draft_wait' ? 1 : 0;
+        order.holdBack(row, paneHold);
+        continue;
       }
-      order.goesOut(row);
-      const attempt = await deliverCodexMessage({
-        codexPath: options.codexPath,
-        idempotencyKey: `daemon-auto:${row.id}`,
-        inbox,
-        localHostId: options.hostId,
-        messageId: row.id,
-        submit: options.submitCodexQueue,
-      });
-      if (attempt.isOk() && attempt.value.status === 'accepted_pending') {
+      if (await deliverPending(row, block?.blockId ?? null, order)) {
         delivered += 1;
-        await emitLifecycle({
-          blockId: block?.blockId ?? null,
-          completionSeq: null,
-          conversationId: row.recipient_actor_id,
-          correlationId: row.id,
-          detail: {
-            attemptId: attempt.value.id,
-            messageId: row.id,
-            status: attempt.value.status,
-          },
-          eventId: `deliver:${attempt.value.id}`,
-          hostId: options.hostId,
-          kind: 'message.delivered',
-          occurredAt: clock().toISOString(),
-          provider: 'codex',
-        });
         emitted += 1;
       }
     }

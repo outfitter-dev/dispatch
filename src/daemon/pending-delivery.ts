@@ -11,7 +11,9 @@ const HOSTED_OWNED_FILTER =
   "AND NOT EXISTS (SELECT 1 FROM hosted_local_correspondence h WHERE json_extract(h.admission, '$.localMessageId') = m.id)";
 
 /**
- * Messages that asked for delivery and have no attempt yet.
+ * Messages that asked for delivery and have no attempt yet, or only the
+ * daemon's own reserved one. A reservation comes before the submission, so
+ * nothing was sent for it and the same attempt can still go out.
  *
  * A message is a candidate only when it froze the generation of the
  * recipient's live managed binding. One addressed while the recipient had no
@@ -47,8 +49,8 @@ const candidateSql = (
              SELECT 1 FROM inbox_delivery_attempts a
              WHERE a.message_id = m.id
                AND (
-                 a.status IN ('reserved', 'submitting', 'accepted_pending', 'unknown')
-                 OR (
+                 a.status IN ('submitting', 'accepted_pending', 'unknown')
+                 OR (a.status = 'reserved') <> (
                    a.attempt_scope = 'codex-native-queue'
                    AND a.idempotency_key = 'daemon-auto:' || m.id
                  )
