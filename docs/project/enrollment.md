@@ -58,6 +58,6 @@ A successful authorization creates a generation-fenced `manage` binding and an a
 - `processLivenessVerified: false`
 - `currentAssociationProvesLiveness: false`
 
-The audit row must match the exact manage binding's canonical ID, generation, station, provider, profile, native session, and binding timestamp. Database triggers reject mismatched inserts, updates, and deletes. An identical immediate CAS replay returns the existing binding and evidence. A different attestation for an already-audited generation conflicts; history is never rewritten.
+The audit row must match the exact manage binding's canonical ID, generation, station, provider, profile, native session, and binding timestamp. Database triggers reject mismatched inserts, updates, and deletes. An identical immediate CAS replay returns the existing binding and evidence. Authorizing again after `runtime.agent.stop` ended the current generation starts the next generation; the Rex block and process of the ended generation are not carried over, so supply the new association when there is one. A different attestation for an already-audited generation conflicts; history is never rewritten.
 
 The `station.ensure`, `agent.register`, and `agent.authorize` trails are intentionally excluded from the MCP allowlist. A real MCP `tools/call` cannot execute these commands. Future read surfaces may expose bounded evidence separately, but discovery or observation will not upgrade authority automatically.

@@ -244,6 +244,23 @@ const writeJsonAtomic = (
   renameSync(tmpPath, filePath);
 };
 
+const writeClaudeConfig = (
+  filePath: string,
+  value: Record<string, unknown>,
+  mode: number
+): Trails.Result<void, Trails.InternalError> => {
+  try {
+    writeJsonAtomic(filePath, value, mode);
+    return Trails.Result.ok();
+  } catch (error) {
+    return Trails.Result.err(
+      new Trails.InternalError(
+        `Could not write Claude MCP config at ${filePath}: ${error instanceof Error ? error.message : String(error)}`
+      )
+    );
+  }
+};
+
 export const resolveClaudeConfigHome = (
   env: NodeJS.ProcessEnv = process.env,
   homeDir?: string
@@ -453,53 +470,172 @@ export const extractRemoteArg = (
   return remote;
 };
 
-/** The remote the channel uses for an entry: its argument, its environment, then the saved one. */
-const channelRemote = (
-  entry: { readonly args?: unknown; readonly env?: unknown },
-  savedRemoteUrl: string | undefined
+/** The saved remote. An unreadable config names none, as for the channel. */
+export const readSavedRemoteUrl = (
+  env: NodeJS.ProcessEnv
 ): string | undefined => {
-  const args: readonly unknown[] = Array.isArray(entry.args) ? entry.args : [];
-  const fromArgs = extractRemoteArg(
-    args.filter((arg) => typeof arg === 'string')
+  const config = readDispatchConfig(env);
+  return config.isOk() ? config.value.remoteUrl : undefined;
+};
+
+/**
+ * The remote the channel uses for an entry, in the order the channel resolves
+ * it: the entry's arguments, the entry's environment, the environment Claude
+ * Code runs in, then the saved remote.
+ */
+export const resolveEntryRemote = (
+  entry: { readonly args?: unknown; readonly env?: unknown },
+  env: NodeJS.ProcessEnv,
+  savedRemoteUrl?: string
+): string | undefined => {
+  const rawArgs: readonly unknown[] = Array.isArray(entry.args)
+    ? entry.args
+    : [];
+  const args = rawArgs.filter((arg) => typeof arg === 'string');
+  const fromArgs = extractRemoteArg(args)?.trim();
+  if (fromArgs) {
+    return fromArgs;
+  }
+  if (args.includes('--local')) {
+    return undefined;
+  }
+  const channelEnv = { ...env, ...extractStringEnv(entry.env) };
+  return (
+    channelEnv.DISPATCH_REMOTE_URL?.trim() ||
+    savedRemoteUrl?.trim() ||
+    undefined
   );
-  const fromEnv = extractStringEnv(entry.env)?.DISPATCH_REMOTE_URL?.trim();
-  return fromArgs ?? (fromEnv || savedRemoteUrl);
+};
+
+const isSameRemote = (
+  left: string | undefined,
+  right: string | undefined
+): boolean =>
+  left === right ||
+  (left !== undefined &&
+    right !== undefined &&
+    remoteEndpointsMatch(left, right));
+
+/** Entry arguments without `--local` and `--remote`, and without `--token` unless it is kept. */
+export const stripEndpointArgs = (
+  args: readonly string[],
+  keepsToken: boolean
+): string[] => {
+  const result: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === undefined) {
+      continue;
+    }
+    if (arg === '--local' || arg.startsWith('--remote=')) {
+      continue;
+    }
+    if (arg === '--remote' || (arg === '--token' && !keepsToken)) {
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--token=') && !keepsToken) {
+      continue;
+    }
+    result.push(arg);
+  }
+  return result;
+};
+
+const dropEnvToken = (entry: Record<string, unknown>): void => {
+  if (!isPlainObject(entry.env) || !('DISPATCH_REMOTE_TOKEN' in entry.env)) {
+    return;
+  }
+  const { DISPATCH_REMOTE_TOKEN: _dropped, ...env } = entry.env;
+  if (Object.keys(env).length > 0) {
+    entry.env = env;
+  } else {
+    delete entry.env;
+  }
 };
 
 // A token in the entry's environment belongs to the remote that the entry used.
 const dropTokenOfPreviousRemote = (
   mergedEntry: Record<string, unknown>,
   previousEntry: unknown,
+  env: NodeJS.ProcessEnv,
   savedRemoteUrl: string | undefined
 ): void => {
   if (
-    !isPlainObject(previousEntry) ||
-    !isPlainObject(mergedEntry.env) ||
-    !('DISPATCH_REMOTE_TOKEN' in mergedEntry.env)
+    isPlainObject(previousEntry) &&
+    !isSameRemote(
+      resolveEntryRemote(previousEntry, env, savedRemoteUrl),
+      resolveEntryRemote(mergedEntry, env, savedRemoteUrl)
+    )
   ) {
-    return;
+    dropEnvToken(mergedEntry);
   }
-  const previousRemote = channelRemote(previousEntry, savedRemoteUrl);
-  const nextRemote = channelRemote(mergedEntry, savedRemoteUrl);
+};
+
+const entryHoldsToken = (entry: ClaudeChannelMcpEntry): boolean =>
+  entry.env?.DISPATCH_REMOTE_TOKEN !== undefined ||
+  entry.args.some((arg) => arg === '--token' || arg.startsWith('--token='));
+
+/** The entry reads the saved remote from the config that this setup writes. */
+const readsSavedConfig = (
+  entry: ClaudeChannelMcpEntry,
+  env: NodeJS.ProcessEnv
+): boolean =>
+  resolve(resolveDispatchConfigPath({ ...env, ...entry.env })) ===
+  resolve(resolveDispatchConfigPath(env));
+
+/**
+ * Saving another remote also moves an entry in the other scope that names
+ * none. Setup edits the chosen scope only, so it stops before writing anything
+ * when that entry holds a token that would go to another remote.
+ */
+const checkOtherEntryKeepsRemote = (input: {
+  readonly env: NodeJS.ProcessEnv;
+  readonly nextConfig: DispatchConfig | undefined;
+  readonly otherScope: ClaudeSetupScope;
+  readonly path: string;
+  readonly savedRemoteUrl: string | undefined;
+}): Trails.Result<void, Trails.ValidationError> => {
+  const { env, nextConfig, otherScope, path, savedRemoteUrl } = input;
   if (
-    previousRemote === nextRemote ||
-    (previousRemote !== undefined &&
-      nextRemote !== undefined &&
-      remoteEndpointsMatch(previousRemote, nextRemote))
+    nextConfig === undefined ||
+    isSameRemote(savedRemoteUrl, nextConfig.remoteUrl) ||
+    !existsSync(path)
   ) {
-    return;
+    return Trails.Result.ok();
   }
-  const { DISPATCH_REMOTE_TOKEN: _dropped, ...env } = mergedEntry.env;
-  if (Object.keys(env).length > 0) {
-    mergedEntry.env = env;
-  } else {
-    delete mergedEntry.env;
+  const file = readJsonObjectFile(path);
+  if (file.isErr() || !isPlainObject(file.value.mcpServers)) {
+    // Claude Code cannot use this file either.
+    return Trails.Result.ok();
   }
+  const entry = parseEntry(
+    file.value.mcpServers[DISPATCH_CLAUDE_CHANNEL_SERVER_NAME]
+  );
+  if (
+    entry === undefined ||
+    !entryHoldsToken(entry) ||
+    entry.args.includes('--local') ||
+    resolveEntryRemote(entry, {}) !== undefined ||
+    !readsSavedConfig(entry, env) ||
+    isSameRemote(
+      resolveEntryRemote(entry, env, savedRemoteUrl),
+      nextConfig.remoteUrl
+    )
+  ) {
+    return Trails.Result.ok();
+  }
+  return Trails.Result.err(
+    new Trails.ValidationError(
+      `The "${DISPATCH_CLAUDE_CHANNEL_SERVER_NAME}" entry in ${path} has a token of its own and names no remote, so it would follow the remote that this setup saves. Nothing was written. Run \`dispatch setup claude --scope ${otherScope} --remote <url>\` with the remote that token belongs to, or remove that entry, then run this setup again.`
+    )
+  );
 };
 
 const loadMergedMcpTarget = (
   targetPath: string,
   entry: ClaudeChannelMcpEntry,
+  env: NodeJS.ProcessEnv,
   savedRemoteUrl: string | undefined
 ): Trails.Result<
   {
@@ -542,7 +678,7 @@ const loadMergedMcpTarget = (
     args: [...entry.args],
     command: entry.command,
   };
-  dropTokenOfPreviousRemote(mergedEntry, existingEntryRaw, savedRemoteUrl);
+  dropTokenOfPreviousRemote(mergedEntry, existingEntryRaw, env, savedRemoteUrl);
   const preservedEnv = extractStringEnv(mergedEntry.env);
   const effectiveEntry: ClaudeChannelMcpEntry = {
     args: entry.args,
@@ -687,17 +823,26 @@ export const setupClaudeMcpChannel = (
     observeOnly: options.observeOnly,
     remoteUrl: normalizedRemoteUrl,
   });
-  // Read before this setup saves a new remote. An unreadable config names none.
-  const savedConfig = readDispatchConfig(env);
-  const prepared = loadMergedMcpTarget(
-    targetPath,
-    entry,
-    savedConfig.isOk() ? savedConfig.value.remoteUrl : undefined
-  );
+  // Read before this setup saves a new remote.
+  const savedRemoteUrl = readSavedRemoteUrl(env);
+  const prepared = loadMergedMcpTarget(targetPath, entry, env, savedRemoteUrl);
   if (prepared.isErr()) {
     return prepared;
   }
   const { changed, effectiveEntry, fileMode, merged } = prepared.value;
+
+  // Checked before anything is written, in this scope or in the saved config.
+  const otherScope: ClaudeSetupScope = scope === 'user' ? 'local' : 'user';
+  const other = checkOtherEntryKeepsRemote({
+    env,
+    nextConfig: remotePrep.value.candidateConfig,
+    otherScope,
+    path: resolveClaudeTargetPath(otherScope, cwd, home),
+    savedRemoteUrl,
+  });
+  if (other.isErr()) {
+    return other;
+  }
 
   // Commit private Dispatch config FIRST so a failed config write never
   // overwrites a working Claude MCP entry.
@@ -713,16 +858,11 @@ export const setupClaudeMcpChannel = (
   let written = false;
   if (!dryRun && changed) {
     const mode = fileMode ?? (scope === 'user' ? 0o600 : 0o644);
-    try {
-      writeJsonAtomic(targetPath, merged, mode);
-      written = true;
-    } catch (error) {
-      return Trails.Result.err(
-        new Trails.InternalError(
-          `Could not write Claude MCP config at ${targetPath}: ${error instanceof Error ? error.message : String(error)}`
-        )
-      );
+    const targetWritten = writeClaudeConfig(targetPath, merged, mode);
+    if (targetWritten.isErr()) {
+      return targetWritten;
     }
+    written = true;
   }
 
   return Trails.Result.ok({

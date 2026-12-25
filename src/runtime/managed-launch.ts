@@ -290,6 +290,13 @@ export const launchManagedAgent = (
       );
     }
     return transactionResult(database, () => {
+      // A forced archive can land while Rex creates the block. An archived
+      // agent is never bound by a launch, so keep the receipt and hold.
+      if (identity.isConversationArchived(request.canonicalConversationId)) {
+        return hold(
+          'The agent was archived during the launch. The launch is held for reconciliation; unarchive the agent before launching it again'
+        );
+      }
       const authorization = authorizeAgent(identity, {
         ...request,
         [managedLaunchReservation]: {

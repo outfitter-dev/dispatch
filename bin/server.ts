@@ -6,6 +6,7 @@ import {
   defaultHookStateDir,
   startWorkerDaemon,
 } from '../src/daemon/worker-daemon.js';
+import type { WorkerDaemonHandle } from '../src/daemon/worker-daemon.js';
 import { createLifecycleWebhookEmitter } from '../src/events/webhooks.js';
 import { invocationId } from '../src/hosted/gateway.js';
 import { hostedSocketPath, startDispatchServer } from '../src/hosted/server.js';
@@ -78,6 +79,7 @@ try {
     const scope = opened.unwrap();
     const { identity } = scope;
     let mcpServer: OperatorMcpHttpServerHandle | null = null;
+    let daemon: WorkerDaemonHandle | null = null;
     try {
       const ensuredHost = identity
         .ensureHost({ name: hostName ?? 'local' })
@@ -123,7 +125,7 @@ try {
               ],
             }).unwrap()
           : undefined;
-      const daemon =
+      daemon =
         command === 'worker'
           ? startWorkerDaemon({
               approvedSenderActorIds:
@@ -144,14 +146,19 @@ try {
       process.once('SIGINT', () => shutdown.resolve(null));
       process.once('SIGTERM', () => shutdown.resolve(null));
       await shutdown.promise;
-      if (daemon !== null) {
-        await daemon.stop();
-      }
     } finally {
-      if (mcpServer !== null) {
-        await mcpServer.stop();
+      // Also on a failed first tick: a daemon left running would keep polling
+      // a drained store and hold the failed process open.
+      try {
+        if (daemon !== null) {
+          await daemon.stop();
+        }
+      } finally {
+        if (mcpServer !== null) {
+          await mcpServer.stop();
+        }
+        await scope.drain();
       }
-      await scope.drain();
     }
   } else if (!directory || rest.length > 0) {
     throw new Error(

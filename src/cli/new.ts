@@ -27,6 +27,9 @@ import {
   detectScopedRegistration,
   DISPATCH_CLAUDE_CHANNEL_SERVER_NAME,
   extractRemoteArg,
+  readSavedRemoteUrl,
+  resolveEntryRemote,
+  stripEndpointArgs,
 } from './setup-claude.js';
 import type {
   ClaudeChannelMcpEntry,
@@ -237,35 +240,11 @@ export interface ClaudeLaunchRuntimeOverrides {
   ) => { exitCode: number };
 }
 
-const stripEndpointArgs = (
-  args: readonly string[],
-  keepsToken: boolean
-): string[] => {
-  const result: string[] = [];
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i];
-    if (arg === undefined) {
-      continue;
-    }
-    if (arg === '--local' || arg.startsWith('--remote=')) {
-      continue;
-    }
-    if (arg === '--remote' || (arg === '--token' && !keepsToken)) {
-      i += 1;
-      continue;
-    }
-    if (arg.startsWith('--token=') && !keepsToken) {
-      continue;
-    }
-    result.push(arg);
-  }
-  return result;
-};
-
 const mergeExistingEntryWithLaunchFlags = (
   existingEntry: ClaudeChannelMcpEntry,
   existingRaw: Readonly<Record<string, unknown>> | undefined,
-  parsed: ParsedNewOptions
+  parsed: ParsedNewOptions,
+  processEnv: NodeJS.ProcessEnv
 ): {
   entry: ClaudeChannelMcpEntry;
   rawEntry: Readonly<Record<string, unknown>>;
@@ -276,7 +255,11 @@ const mergeExistingEntryWithLaunchFlags = (
 
   if (parsed.remoteUrl !== undefined) {
     // A token in the entry belongs to the remote that the entry used.
-    const previousRemote = extractRemoteArg(args) ?? env?.DISPATCH_REMOTE_URL;
+    const previousRemote = resolveEntryRemote(
+      existingEntry,
+      processEnv,
+      readSavedRemoteUrl(processEnv)
+    );
     const keepsToken =
       previousRemote !== undefined &&
       remoteEndpointsMatch(previousRemote, parsed.remoteUrl);
@@ -377,10 +360,12 @@ const buildLaunchEntry = (
     homeDir,
   });
   if (user.entry !== undefined) {
-    return mergeExistingEntryWithLaunchFlags(user.entry, user.rawEntry, {
-      ...parsed,
-      remoteUrl,
-    });
+    return mergeExistingEntryWithLaunchFlags(
+      user.entry,
+      user.rawEntry,
+      { ...parsed, remoteUrl },
+      env
+    );
   }
   const entry = buildClaudeChannelMcpEntry({
     observeOnly: parsed.observeOnly,

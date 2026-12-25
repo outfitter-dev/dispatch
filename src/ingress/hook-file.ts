@@ -26,8 +26,8 @@ export const MAX_HOOK_IMPORT_BYTES = 8 * 1024 * 1024;
 export const MAX_HOOK_RECORD_BYTES = 256 * 1024;
 
 /**
- * Canonical hook-source identity shared across the worker daemon and
- * `event.wait` so both share the exact same observation source and cursor
+ * Canonical hook-source identity shared across the worker daemon, Codex cold
+ * start and `event.wait` so all share the exact same observation source and cursor
  * without duplicating persisted lifecycle events or parent notifications.
  */
 export const canonicalHookSourceKey = (

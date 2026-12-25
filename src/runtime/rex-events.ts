@@ -350,8 +350,17 @@ export type RexEventStreamState = Readonly<{
 export type RexEventStreamOptions = Readonly<{
   baseBackoffMs?: number;
   maxBackoffMs?: number;
+  /** Runs each time the event process starts, before its events are read. */
+  onConnected?: () => void | Promise<void>;
   onError?: (error: unknown) => void;
   onEvent: (event: RexEvent) => void | Promise<void>;
+  /**
+   * Runs once for each event process, when its first line arrives and before
+   * that line is handled. Rex gives no other sign that it is sending events to
+   * this process: anything that happened between `onConnected` and this call
+   * may have produced no event.
+   */
+  onFirstLine?: () => void | Promise<void>;
   onStateChange?: (state: RexEventStreamState) => void;
   server: string;
   session?: string;
@@ -457,6 +466,17 @@ export const createRexEventStream = (
     '--json',
   ];
 
+  const announce = async (
+    notify: (() => void | Promise<void>) | undefined
+  ): Promise<void> => {
+    try {
+      await notify?.();
+    } catch (callbackError) {
+      // Isolate callback failures so the stream is still read.
+      options.onError?.(callbackError);
+    }
+  };
+
   const run = async (): Promise<void> => {
     let attempt = 0;
     try {
@@ -486,10 +506,16 @@ export const createRexEventStream = (
         let receivedAnyLine = false;
         let streamFailed = false;
         try {
+          await announce(options.onConnected);
+          let sawLine = false;
           receivedAnyLine = await consumeLines(
             child.stdout,
             controller.signal,
             async (line) => {
+              if (!sawLine && line.trim().length > 0) {
+                sawLine = true;
+                await announce(options.onFirstLine);
+              }
               const event = parseRexEventLine(line);
               if (event !== null) {
                 try {

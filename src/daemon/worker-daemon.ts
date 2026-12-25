@@ -1,10 +1,10 @@
-import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { deliverCodexMessage } from '../delivery/codex.js';
 import type { CodexQueueSubmitter } from '../delivery/codex.js';
 import type { LifecycleWebhookEmitter } from '../events/webhooks.js';
+import { dailyHookFiles } from '../ingress/daily-hook-files.js';
 import {
   canonicalHookSourceKey,
   importHookFile,
@@ -15,8 +15,11 @@ import { createDefaultProviderArchiveRegistry } from '../providers/archive.js';
 import type { ConversationArchiver } from '../runtime/conversation-archive.js';
 import {
   executeArmedTeardownIfPending,
+  claimRefusedArmReport,
   getArmedTeardown,
+  listUnreportedRefusedArms,
 } from '../runtime/agent-stop.js';
+import { reconcileManagedLaunches } from '../runtime/managed-reconcile.js';
 import type { ManagedReconcileClient } from '../runtime/managed-reconcile.js';
 import { inspectTerminalScreen } from '../runtime/output-visibility.js';
 import { createRexAgentStopClient } from '../runtime/rex-agent-stop.js';
@@ -38,12 +41,25 @@ import {
   migrateWorkerOwnership,
   notifyParentOfChildTransition,
 } from '../runtime/worker-ownership.js';
+import { isTransientStoreError } from '../store/identity/errors.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import type { Provider } from '../store/identity/types.js';
 import { InboxStore } from '../store/inbox/store.js';
 import { isBlockingNotificationType } from '../store/observations/records.js';
 import { ObservationStore } from '../store/observations/store.js';
+import { createArmedTeardownRetry } from './armed-teardown-retry.js';
 import { HumanDraftWaitGuard } from './draft-wait.js';
+import { createExitReports } from './exit-reports.js';
+import { createHeldBackDeliveries } from './held-back-deliveries.js';
+import type { DeliveryTick } from './held-back-deliveries.js';
+import { createLaunchInventory } from './launch-inventory.js';
+import type { LaunchInventory } from './launch-inventory.js';
+import { createNoticeRetry } from './notice-retry.js';
+import {
+  pendingDeliveryByIdSql,
+  pendingDeliveryPageSql,
+} from './pending-delivery.js';
+import type { PendingDeliveryRow } from './pending-delivery.js';
 
 export type DispatchLifecycleEventKind =
   | 'message.delivered'
@@ -100,6 +116,7 @@ export type WorkerDaemonOptions = Readonly<{
   inbox?: InboxStore;
   maxDraftDeferMs?: number;
   observations?: ObservationStore;
+  /** Emit lifecycle events only: no delivery, notices, teardown, cursors or launch reconciliation. */
   observeOnly?: boolean;
   onLifecycleEvent?: LifecycleEventListener;
   onRexStreamState?: (state: RexEventStreamState) => void;
@@ -126,6 +143,9 @@ export interface WorkerDaemonHandle {
 }
 
 const DEFAULT_POLL_INTERVAL_MS = 500;
+const AUTO_DELIVERY_BUDGET_PER_TICK = 50;
+const AUTO_DELIVERY_PAGE_SIZE = 200;
+const AUTO_DELIVERY_PAGES_PER_TICK = 20;
 const HOOK_PROVIDERS = ['codex', 'claude'] as const;
 
 export const defaultHookStateDir = (
@@ -138,24 +158,6 @@ export const defaultHookStateDir = (
   return join(stateRoot, 'dispatch-next/hooks');
 };
 
-const dailyHookFiles = (hookStateDir: string, now: Date): string[] => {
-  const today = now.toISOString().slice(0, 10);
-  const yesterdayDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-  const yesterday = yesterdayDate.toISOString().slice(0, 10);
-  const candidates = [
-    { day: yesterday, path: join(hookStateDir, `${yesterday}.jsonl`) },
-    { day: today, path: join(hookStateDir, `${today}.jsonl`) },
-  ];
-  return candidates
-    .filter((entry) => existsSync(entry.path))
-    .map((entry) => entry.path);
-};
-
-const dayFromPath = (filePath: string): string => {
-  const base = filePath.split('/').at(-1) ?? filePath;
-  return base.replace(/\.jsonl$/, '');
-};
-
 interface ObservationRow {
   captured_at: string;
   conversation_id: string | null;
@@ -163,13 +165,6 @@ interface ObservationRow {
   metadata_json: string;
   provider: Provider | null;
   sequence: number;
-}
-
-interface PendingDeliveryRow {
-  id: string;
-  recipient_actor_id: string;
-  recipient_native_conversation_id: string;
-  sender_actor_id: string;
 }
 
 interface ReplyFactRow {
@@ -403,6 +398,9 @@ export const startWorkerDaemon = (
   if (!observeOnly) {
     ensureCursorTable();
   }
+  const exitReports = observeOnly
+    ? null
+    : createExitReports({ clock, database, hostId: options.hostId });
 
   const initialMaxObserved =
     database
@@ -430,6 +428,33 @@ export const startWorkerDaemon = (
   let webhookFlushPending = false;
   let webhookTimer: ReturnType<typeof setInterval> | null = null;
   let rexStream: RexEventStreamHandle | null = null;
+  // Where the pending-delivery scan resumes when one tick could not reach the end.
+  let deliveryScanCursor: { createdAt: string; id: string } | null = null;
+  const heldBackDeliveries = createHeldBackDeliveries({
+    rewindScan: (row) => {
+      if (
+        deliveryScanCursor !== null &&
+        (row.created_at < deliveryScanCursor.createdAt ||
+          (row.created_at === deliveryScanCursor.createdAt &&
+            row.id < deliveryScanCursor.id))
+      ) {
+        deliveryScanCursor = { createdAt: row.created_at, id: row.id };
+      }
+    },
+    stillPending: (row) => {
+      const hostedOwned =
+        database
+          .query(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_local_correspondence'"
+          )
+          .get() !== null;
+      return database
+        .query<PendingDeliveryRow, [string, string]>(
+          pendingDeliveryByIdSql({ excludeHostedOwned: hostedOwned })
+        )
+        .get(options.hostId, row.id);
+    },
+  });
 
   const triggerWebhookFlush = (): void => {
     const emitter = options.webhookEmitter;
@@ -482,10 +507,21 @@ export const startWorkerDaemon = (
     cursorUpdate?: Readonly<{
       source: 'observations' | 'replies';
       value: number;
-    }>
+    }>,
+    /** Runs with the commit. Returning false drops the event as already emitted. */
+    claim?: () => boolean
   ): Promise<void> => {
-    if (cursorUpdate !== undefined || options.webhookEmitter !== undefined) {
+    if (
+      cursorUpdate !== undefined ||
+      claim !== undefined ||
+      options.webhookEmitter !== undefined
+    ) {
+      let claimed = true;
       const commitStep = database.transaction(() => {
+        claimed = claim?.() ?? true;
+        if (!claimed) {
+          return;
+        }
         if (options.webhookEmitter !== undefined) {
           options.webhookEmitter.enqueue(event);
         }
@@ -494,6 +530,9 @@ export const startWorkerDaemon = (
         }
       });
       commitStep.immediate();
+      if (!claimed) {
+        return;
+      }
       if (options.webhookEmitter !== undefined) {
         triggerWebhookFlush();
       }
@@ -505,13 +544,12 @@ export const startWorkerDaemon = (
     const files = dailyHookFiles(hookStateDir, clock());
     let ingested = 0;
     let errors = 0;
-    for (const filePath of files) {
-      const day = dayFromPath(filePath);
+    for (const file of files) {
       for (const provider of HOOK_PROVIDERS) {
         const result = importHookFile(observations, {
           hostId: options.hostId,
-          key: canonicalHookSourceKey(provider, filePath, day),
-          path: filePath,
+          key: canonicalHookSourceKey(provider, file.path, file.day),
+          path: file.path,
           profileKey: 'default',
           provider,
         });
@@ -525,33 +563,43 @@ export const startWorkerDaemon = (
     return { errors, files: files.length, ingested };
   };
 
-  const maybeRunArmedTeardown = async (
-    conversationId: string,
-    blockServer: string | undefined
-  ): Promise<void> => {
+  const runArmedTeardown = async (conversationId: string): Promise<boolean> => {
     if (getArmedTeardown(options.identity, conversationId) === null) {
-      return;
+      return true;
     }
-    const stopTargetServer = blockServer ?? resolveRexServer();
+    const stopTargetServer =
+      currentManagedBlockForConversation(options.identity, conversationId)
+        ?.server ?? resolveRexServer();
     const stopClient =
       options.stopClient ??
       (stopTargetServer === null
         ? null
         : createRexAgentStopClient(stopTargetServer));
-    if (stopClient !== null) {
-      await executeArmedTeardownIfPending(
-        options.identity,
-        conversationId,
-        stopClient,
-        observations,
-        options.archiver ?? {
-          env: process.env,
-          localHostId: options.hostId,
-          registry: createDefaultProviderArchiveRegistry(process.env),
-        }
-      );
+    if (stopClient === null) {
+      return false;
     }
+    const outcome = await executeArmedTeardownIfPending(
+      options.identity,
+      conversationId,
+      stopClient,
+      observations,
+      options.archiver ?? {
+        env: process.env,
+        localHostId: options.hostId,
+        registry: createDefaultProviderArchiveRegistry(process.env),
+      }
+    );
+    return outcome.isOk();
   };
+  const armedTeardowns = createArmedTeardownRetry({
+    clock,
+    hostId: options.hostId,
+    identity: options.identity,
+    observations,
+    run: runArmedTeardown,
+  });
+
+  const noticeRetry = createNoticeRetry();
 
   const emitNewObservationEvents = async (): Promise<number> => {
     const rows = database
@@ -590,6 +638,27 @@ export const startWorkerDaemon = (
               const proj = observations.getProjection(row.conversation_id);
               return proj.isOk() ? proj.value.completion.completionSeq : null;
             })();
+      // The notice is keyed by this event, so it is written before the cursor
+      // moves past the event: an interrupted tick repeats it without a copy,
+      // and a notice that could not be stored holds the event for the next tick.
+      if (
+        !observeOnly &&
+        row.conversation_id !== null &&
+        (kind === 'session.blocked' || kind === 'session.exited')
+      ) {
+        const notice = notifyParentOfChildTransition(options.identity, inbox, {
+          childConversationId: row.conversation_id,
+          detail:
+            kind === 'session.blocked'
+              ? `Child worker emitted ${row.event_name}`
+              : 'Child worker session ended',
+          eventId: `obs:${row.sequence}`,
+          kind: kind === 'session.blocked' ? 'blocked' : 'exited',
+        });
+        if (noticeRetry.shouldRetry(`obs:${row.sequence}`, notice)) {
+          break;
+        }
+      }
       await emitLifecycle(
         {
           blockId: block?.blockId ?? null,
@@ -616,23 +685,7 @@ export const startWorkerDaemon = (
         row.conversation_id !== null &&
         kind === 'session.turn_stopped'
       ) {
-        await maybeRunArmedTeardown(row.conversation_id, block?.server);
-      }
-
-      if (
-        !observeOnly &&
-        row.conversation_id !== null &&
-        (kind === 'session.blocked' || kind === 'session.exited')
-      ) {
-        notifyParentOfChildTransition(options.identity, inbox, {
-          childConversationId: row.conversation_id,
-          detail:
-            kind === 'session.blocked'
-              ? `Child worker emitted ${row.event_name}`
-              : 'Child worker session ended',
-          eventId: `obs:${row.sequence}`,
-          kind: kind === 'session.blocked' ? 'blocked' : 'exited',
-        });
+        await armedTeardowns.attempt(row.conversation_id);
       }
     }
     return emitted;
@@ -678,6 +731,69 @@ export const startWorkerDaemon = (
     return count;
   };
 
+  /** Why the recipient's pane cannot take a message now; null when it can. */
+  const paneHoldsDelivery = (
+    block: Readonly<{ blockId: string; server: string; sessionId: string }>,
+    nowMs: number
+  ): 'draft_wait' | 'probe_failure' | null => {
+    let probe: { attached: boolean; screenTail: string | null };
+    try {
+      probe = screenProbe(block.server, block.blockId, block.sessionId);
+    } catch {
+      return 'probe_failure';
+    }
+    const decision = draftWaitGuard.evaluate({
+      attached: probe.attached,
+      blockId: block.blockId,
+      nowMs,
+      screenTail: probe.screenTail,
+    });
+    return decision.allow ? null : 'draft_wait';
+  };
+
+  /** Delivers one message and settles its place in the order; true when it was accepted. */
+  const deliverPending = async (
+    row: PendingDeliveryRow,
+    blockId: string | null,
+    order: DeliveryTick
+  ): Promise<boolean> => {
+    const attempt = await deliverCodexMessage({
+      codexPath: options.codexPath,
+      idempotencyKey: `daemon-auto:${row.id}`,
+      inbox,
+      localHostId: options.hostId,
+      messageId: row.id,
+      submit: options.submitCodexQueue,
+    });
+    if (attempt.isErr() && isTransientStoreError(attempt.error)) {
+      // The next tick asks the store again. A message whose submission had
+      // already begun is no longer pending then, so it is never sent twice.
+      order.holdBack(row, 'store_failure');
+      return false;
+    }
+    order.done(row);
+    if (attempt.isErr() || attempt.value.status !== 'accepted_pending') {
+      return false;
+    }
+    await emitLifecycle({
+      blockId,
+      completionSeq: null,
+      conversationId: row.recipient_actor_id,
+      correlationId: row.id,
+      detail: {
+        attemptId: attempt.value.id,
+        messageId: row.id,
+        status: attempt.value.status,
+      },
+      eventId: `deliver:${attempt.value.id}`,
+      hostId: options.hostId,
+      kind: 'message.delivered',
+      occurredAt: clock().toISOString(),
+      provider: 'codex',
+    });
+    return true;
+  };
+
   const autoDeliverPending = async (): Promise<{
     delivered: number;
     deferred: number;
@@ -685,54 +801,21 @@ export const startWorkerDaemon = (
     probeFailures: number;
   }> => {
     // Hosted work has a separate grant check and recovery owner, including after a rejected attempt.
-    const hostedOwned = database
-      .query(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_local_correspondence'"
-      )
-      .get()
-      ? "AND NOT EXISTS (SELECT 1 FROM hosted_local_correspondence h WHERE json_extract(h.admission, '$.localMessageId') = m.id)"
-      : '';
-    const pending = database
-      .query<PendingDeliveryRow, [string]>(
-        `SELECT m.id, m.sender_actor_id, m.recipient_actor_id, m.recipient_native_conversation_id
-         FROM inbox_messages m
-         JOIN runtime_bindings rb
-           ON rb.conversation_id = m.recipient_actor_id
-          AND rb.ended_at IS NULL
-          AND rb.authority = 'manage'
-          AND (
-            m.recipient_binding_generation IS NULL
-            OR rb.generation = m.recipient_binding_generation
-          )
-         WHERE m.host_id = ?
-           AND m.activation = 'request_delivery'
-           AND m.recipient_provider = 'codex'
-           AND m.recipient_profile_key = 'default'
-           ${hostedOwned}
-           AND NOT EXISTS (
-             SELECT 1 FROM conversations c
-             WHERE c.id = m.recipient_actor_id AND c.archived_at IS NOT NULL
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM inbox_delivery_attempts a
-             WHERE a.message_id = m.id
-               AND (
-                 a.status IN ('reserved', 'submitting', 'accepted_pending', 'unknown')
-                 OR (
-                   a.attempt_scope = 'codex-native-queue'
-                   AND a.idempotency_key = 'daemon-auto:' || m.id
-                 )
-               )
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM inbox_message_facts f
-             WHERE f.message_id = m.id
-               AND f.fact_type IN ('read', 'ack', 'reply')
-           )
-         ORDER BY m.created_at ASC, m.id ASC
-         LIMIT 200`
-      )
-      .all(options.hostId);
+    const hostedOwned =
+      database
+        .query(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_local_correspondence'"
+        )
+        .get() !== null;
+    const pendingPage = database.query<
+      PendingDeliveryRow,
+      [string, string, string]
+    >(
+      pendingDeliveryPageSql({
+        excludeHostedOwned: hostedOwned,
+        pageSize: AUTO_DELIVERY_PAGE_SIZE,
+      })
+    );
 
     let delivered = 0;
     let deferred = 0;
@@ -740,74 +823,74 @@ export const startWorkerDaemon = (
     let probeFailures = 0;
     const nowMs = clock().getTime();
 
-    for (const row of pending) {
-      if (delivered + deferred >= 50) {
+    // Held rows (unapproved sender, no queue thread id) get no attempt, so a
+    // fixed window of the oldest rows could hide every newer deliverable one.
+    // Page past them, and resume from the cursor when a tick runs out of pages.
+    let cursor = deliveryScanCursor ?? { createdAt: '', id: '' };
+    let reachedEnd = false;
+    const pending: PendingDeliveryRow[] = [];
+    for (let page = 0; page < AUTO_DELIVERY_PAGES_PER_TICK; page += 1) {
+      const rows = pendingPage.all(options.hostId, cursor.createdAt, cursor.id);
+      const last = rows.at(-1);
+      if (last === undefined) {
+        reachedEnd = true;
         break;
       }
-      if (!isCodexQueueThreadId(row.recipient_native_conversation_id)) {
-        continue;
+      cursor = { createdAt: last.created_at, id: last.id };
+      for (const row of rows) {
+        if (
+          isCodexQueueThreadId(row.recipient_native_conversation_id) &&
+          isApprovedAutoDeliverySender(
+            row.sender_actor_id,
+            row.recipient_actor_id
+          )
+        ) {
+          pending.push(row);
+        }
       }
-      if (
-        !isApprovedAutoDeliverySender(
-          row.sender_actor_id,
-          row.recipient_actor_id
-        )
-      ) {
+      if (pending.length >= AUTO_DELIVERY_BUDGET_PER_TICK) {
+        const lastTaken = pending[AUTO_DELIVERY_BUDGET_PER_TICK - 1];
+        if (lastTaken !== undefined) {
+          pending.length = AUTO_DELIVERY_BUDGET_PER_TICK;
+          cursor = { createdAt: lastTaken.created_at, id: lastTaken.id };
+        }
+        break;
+      }
+      if (rows.length < AUTO_DELIVERY_PAGE_SIZE) {
+        reachedEnd = true;
+        break;
+      }
+    }
+    deliveryScanCursor = reachedEnd ? null : cursor;
+
+    const order = heldBackDeliveries.startTick(pending);
+    for (const row of order.rows) {
+      if (order.waitsBehind(row)) {
+        // Not probed: it goes out after the message ahead of it.
         continue;
       }
       const block = currentManagedBlockForConversation(
         options.identity,
         row.recipient_actor_id
       );
-      if (block !== null) {
-        let probe: { attached: boolean; screenTail: string | null };
-        try {
-          probe = screenProbe(block.server, block.blockId, block.sessionId);
-        } catch {
-          probeFailures += 1;
-          continue;
-        }
-        const decision = draftWaitGuard.evaluate({
-          attached: probe.attached,
-          blockId: block.blockId,
-          nowMs,
-          screenTail: probe.screenTail,
-        });
-        if (!decision.allow) {
-          deferred += 1;
-          continue;
-        }
+      const paneHold = block === null ? null : paneHoldsDelivery(block, nowMs);
+      if (paneHold !== null) {
+        probeFailures += paneHold === 'probe_failure' ? 1 : 0;
+        deferred += paneHold === 'draft_wait' ? 1 : 0;
+        order.holdBack(row, paneHold);
+        continue;
       }
-      const attempt = await deliverCodexMessage({
-        codexPath: options.codexPath,
-        idempotencyKey: `daemon-auto:${row.id}`,
-        inbox,
-        localHostId: options.hostId,
-        messageId: row.id,
-        submit: options.submitCodexQueue,
-      });
-      if (attempt.isOk() && attempt.value.status === 'accepted_pending') {
+      if (await deliverPending(row, block?.blockId ?? null, order)) {
         delivered += 1;
-        await emitLifecycle({
-          blockId: block?.blockId ?? null,
-          completionSeq: null,
-          conversationId: row.recipient_actor_id,
-          correlationId: row.id,
-          detail: {
-            attemptId: attempt.value.id,
-            messageId: row.id,
-            status: attempt.value.status,
-          },
-          eventId: `deliver:${attempt.value.id}`,
-          hostId: options.hostId,
-          kind: 'message.delivered',
-          occurredAt: clock().toISOString(),
-          provider: 'codex',
-        });
         emitted += 1;
       }
     }
-    return { deferred, delivered, emitted, probeFailures };
+    return {
+      deferred: deferred + order.waitedOnDrafts(),
+      delivered,
+      emitted,
+      probeFailures,
+    };
   };
 
   const handleRexEvent = async (event: RexEvent): Promise<void> => {
@@ -836,7 +919,7 @@ export const startWorkerDaemon = (
           occurredAt,
           provider: bound?.provider ?? null,
         });
-        if (bound !== null) {
+        if (!observeOnly && bound !== null) {
           notifyParentOfChildTransition(options.identity, inbox, {
             childConversationId: bound.conversationId,
             detail: `Rex program_status reported ${String(state)}`,
@@ -848,6 +931,108 @@ export const startWorkerDaemon = (
     }
   };
 
+  const reportPendingExits = async (trigger: string): Promise<void> => {
+    for (const item of exitReports?.pending() ?? []) {
+      // The block of the launch that closed. The conversation may already run
+      // in another block, whose draft wait is not this exit's to clear.
+      const { blockId } = item;
+      if (blockId !== null) {
+        draftWaitGuard.clearBlock(blockId);
+      }
+      const eventId = `rex-exit:${item.idempotencyKey}:${item.generation}`;
+      // The notice is keyed by this exit, so it is written before the exit is
+      // recorded as reported: an interrupted run repeats it without a copy,
+      // and a notice that could not be stored leaves the exit for the next pass.
+      const notice = notifyParentOfChildTransition(options.identity, inbox, {
+        childConversationId: item.conversationId,
+        detail: `Managed Rex worker closed (${item.state})`,
+        eventId,
+        kind: 'exited',
+      });
+      if (noticeRetry.shouldRetry(eventId, notice)) {
+        continue;
+      }
+      await emitLifecycle(
+        {
+          blockId,
+          completionSeq: null,
+          conversationId: item.conversationId,
+          correlationId: null,
+          detail: {
+            exitCode: item.exitCode,
+            idempotencyKey: item.idempotencyKey,
+            state: item.state,
+            trigger,
+          },
+          eventId,
+          hostId: options.hostId,
+          kind: 'session.exited',
+          occurredAt: clock().toISOString(),
+          provider: null,
+        },
+        undefined,
+        () => exitReports?.claim(item) ?? false
+      );
+    }
+  };
+
+  let exitReporting: Promise<void> = Promise.resolve();
+  /** Reports closed launches from recorded state, one pass at a time. */
+  const reportClosedLaunches = async (trigger: string): Promise<void> => {
+    const previous = exitReporting;
+    const pass = (async (): Promise<void> => {
+      try {
+        await previous;
+      } catch {
+        // That pass's caller saw the failure; this pass starts clean.
+      }
+      await reportPendingExits(trigger);
+    })();
+    exitReporting = pass;
+    await pass;
+  };
+
+  /** Tells the parent and every listener that an armed stop was given up. */
+  const reportRefusedArmedStops = async (): Promise<void> => {
+    for (const arm of listUnreportedRefusedArms(
+      options.identity,
+      options.hostId
+    )) {
+      const eventId = `armed-stop-refused:${arm.conversationId}:${arm.armedAt}`;
+      const message = `Rex refused its armed exit ${arm.exitRefusals} times and it is not sent again; stop the agent again, with force if Rex still refuses`;
+      const notice = notifyParentOfChildTransition(options.identity, inbox, {
+        childConversationId: arm.conversationId,
+        detail: message,
+        eventId,
+        kind: 'blocked',
+      });
+      if (noticeRetry.shouldRetry(eventId, notice)) {
+        continue;
+      }
+      await emitLifecycle(
+        {
+          blockId: arm.expectedBlockId,
+          completionSeq: null,
+          conversationId: arm.conversationId,
+          correlationId: null,
+          detail: {
+            message,
+            refusals: arm.exitRefusals,
+            trigger: 'armed_stop_refused',
+          },
+          eventId,
+          hostId: options.hostId,
+          kind: 'session.blocked',
+          occurredAt: clock().toISOString(),
+          provider: null,
+        },
+        undefined,
+        () => claimRefusedArmReport(options.identity, arm)
+      );
+    }
+  };
+
+  let launchInventory: LaunchInventory | null = null;
   const ensureRexEventStream = (): void => {
     if (
       stopped ||
@@ -860,49 +1045,42 @@ export const startWorkerDaemon = (
     if (server === null) {
       return;
     }
+    const client =
+      options.reconcileClient ?? createRexManagedReconcileClient(server);
+    launchInventory = observeOnly
+      ? null
+      : createLaunchInventory({
+          clock,
+          report: reportClosedLaunches,
+          run: () => {
+            const launches = reconcileManagedLaunches(
+              options.identity,
+              options.hostId,
+              client
+            );
+            return (
+              launches.isOk() &&
+              launches.value.every((launch) => launch.state !== 'unknown')
+            );
+          },
+        });
     rexStream = createRexEventReconciler({
-      client:
-        options.reconcileClient ?? createRexManagedReconcileClient(server),
+      client,
       hostId: options.hostId,
       identity: options.identity,
+      observeOnly,
+      // Whatever closed while no stream was watching shows up in a fresh
+      // inventory. Rex does not say when it starts sending events to a new
+      // stream, so the inventory is taken again at the stream's first event.
+      onConnected: async () => {
+        await launchInventory?.take('stream_connected');
+      },
       onEvent: handleRexEvent,
-      onReconciled: async (trigger, results) => {
-        for (const item of results) {
-          if (item.lifecycleClosed) {
-            const block = currentManagedBlockForConversation(
-              options.identity,
-              item.conversationId
-            );
-            if (block !== null) {
-              draftWaitGuard.clearBlock(block.blockId);
-            }
-            await emitLifecycle({
-              blockId: block?.blockId ?? null,
-              completionSeq: null,
-              conversationId: item.conversationId,
-              correlationId: null,
-              detail: {
-                exitCode: item.exitCode,
-                idempotencyKey: item.idempotencyKey,
-                state: item.state,
-                trigger: trigger.kind,
-              },
-              eventId: `rex-exit:${item.idempotencyKey}:${item.generation}`,
-              hostId: options.hostId,
-              kind: 'session.exited',
-              occurredAt: clock().toISOString(),
-              provider: null,
-            });
-            if (!observeOnly) {
-              notifyParentOfChildTransition(options.identity, inbox, {
-                childConversationId: item.conversationId,
-                detail: `Managed Rex worker closed (${item.state})`,
-                eventId: `rex-exit:${item.idempotencyKey}:${item.generation}`,
-                kind: 'exited',
-              });
-            }
-          }
-        }
+      onFirstLine: async () => {
+        await launchInventory?.take('stream_connected');
+      },
+      onReconciled: async (trigger) => {
+        await reportClosedLaunches(trigger.kind);
       },
       onStateChange: options.onRexStreamState,
       server,
@@ -915,6 +1093,13 @@ export const startWorkerDaemon = (
     const hooks = tailHooks();
     const obsEmitted = await emitNewObservationEvents();
     const repliesObserved = await emitNewReplyEvents();
+    if (!observeOnly) {
+      await armedTeardowns.retryDue();
+      await reportRefusedArmedStops();
+      await launchInventory?.retryDue();
+      // A launch closed by another process is reported from its record.
+      await reportClosedLaunches('launch_record');
+    }
     const delivery = observeOnly
       ? { deferred: 0, delivered: 0, emitted: 0, probeFailures: 0 }
       : await autoDeliverPending();

@@ -39,9 +39,13 @@ explicit. Native-key reads are capped at 20 and report
 `agent.archive` (flat `dispatch archive <id>`) marks a finished agent archived;
 `agent.unarchive` (`dispatch unarchive <id>`) restores it. Both are idempotent
 and report `changed: false` when nothing moved. Archiving refuses an agent with
-a current runtime binding that has not ended, or an Antigravity delivery that
-is mid-load, with `ConflictError`; stop it first, or pass `force`. Archiving an
-agent that is already archived skips that check and only retries provider sync.
+a current runtime binding that has not ended, a managed launch that is still
+pending, or an Antigravity delivery that is mid-load, with `ConflictError`; stop
+it first, or pass `force`. A launch that was interrupted before Rex answered
+stays pending and reconciliation does not close it, so archiving that agent
+needs `force`. The check and the archive share one transaction.
+Archiving an agent that is already archived skips that check and only retries
+provider sync.
 Archive state
 lives on the canonical conversation row (identity migration 10), so native
 histories, keys, aliases, and bindings stay untouched.
@@ -54,7 +58,9 @@ new delivery attempts, and attempts reserved before the archive but not yet
 submitted fail with `ConflictError`. The worker daemon leaves messages for an
 archived recipient out of its delivery scan, hosted correspondence rejects an
 archived target per message (`target_changed`), and a managed launch refuses an
-archived agent until it is unarchived.
+archived agent until it is unarchived. A launch whose agent is force-archived
+while Rex creates the block keeps its receipt and is held for reconciliation
+instead of binding.
 
 Provider-native archive is a separate, best-effort mirror. `src/providers/archive.ts`
 defines the adapter contract and a registry keyed by provider, exposed as the

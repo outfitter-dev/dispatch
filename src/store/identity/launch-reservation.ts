@@ -9,6 +9,26 @@ export type ManagedLaunchReservation = Readonly<{
   hostId: string;
 }>;
 
+const launchesTableExists = (database: Database): boolean =>
+  database
+    .query<{ name: string }, []>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'managed_rex_launches'"
+    )
+    .get() !== null;
+
+/** Whether a managed launch has reserved this conversation and not yet finished. */
+export const hasPendingManagedLaunch = (
+  database: Database,
+  conversationId: string
+): boolean =>
+  launchesTableExists(database) &&
+  database
+    .query<{ present: number }, [string]>(
+      `SELECT 1 AS present FROM managed_rex_launches
+       WHERE conversation_id = ? AND state = 'pending'`
+    )
+    .get(conversationId) !== null;
+
 export const pendingLaunchAllowsBinding = (
   database: Database,
   conversationId: string,
@@ -16,12 +36,7 @@ export const pendingLaunchAllowsBinding = (
   expectedGeneration: number,
   reservation: ManagedLaunchReservation | undefined
 ): boolean => {
-  const table = database
-    .query<{ name: string }, []>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'managed_rex_launches'"
-    )
-    .get();
-  if (table === null) {
+  if (!launchesTableExists(database)) {
     return true;
   }
   const pending = database

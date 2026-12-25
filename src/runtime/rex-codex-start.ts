@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -6,7 +6,11 @@ import { z } from 'zod';
 
 import { registerAgent } from '../admin/store.js';
 import { deliverCodexMessage } from '../delivery/codex.js';
-import { importHookFile } from '../ingress/hook-file.js';
+import { dailyHookFiles } from '../ingress/daily-hook-files.js';
+import {
+  canonicalHookSourceKey,
+  importHookFile,
+} from '../ingress/hook-file.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import { InboxStore } from '../store/inbox/store.js';
 import { ObservationStore } from '../store/observations/store.js';
@@ -279,23 +283,26 @@ const resolveHookStateDir = (): string => {
   return join(stateRoot, 'dispatch-next/hooks');
 };
 
-const importTodaysCodexHooks = (
+/**
+ * Brings the recent Codex hook captures into the observation store so a cold
+ * start can read readiness and reply evidence from them.
+ */
+export const importRecentCodexHooks = (
   observations: ObservationStore,
-  hostId: string
+  hostId: string,
+  hookDir: string = resolveHookStateDir()
 ): void => {
-  const hookDir = resolveHookStateDir();
-  const day = new Date().toISOString().slice(0, 10);
-  const path = join(hookDir, `${day}.jsonl`);
-  if (!existsSync(path)) {
-    return;
+  for (const file of dailyHookFiles(hookDir, new Date())) {
+    importHookFile(observations, {
+      hostId,
+      // The source the worker daemon and waits use, so no reader imports a
+      // capture that another one already stored.
+      key: canonicalHookSourceKey('codex', file.path, file.day),
+      path: file.path,
+      profileKey: 'default',
+      provider: 'codex',
+    });
   }
-  importHookFile(observations, {
-    hostId,
-    key: `cold-start:codex:${day}:${hookDir}`,
-    path,
-    profileKey: 'default',
-    provider: 'codex',
-  });
 };
 
 const ensureColdStartSenderConversation = (
@@ -575,7 +582,7 @@ export const createRexCodexStartClient = (
       const hostId = conversation.isOk() ? conversation.value.hostId : null;
       return waitWithPolling(() => {
         if (hostId !== null) {
-          importTodaysCodexHooks(observations, hostId);
+          importRecentCodexHooks(observations, hostId);
         }
         const reply = readLatestActorReply(
           options.identity,
@@ -683,7 +690,7 @@ export const createRexCodexStartClient = (
           : undefined;
 
       return waitWithPolling(() => {
-        importTodaysCodexHooks(observations, input.workspace.hostId);
+        importRecentCodexHooks(observations, input.workspace.hostId);
         let corroboratedNativeId: string | null = null;
         let isReadyStatus = false;
         try {
