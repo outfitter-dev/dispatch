@@ -13,6 +13,47 @@ export const readDispatchVersion = (): string => {
   }
 };
 
+/** Commands that `bin/cli.ts` handles itself, outside the Trails contract. */
+export const OPERATOR_COMMANDS = [
+  {
+    summary: 'Open the live Dispatch overview & Attention Queue TUI',
+    usage: 'tui [--tab|--here]',
+  },
+  { summary: 'Toggle the floating Rex Dispatch Dashboard', usage: 'dashboard' },
+  {
+    summary: 'Manage the local worker daemon & HTTP MCP (start|stop|status)',
+    usage: 'server <cmd>',
+  },
+  {
+    summary: 'Shortcuts for `dispatch server start --daemon` / `stop`',
+    usage: 'up / down',
+  },
+  {
+    summary: 'Launch a new managed Codex or channel-wired Claude session',
+    usage: 'new <codex|claude>',
+  },
+  {
+    summary: 'Opt-in setup helpers (codex|claude|rex|service)',
+    usage: 'setup <target>',
+  },
+  { summary: 'Run the Claude Code stdio lifecycle channel', usage: 'channel' },
+  { summary: 'Run the stdio operator MCP server', usage: 'mcp' },
+  {
+    summary:
+      'Print the agent usage guide for this installed version (alias: --skill)',
+    usage: 'skill',
+  },
+  {
+    summary:
+      'Show installed and latest CLI versions and outdated sessions (alias: system versions)',
+    usage: 'versions [--refresh]',
+  },
+  {
+    summary: 'Verify Bun, Rex, Codex/Claude, hooks, config, DB, and server',
+    usage: 'doctor',
+  },
+] as const;
+
 export const formatRootHelp = (): string =>
   `${[
     `dispatch v${readDispatchVersion()} — Local & remote agent control plane backed by Rex`,
@@ -20,16 +61,9 @@ export const formatRootHelp = (): string =>
     'Usage: dispatch <command> [options]',
     '',
     'Operator commands:',
-    '  tui [--tab|--here]    Open the live Dispatch overview & Attention Queue TUI',
-    '  dashboard             Toggle the floating Rex Dispatch Dashboard',
-    '  server <cmd>          Manage the local worker daemon & HTTP MCP (start|stop|status)',
-    '  up / down             Shortcuts for `dispatch server start --daemon` / `stop`',
-    '  new <codex|claude>    Launch a new managed Codex or channel-wired Claude session',
-    '  setup <target>        Opt-in setup helpers (codex|claude|rex|service)',
-    '  channel               Run the Claude Code stdio lifecycle channel',
-    '  mcp                   Run the stdio operator MCP server',
-    '  versions [--refresh]  Show installed and latest CLI versions and outdated sessions (alias: system versions)',
-    '  doctor                Verify Bun, Rex, Codex/Claude, hooks, config, DB, and server',
+    ...OPERATOR_COMMANDS.map(
+      ({ summary, usage }) => `  ${usage.padEnd(22)}${summary}`
+    ),
     '',
     'Flat agent verbs (Trails CLI overlays):',
     '  list                  List agents; --include-archived shows archived ones (alias: agent list)',
