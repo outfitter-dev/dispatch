@@ -65,9 +65,19 @@ export class ProviderSyncRepository {
           row !== null &&
           row.lease_expires_at !== null &&
           row.lease_expires_at > this.dependencies.clock();
-        const force =
-          input.force ||
-          (held && row.force === 1 && row.desired_action === input.action);
+        const current = this.archives.getArchive(input.conversationId);
+        if (current.isErr()) {
+          return current;
+        }
+        // A holder is cleared when its call settles, so one that remains with
+        // a pending archive is the same archive, still running or cut off. It
+        // keeps its force; a new or settled archive does not inherit it.
+        const unfinished =
+          row !== null &&
+          row.holder !== null &&
+          row.desired_action === input.action &&
+          current.value.providerArchive?.status === 'pending';
+        const force = input.force || (unfinished && row.force === 1);
         this.database.run(
           `INSERT INTO provider_archive_syncs(conversation_id, desired_action, force)
            VALUES (?, ?, ?)
@@ -76,12 +86,7 @@ export class ProviderSyncRepository {
           [input.conversationId, input.action, force ? 1 : 0]
         );
         if (input.action === 'archive') {
-          // Until an outcome is recorded the archive reads as pending, so a
-          // process that dies during its call leaves it to be retried.
-          const pending = this.archives.recordProviderArchiveSync({
-            conversationId: input.conversationId,
-            outcome: { reason: unfinishedArchiveReason, status: 'pending' },
-          });
+          const pending = this.markPending(input.conversationId);
           if (pending.isErr()) {
             return pending;
           }
@@ -124,6 +129,22 @@ export class ProviderSyncRepository {
           );
         }
         if (row.desired_action !== claim.action) {
+          const current = this.archives.getArchive(conversationId);
+          if (current.isErr()) {
+            return current;
+          }
+          // The late call undid an archive that may already read as synced.
+          // An archive made without provider sync has no state to reopen.
+          if (
+            row.desired_action === 'archive' &&
+            current.value.archivedAt !== null &&
+            current.value.providerArchive !== null
+          ) {
+            const pending = this.markPending(conversationId);
+            if (pending.isErr()) {
+              return pending;
+            }
+          }
           return Trails.Result.ok(
             this.claim(
               conversationId,
@@ -147,6 +168,19 @@ export class ProviderSyncRepository {
         internalError('Could not record provider archive state', error)
       );
     }
+  }
+
+  /**
+   * Until an outcome is recorded the archive reads as pending, so a process
+   * that dies during its call leaves it to be retried.
+   */
+  private markPending(
+    conversationId: string
+  ): ReturnType<ConversationArchiveRepository['recordProviderArchiveSync']> {
+    return this.archives.recordProviderArchiveSync({
+      conversationId,
+      outcome: { reason: unfinishedArchiveReason, status: 'pending' },
+    });
   }
 
   private record(

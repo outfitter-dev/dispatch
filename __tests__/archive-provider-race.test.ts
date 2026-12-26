@@ -344,6 +344,62 @@ describe('provider sync leases', () => {
     ]);
   });
 
+  test('a repair that is cut off leaves the archive to retry', async () => {
+    const context = setup();
+    await context.inSecond('archive');
+    const restore = context.provider.hold('unarchive');
+    void context.inFirst('unarchive');
+    await restore.reached;
+    context.advance(pastLease);
+    await context.inSecond('archive');
+    expect(context.stored().providerArchive?.status).toBe('synced');
+
+    // The late restore lands, and its process dies before the repair writes.
+    const repair = context.provider.hold('archive');
+    restore.release();
+    await repair.reached;
+    expect(context.provider.isArchived()).toBe(false);
+    expect(context.stored().providerArchive?.status).toBe('pending');
+
+    context.advance(pastLease);
+    expect(await context.reconcile()).toMatchObject({ checked: 1, synced: 1 });
+    expect(context.provider.isArchived()).toBe(true);
+  });
+
+  test('a retry keeps the force of the archive that was cut off', async () => {
+    const context = setup();
+    const hold = context.provider.hold('archive');
+    void context.inFirst('archive', { force: true });
+    await hold.reached;
+    context.advance(pastLease);
+    await context.reconcile();
+
+    expect(context.provider.requests.map(({ force }) => force)).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  test('a new or settled archive does not inherit force', async () => {
+    const context = setup();
+    context.provider.fail('archive', 'busy');
+    await context.inSecond('archive', { force: true });
+    await context.reconcile();
+    const hold = context.provider.hold('archive');
+    void context.inFirst('archive', { force: true });
+    await hold.reached;
+    context.advance(pastLease);
+    await context.inSecond('unarchive', { syncProvider: false });
+    await context.inSecond('archive');
+
+    expect(context.provider.requests.map(({ force }) => force)).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+  });
+
   test('a call that outlives its lease does not overwrite the newer outcome', async () => {
     const context = setup();
     const hold = context.provider.hold('archive');
