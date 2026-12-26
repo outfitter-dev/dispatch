@@ -22,8 +22,17 @@ interface Qualifiers {
   provider: Provider | undefined;
 }
 
+const PROVIDERS = [
+  'antigravity',
+  'claude',
+  'codex',
+] as const satisfies readonly Provider[];
+
+/** Names every provider in SQL, so that alias lookups can use their index. */
+export const anyProviderSql = PROVIDERS.map((name) => `'${name}'`).join(', ');
+
 const isProvider = (value: string): value is Provider =>
-  value === 'antigravity' || value === 'claude' || value === 'codex';
+  PROVIDERS.some((name) => name === value);
 
 export const normalizeHostName = (name: string): string =>
   name.trim().toLocaleLowerCase('en-US');
@@ -93,7 +102,10 @@ export const parseAliasReference = (
   });
 };
 
-/** Writes the shortest reference that reads back as the same agent. */
+/**
+ * Writes the shortest reference that reads back as the same agent. Parsing
+ * drops one leading `@`, so a host name that starts with one gets a second.
+ */
 export const formatAliasAddress = (
   input: Readonly<{
     alias: string;
@@ -102,9 +114,11 @@ export const formatAliasAddress = (
     sharedAcrossProviders: boolean;
   }>
 ): string => {
-  const short = `${input.hostName}/${input.alias}`;
-  return input.sharedAcrossProviders ||
-    splitQualifiers(short).hostInput !== input.hostName
-    ? `${input.hostName}/${input.provider}/${input.alias}`
-    : short;
+  const { alias, hostName, provider } = input;
+  const short = `${hostName}/${alias}`;
+  const address =
+    input.sharedAcrossProviders || splitQualifiers(short).hostInput !== hostName
+      ? `${hostName}/${provider}/${alias}`
+      : short;
+  return address.startsWith('@') ? `@${address}` : address;
 };

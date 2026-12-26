@@ -108,7 +108,15 @@ describe('host-qualified agent references', () => {
 });
 
 describe('displayed addresses', () => {
-  const names = ['Mini', 'rack/two', 'codex', 'rack/claude', 'rs_host'];
+  const names = [
+    'Mini',
+    'rack/two',
+    'codex',
+    'rack/claude',
+    'rs_host',
+    '@elsewhere',
+    '@codex',
+  ];
 
   test.each(names)('read back as the same agent on host %s', (name) => {
     const hostId = hostNamed(name);
@@ -246,6 +254,18 @@ describe('surfaces', () => {
           .agents.map(({ label }) => label)
           .toSorted()
       ).toEqual(['mini/reviewer', 'studio/reviewer']);
+    } finally {
+      source.close();
+    }
+  });
+
+  test('keep the alias in a dashboard label when the host name is long', () => {
+    enroll(hostNamed('a-very-long-host-name-in-a-rack'), 'codex', 'reviewer');
+    const source = createDashboardDataSource({ dbPath });
+    try {
+      expect(source.loadSnapshot().agents[0]?.label).toBe(
+        'a-very-long-host-na…/reviewer'
+      );
     } finally {
       source.close();
     }

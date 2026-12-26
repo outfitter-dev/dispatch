@@ -7,7 +7,11 @@ import { internalError, isUniqueConstraintError } from './errors.js';
 import { normalizeAlias } from './ids.js';
 import type { ConversationRow } from './records.js';
 import { conversationFromRow } from './records.js';
-import { formatAliasAddress, parseAliasReference } from './references.js';
+import {
+  anyProviderSql,
+  formatAliasAddress,
+  parseAliasReference,
+} from './references.js';
 import type { NormalizedAlias } from './references.js';
 import type {
   Conversation,
@@ -153,6 +157,7 @@ export class AliasRepository {
            EXISTS (
              SELECT 1 FROM aliases other
              WHERE other.host_id = a.host_id AND other.alias_norm = a.alias_norm
+               AND other.provider IN (${anyProviderSql})
                AND other.provider <> a.provider
            ) AS shared
          FROM aliases a JOIN hosts h ON h.id = a.host_id
@@ -206,8 +211,9 @@ export class AliasRepository {
         `${joinedConversationSelect}
          JOIN aliases a ON c.id = a.conversation_id
          WHERE a.alias_norm = $alias
-           AND ($host IS NULL OR a.host_id = $host)
-           AND ($provider IS NULL OR a.provider = $provider)
+           AND a.host_id IN (SELECT id FROM hosts WHERE id = ifnull($host, id))
+           AND a.provider IN (${anyProviderSql})
+           AND a.provider = ifnull($provider, a.provider)
          ORDER BY c.host_id, c.provider`
       )
       .all({ alias, host: hostId ?? null, provider: provider ?? null });

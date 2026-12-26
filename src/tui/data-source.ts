@@ -233,10 +233,19 @@ const resolveHostWorkspace = (
   return owned.isOk() ? owned.value : null;
 };
 
+const LABEL_HOST_CHARACTERS = 20;
+
 const shortLabel = (agent: AgentReadModel): string => {
   const [named] = agent.addresses;
   if (named !== undefined) {
-    return named.address;
+    // The roster cuts the end of a label, where the alias is.
+    const host = [...agent.hostName];
+    return host.length > LABEL_HOST_CHARACTERS
+      ? named.address.replace(
+          agent.hostName,
+          () => `${host.slice(0, LABEL_HOST_CHARACTERS - 1).join('')}…`
+        )
+      : named.address;
   }
   const nativeId = agent.nativeKeys[0]?.nativeConversationId;
   const suffix =
