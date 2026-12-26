@@ -263,6 +263,10 @@ const checkAlias = (
   if (request.alias === undefined) {
     return Trails.Result.ok();
   }
+  const alias = normalizeAlias(request.alias);
+  if (alias.isErr()) {
+    return alias;
+  }
   const holder = identity.resolveConversation({
     hostId: request.hostId,
     provider: 'codex',

@@ -48,6 +48,8 @@ const conversationFromRow = (row: ConversationRow): Conversation => ({
   provider: row.provider,
 });
 
+const addressLimit = 20;
+
 const deliveryRoutes = {
   antigravity: 'antigravity-acp',
   claude: 'experimental-claude-channel',
@@ -335,6 +337,7 @@ export class InspectionReader {
         return projection;
       }
       return Trails.Result.ok({
+        addresses: [...this.identity.addresses(conversation.id, addressLimit)],
         capabilities: {
           delivery: {
             readiness: 'requires-preflight',
@@ -346,6 +349,8 @@ export class InspectionReader {
         },
         ...conversation,
         ...archive.value,
+        hostName:
+          this.identity.hostName(conversation.hostId) ?? conversation.hostId,
         nativeKeys: publicNativeKeys,
         nativeKeysTruncated,
         observation,

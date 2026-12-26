@@ -7,6 +7,7 @@ import { internalError, isUniqueConstraintError } from './errors.js';
 import { validateIdentityId } from './ids.js';
 import type { HostRow } from './records.js';
 import { hostFromRow } from './records.js';
+import { normalizeHostName } from './references.js';
 import type { IdentityStoreDependencies, Host } from './types.js';
 
 export class HostRepository {
@@ -26,7 +27,7 @@ export class HostRepository {
     if (name.length === 0 || name.length > 80) {
       return Trails.Result.err(new Trails.ValidationError('Invalid host name'));
     }
-    const normalized = name.toLocaleLowerCase('en-US');
+    const normalized = normalizeHostName(name);
     if (input.id !== undefined) {
       const valid = validateIdentityId(input.id, 'ho');
       if (valid.isErr()) {
@@ -99,6 +100,10 @@ export class HostRepository {
         )
         .get(id) !== null
     );
+  }
+
+  nameOf(id: string): string | null {
+    return this.findById(id)?.name ?? null;
   }
 
   private findByName(name: string): HostRow | null {

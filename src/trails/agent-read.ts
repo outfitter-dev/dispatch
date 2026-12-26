@@ -1,6 +1,10 @@
 import { Result, trail } from '@ontrails/core';
 import { z } from 'zod';
 
+import {
+  agentReferenceSchema,
+  resolveAgentReference,
+} from '../inspection/agent-reference.js';
 import { comparableLaunch } from '../inspection/cli-versions.js';
 import { boundedCursorSchema } from '../inspection/cursor.js';
 import { InspectionReader } from '../inspection/reader.js';
@@ -78,7 +82,7 @@ export const agentList = trail('agent.list', {
 
 export const agentShow = trail('agent.show', {
   description:
-    'Show one exact local agent identity, native scope, binding, and observation state',
+    'Show one local agent, found by ID or alias: its identity, native scope, binding, and observation state',
   examples: [
     {
       error: 'NotFoundError',
@@ -94,7 +98,14 @@ export const agentShow = trail('agent.show', {
     if (reader.isErr()) {
       return Result.err(reader.error);
     }
-    const shown = reader.value.showAgent(input.id);
+    const id = resolveAgentReference(
+      identityStoreResource.from(context),
+      input.id
+    );
+    if (id.isErr()) {
+      return Result.err(id.error);
+    }
+    const shown = reader.value.showAgent(id.value);
     if (shown.isErr()) {
       return Result.err(shown.error);
     }
@@ -120,10 +131,7 @@ export const agentShow = trail('agent.show', {
     });
   },
   input: z.object({
-    id: z
-      .string()
-      .regex(/^rs_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
-      .describe('Exact canonical agent conversation ID'),
+    id: agentReferenceSchema,
   }),
   intent: 'read',
   output: agentShowOutputSchema,

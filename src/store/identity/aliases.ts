@@ -7,6 +7,12 @@ import { internalError, isUniqueConstraintError } from './errors.js';
 import { normalizeAlias } from './ids.js';
 import type { ConversationRow } from './records.js';
 import { conversationFromRow } from './records.js';
+import {
+  anyProviderSql,
+  formatAliasAddress,
+  parseAliasReference,
+} from './references.js';
+import type { NormalizedAlias } from './references.js';
 import type {
   Conversation,
   IdentityStoreDependencies,
@@ -14,16 +20,20 @@ import type {
   ResolveConversationInput,
 } from './types.js';
 
-export interface NormalizedAlias {
-  display: string;
-  normalized: string;
+interface AliasAddressRow {
+  alias_display: string;
+  host_name: string;
+  provider: Provider;
+  shared: number;
 }
+
+export type AliasAddresses = readonly Readonly<{
+  address: string;
+  alias: string;
+}>[];
 
 const joinedConversationSelect =
   'SELECT c.id, c.host_id, c.provider, c.parent_id, c.created_at FROM conversations c';
-
-const isProvider = (value: string): value is Provider =>
-  value === 'antigravity' || value === 'claude' || value === 'codex';
 
 const resolveOne = (
   rows: ConversationRow[]
@@ -35,45 +45,15 @@ const resolveOne = (
   }
   if (rows.length > 1) {
     return Trails.Result.err(
-      new Trails.AmbiguousError('Conversation reference is ambiguous')
+      new Trails.AmbiguousError(
+        'Conversation reference is ambiguous; name the host and provider, as in <host>/<provider>/<alias>'
+      )
     );
   }
   const [row] = rows;
   return row === undefined
     ? Trails.Result.err(new Trails.NotFoundError('Conversation not found'))
     : Trails.Result.ok(conversationFromRow(row));
-};
-
-const parseReference = (
-  reference: string,
-  requestedProvider: Provider | undefined
-): Trails.Result<
-  { alias: NormalizedAlias; provider: Provider | undefined },
-  IdentityStoreError
-> => {
-  const raw = reference.trim().replace(/^@/, '');
-  const separator = raw.indexOf('/');
-  const qualifier = separator === -1 ? '' : raw.slice(0, separator);
-  const qualifiedProvider = isProvider(qualifier) ? qualifier : undefined;
-  if (
-    requestedProvider !== undefined &&
-    qualifiedProvider !== undefined &&
-    requestedProvider !== qualifiedProvider
-  ) {
-    return Trails.Result.err(
-      new Trails.ConflictError('Provider qualifier does not match request')
-    );
-  }
-  const aliasInput =
-    qualifiedProvider === undefined ? raw : raw.slice(separator + 1);
-  const alias = normalizeAlias(aliasInput);
-  if (alias.isErr()) {
-    return alias;
-  }
-  return Trails.Result.ok({
-    alias: alias.value,
-    provider: requestedProvider ?? qualifiedProvider,
-  });
 };
 
 export const prepareAlias = (
@@ -149,22 +129,51 @@ export class AliasRepository {
   resolve(
     input: ResolveConversationInput
   ): Trails.Result<Conversation, IdentityStoreError> {
-    const parsed = parseReference(input.reference, input.provider);
+    const parsed = parseAliasReference(input.reference, input.provider);
     if (parsed.isErr()) {
       return parsed;
     }
+    const { alias, hostName, provider } = parsed.value;
     try {
-      const rows = this.rows(
-        input.hostId,
-        parsed.value.alias.normalized,
-        parsed.value.provider
-      );
-      return resolveOne(rows);
+      const hostId =
+        hostName === undefined ? input.hostId : this.hostIdOf(hostName);
+      return hostId === null
+        ? Trails.Result.err(
+            new Trails.NotFoundError('No registered host has that name')
+          )
+        : resolveOne(this.rows(hostId, alias.normalized, provider));
     } catch (error) {
       return Trails.Result.err(
         internalError('Could not resolve conversation alias', error)
       );
     }
+  }
+
+  /** The references an operator can use for a conversation, newest first. */
+  addresses(conversationId: string, limit: number): AliasAddresses {
+    const rows = this.database
+      .query<AliasAddressRow, [string, number]>(
+        `SELECT a.alias_display, a.provider, h.name AS host_name,
+           EXISTS (
+             SELECT 1 FROM aliases other
+             WHERE other.host_id = a.host_id AND other.alias_norm = a.alias_norm
+               AND other.provider IN (${anyProviderSql})
+               AND other.provider <> a.provider
+           ) AS shared
+         FROM aliases a JOIN hosts h ON h.id = a.host_id
+         WHERE a.conversation_id = ?
+         ORDER BY a.created_at DESC, a.rowid DESC LIMIT ?`
+      )
+      .all(conversationId, limit);
+    return rows.map((row) => ({
+      address: formatAliasAddress({
+        alias: row.alias_display,
+        hostName: row.host_name,
+        provider: row.provider,
+        sharedAcrossProviders: row.shared === 1,
+      }),
+      alias: row.alias_display,
+    }));
   }
 
   ownerExists(
@@ -178,26 +187,36 @@ export class AliasRepository {
     );
   }
 
+  private hostIdOf(name: string): string | null {
+    return (
+      this.database
+        .query<{ id: string }, [string]>(
+          'SELECT id FROM hosts WHERE name_norm = ?'
+        )
+        .get(name)?.id ?? null
+    );
+  }
+
+  /** Without a host, looks at every host, so a shared alias is ambiguous. */
   private rows(
-    hostId: string,
+    hostId: string | undefined,
     alias: string,
     provider: Provider | undefined
   ): ConversationRow[] {
-    return provider === undefined
-      ? this.database
-          .query<ConversationRow, [string, string]>(
-            `${joinedConversationSelect}
-             JOIN aliases a ON c.id = a.conversation_id
-             WHERE a.host_id = ? AND a.alias_norm = ? ORDER BY c.provider`
-          )
-          .all(hostId, alias)
-      : this.database
-          .query<ConversationRow, [string, Provider, string]>(
-            `${joinedConversationSelect}
-             JOIN aliases a ON c.id = a.conversation_id
-             WHERE a.host_id = ? AND a.provider = ? AND a.alias_norm = ?`
-          )
-          .all(hostId, provider, alias);
+    return this.database
+      .query<
+        ConversationRow,
+        { alias: string; host: string | null; provider: Provider | null }
+      >(
+        `${joinedConversationSelect}
+         JOIN aliases a ON c.id = a.conversation_id
+         WHERE a.alias_norm = $alias
+           AND a.host_id IN (SELECT id FROM hosts WHERE id = ifnull($host, id))
+           AND a.provider IN (${anyProviderSql})
+           AND a.provider = ifnull($provider, a.provider)
+         ORDER BY c.host_id, c.provider`
+      )
+      .all({ alias, host: hostId ?? null, provider: provider ?? null });
   }
 
   private findOwner(

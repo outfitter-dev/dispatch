@@ -166,6 +166,11 @@
             "agents": {
               "items": {
                 "properties": {
+                  "addresses": {
+                    "description": "Up to 20 aliases of this agent, newest first. An address finds the agent; the canonical ID identifies it",
+                    "items": {"properties":{"address":{"description":"Host-qualified reference, as in <host>/<alias>","type":"string"},"alias":{"type":"string"}},"required":["address","alias"],"type":"object"},
+                    "type": "array"
+                  },
                   "archiveReason": {"anyOf":[{"type":"string"},{"type":"null"}]},
                   "archivedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
                   "capabilities": {
@@ -182,6 +187,7 @@
                   },
                   "createdAt": {"type":"string"},
                   "hostId": {"type":"string"},
+                  "hostName": {"type":"string"},
                   "id": {"type":"string"},
                   "nativeKeys": {"items":{"properties":{"nativeConversationId":{"type":"string"},"profileKey":{"type":"string"}},"required":["nativeConversationId","profileKey"],"type":"object"},"type":"array"},
                   "nativeKeysTruncated": {"type":"boolean"},
@@ -260,7 +266,7 @@
                   },
                   "runtimeBindingAvailability": {"enum":["absent","persisted-unverified"],"type":"string"}
                 },
-                "required": ["archiveReason","archivedAt","capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
+                "required": ["addresses","archiveReason","archivedAt","capabilities","createdAt","hostId","hostName","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
                 "type": "object"
               },
               "type": "array"
@@ -342,18 +348,23 @@
       },
       {
         "cli": {"path":["agent","show"],"routes":[{"kind":"canonical","path":["agent","show"],"source":"derived","target":"agent.show"},{"kind":"alias","path":["get"],"source":"surface","target":"agent.show"}]},
-        "description": "Show one exact local agent identity, native scope, binding, and observation state",
+        "description": "Show one local agent, found by ID or alias: its identity, native scope, binding, and observation state",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"id":"rs_00000000000000000000000001"},"kind":"error","name":"Unknown agent","provenance":{"source":"trail.examples"}}],
         "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"agent.show","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "agent.show",
-        "input": {"properties":{"id":{"description":"Exact canonical agent conversation ID","type":"string"}},"required":["id"],"type":"object"},
+        "input": {"properties":{"id":{"description":"Agent to read: canonical rs_ ID, a unique prefix of it, or an alias. Write <host>/<alias>, or <host>/<provider>/<alias> when providers share the alias","type":"string"}},"required":["id"],"type":"object"},
         "intent": "read",
         "kind": "trail",
         "output": {
           "properties": {
             "agent": {
               "properties": {
+                "addresses": {
+                  "description": "Up to 20 aliases of this agent, newest first. An address finds the agent; the canonical ID identifies it",
+                  "items": {"properties":{"address":{"description":"Host-qualified reference, as in <host>/<alias>","type":"string"},"alias":{"type":"string"}},"required":["address","alias"],"type":"object"},
+                  "type": "array"
+                },
                 "archiveReason": {"anyOf":[{"type":"string"},{"type":"null"}]},
                 "archivedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
                 "capabilities": {
@@ -370,6 +381,7 @@
                 },
                 "createdAt": {"type":"string"},
                 "hostId": {"type":"string"},
+                "hostName": {"type":"string"},
                 "id": {"type":"string"},
                 "nativeKeys": {"items":{"properties":{"nativeConversationId":{"type":"string"},"profileKey":{"type":"string"}},"required":["nativeConversationId","profileKey"],"type":"object"},"type":"array"},
                 "nativeKeysTruncated": {"type":"boolean"},
@@ -448,7 +460,7 @@
                 },
                 "runtimeBindingAvailability": {"enum":["absent","persisted-unverified"],"type":"string"}
               },
-              "required": ["archiveReason","archivedAt","capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
+              "required": ["addresses","archiveReason","archivedAt","capabilities","createdAt","hostId","hostName","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
               "type": "object"
             },
             "cliVersion": {
@@ -616,14 +628,14 @@
       {"exampleCount":0,"id":"cli.versions","kind":"resource","surfaces":[]},
       {
         "cli": {"path":["event","list"],"routes":[{"kind":"canonical","path":["event","list"],"source":"derived","target":"event.list"}]},
-        "description": "List a bounded fixed-snapshot event timeline for one exact local agent",
+        "description": "List a bounded fixed-snapshot event timeline for one local agent, found by ID or alias",
         "exampleCount": 1,
         "examples": [{"error":"NotFoundError","input":{"agentId":"rs_00000000000000000000000001"},"kind":"error","name":"Unknown agent timeline","provenance":{"source":"trail.examples"}}],
         "forces": [{"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:read\"]}","id":"event.list","kind":"trail","severity":"breaking","source":"trails compile --force"}],
         "id": "event.list",
         "input": {
           "properties": {
-            "agentId": {"description":"Exact canonical agent conversation ID","type":"string"},
+            "agentId": {"description":"Agent to read: canonical rs_ ID, a unique prefix of it, or an alias. Write <host>/<alias>, or <host>/<provider>/<alias> when providers share the alias","type":"string"},
             "cursor": {"description":"Opaque continuation cursor from the preceding timeline page","type":"string"},
             "limit": {"default":100,"description":"Maximum timeline events to return, from 1 through 200","type":"number"}
           },
@@ -677,7 +689,7 @@
           "properties": {
             "afterCompletionSeq": {"description":"Require completion_seq strictly greater than this value when matching done","type":"number"},
             "afterEventId": {"description":"Lifecycle stream cursor (e.g. \"obs:12,reply:3\") when waiting across all workers without agentId","type":"string"},
-            "agentId": {"description":"Exact canonical agent conversation ID (or parent ID with children); omit to stream global lifecycle events","type":"string"},
+            "agentId": {"description":"Agent to wait for (or the parent with children): canonical ID, unique ID prefix, or alias, as in <host>/<alias>; omit to stream global lifecycle events","type":"string"},
             "children": {"description":"Wait on owned child workers of agentId (all or any)","enum":["all","any"],"type":"string"},
             "includeScreen": {"default":false,"description":"Explicitly capture com.superlogical.terminal.format debug screen output on return","type":"boolean"},
             "includeTranscript": {"default":false,"description":"Opt-in bounded read of the last assistant turn from transcript_path on return","type":"boolean"},
@@ -1116,7 +1128,7 @@
             "idempotencyKey": {"description":"Stable idempotency key for this actor and operation","type":"string"},
             "operatorReference": {"description":"Bounded local operator evidence reference","type":"string"},
             "recipientProvider": {"description":"Provider discriminator when the recipient reference is ambiguous","enum":["antigravity","claude","codex"],"type":"string"},
-            "recipientReference": {"description":"Recipient canonical logical ID, unique logical ID prefix, or alias in the sender host","type":"string"}
+            "recipientReference": {"description":"Recipient canonical logical ID, unique logical ID prefix, or alias in the sender host. <host>/<alias> also works and must name the sender host","type":"string"}
           },
           "required": ["actorId","operatorReference","body","idempotencyKey","recipientReference"],
           "type": "object"
@@ -2498,6 +2510,11 @@
               "agents": {
                 "items": {
                   "properties": {
+                    "addresses": {
+                      "description": "Up to 20 aliases of this agent, newest first. An address finds the agent; the canonical ID identifies it",
+                      "items": {"properties":{"address":{"description":"Host-qualified reference, as in <host>/<alias>","type":"string"},"alias":{"type":"string"}},"required":["address","alias"],"type":"object"},
+                      "type": "array"
+                    },
                     "archiveReason": {"anyOf":[{"type":"string"},{"type":"null"}]},
                     "archivedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
                     "capabilities": {
@@ -2514,6 +2531,7 @@
                     },
                     "createdAt": {"type":"string"},
                     "hostId": {"type":"string"},
+                    "hostName": {"type":"string"},
                     "id": {"type":"string"},
                     "nativeKeys": {"items":{"properties":{"nativeConversationId":{"type":"string"},"profileKey":{"type":"string"}},"required":["nativeConversationId","profileKey"],"type":"object"},"type":"array"},
                     "nativeKeysTruncated": {"type":"boolean"},
@@ -2592,7 +2610,7 @@
                     },
                     "runtimeBindingAvailability": {"enum":["absent","persisted-unverified"],"type":"string"}
                   },
-                  "required": ["archiveReason","archivedAt","capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
+                  "required": ["addresses","archiveReason","archivedAt","capabilities","createdAt","hostId","hostName","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
                   "type": "object"
                 },
                 "type": "array"
@@ -2606,15 +2624,20 @@
           "trailId": "agent.list"
         },
         {
-          "description": "Show one exact local agent identity, native scope, binding, and observation state",
+          "description": "Show one local agent, found by ID or alias: its identity, native scope, binding, and observation state",
           "exportName": "agentShow",
-          "input": {"properties":{"id":{"description":"Exact canonical agent conversation ID","type":"string"}},"required":["id"],"type":"object"},
+          "input": {"properties":{"id":{"description":"Agent to read: canonical rs_ ID, a unique prefix of it, or an alias. Write <host>/<alias>, or <host>/<provider>/<alias> when providers share the alias","type":"string"}},"required":["id"],"type":"object"},
           "intent": "read",
           "nameSource": "derived",
           "output": {
             "properties": {
               "agent": {
                 "properties": {
+                  "addresses": {
+                    "description": "Up to 20 aliases of this agent, newest first. An address finds the agent; the canonical ID identifies it",
+                    "items": {"properties":{"address":{"description":"Host-qualified reference, as in <host>/<alias>","type":"string"},"alias":{"type":"string"}},"required":["address","alias"],"type":"object"},
+                    "type": "array"
+                  },
                   "archiveReason": {"anyOf":[{"type":"string"},{"type":"null"}]},
                   "archivedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
                   "capabilities": {
@@ -2631,6 +2654,7 @@
                   },
                   "createdAt": {"type":"string"},
                   "hostId": {"type":"string"},
+                  "hostName": {"type":"string"},
                   "id": {"type":"string"},
                   "nativeKeys": {"items":{"properties":{"nativeConversationId":{"type":"string"},"profileKey":{"type":"string"}},"required":["nativeConversationId","profileKey"],"type":"object"},"type":"array"},
                   "nativeKeysTruncated": {"type":"boolean"},
@@ -2709,7 +2733,7 @@
                   },
                   "runtimeBindingAvailability": {"enum":["absent","persisted-unverified"],"type":"string"}
                 },
-                "required": ["archiveReason","archivedAt","capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
+                "required": ["addresses","archiveReason","archivedAt","capabilities","createdAt","hostId","hostName","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
                 "type": "object"
               },
               "cliVersion": {
@@ -2856,11 +2880,11 @@
           "trailId": "attempt.show"
         },
         {
-          "description": "List a bounded fixed-snapshot event timeline for one exact local agent",
+          "description": "List a bounded fixed-snapshot event timeline for one local agent, found by ID or alias",
           "exportName": "eventList",
           "input": {
             "properties": {
-              "agentId": {"description":"Exact canonical agent conversation ID","type":"string"},
+              "agentId": {"description":"Agent to read: canonical rs_ ID, a unique prefix of it, or an alias. Write <host>/<alias>, or <host>/<provider>/<alias> when providers share the alias","type":"string"},
               "cursor": {"description":"Opaque continuation cursor from the preceding timeline page","type":"string"},
               "limit": {"default":100,"description":"Maximum timeline events to return, from 1 through 200","type":"number"}
             },
@@ -2909,7 +2933,7 @@
             "properties": {
               "afterCompletionSeq": {"description":"Require completion_seq strictly greater than this value when matching done","type":"number"},
               "afterEventId": {"description":"Lifecycle stream cursor (e.g. \"obs:12,reply:3\") when waiting across all workers without agentId","type":"string"},
-              "agentId": {"description":"Exact canonical agent conversation ID (or parent ID with children); omit to stream global lifecycle events","type":"string"},
+              "agentId": {"description":"Agent to wait for (or the parent with children): canonical ID, unique ID prefix, or alias, as in <host>/<alias>; omit to stream global lifecycle events","type":"string"},
               "children": {"description":"Wait on owned child workers of agentId (all or any)","enum":["all","any"],"type":"string"},
               "includeScreen": {"default":false,"description":"Explicitly capture com.superlogical.terminal.format debug screen output on return","type":"boolean"},
               "includeTranscript": {"default":false,"description":"Opt-in bounded read of the last assistant turn from transcript_path on return","type":"boolean"},
@@ -3209,7 +3233,7 @@
               "idempotencyKey": {"description":"Stable idempotency key for this actor and operation","type":"string"},
               "operatorReference": {"description":"Bounded local operator evidence reference","type":"string"},
               "recipientProvider": {"description":"Provider discriminator when the recipient reference is ambiguous","enum":["antigravity","claude","codex"],"type":"string"},
-              "recipientReference": {"description":"Recipient canonical logical ID, unique logical ID prefix, or alias in the sender host","type":"string"}
+              "recipientReference": {"description":"Recipient canonical logical ID, unique logical ID prefix, or alias in the sender host. <host>/<alias> also works and must name the sender host","type":"string"}
             },
             "required": ["actorId","operatorReference","body","idempotencyKey","recipientReference"],
             "type": "object"
@@ -3425,6 +3449,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "3261ab25fb72accb444d6383f4efe4438b3e642c95413e94c648dd0f3650b5ec",
+  "topoGraphHash": "a886fabf105001f46febfa73027e3a191df787b64e99053bf6c759239bd53c7f",
   "version": 5
 }

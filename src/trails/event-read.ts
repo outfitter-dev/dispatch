@@ -1,6 +1,10 @@
 import { Result, trail } from '@ontrails/core';
 import { z } from 'zod';
 
+import {
+  agentReferenceSchema,
+  resolveAgentReference,
+} from '../inspection/agent-reference.js';
 import { boundedCursorSchema } from '../inspection/cursor.js';
 import { InspectionReader } from '../inspection/reader.js';
 import { eventListOutputSchema } from '../inspection/schemas.js';
@@ -11,7 +15,7 @@ import { dispatchScopes } from '../permits.js';
 
 export const eventList = trail('event.list', {
   description:
-    'List a bounded fixed-snapshot event timeline for one exact local agent',
+    'List a bounded fixed-snapshot event timeline for one local agent, found by ID or alias',
   examples: [
     {
       error: 'NotFoundError',
@@ -24,21 +28,23 @@ export const eventList = trail('event.list', {
     if (observations.isErr()) {
       return Result.err(observations.error);
     }
+    const identity = identityStoreResource.from(context);
+    const agentId = resolveAgentReference(identity, input.agentId);
+    if (agentId.isErr()) {
+      return Result.err(agentId.error);
+    }
     const listed = new InspectionReader(
-      identityStoreResource.from(context),
+      identity,
       observations.value
     ).listEvents({
-      conversationId: input.agentId,
+      conversationId: agentId.value,
       cursor: input.cursor,
       limit: input.limit,
     });
     return listed.isErr() ? Result.err(listed.error) : Result.ok(listed.value);
   },
   input: z.object({
-    agentId: z
-      .string()
-      .regex(/^rs_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
-      .describe('Exact canonical agent conversation ID'),
+    agentId: agentReferenceSchema,
     cursor: boundedCursorSchema
       .optional()
       .describe('Opaque continuation cursor from the preceding timeline page'),

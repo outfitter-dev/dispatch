@@ -2,13 +2,14 @@ import type { Database } from 'bun:sqlite';
 
 import * as Trails from '@ontrails/core';
 
-import type { NormalizedAlias } from './aliases.js';
+import type { AliasAddresses } from './aliases.js';
 import { AliasRepository, prepareAlias } from './aliases.js';
 import type { IdentityStoreError } from './errors.js';
 import { internalError, isUniqueConstraintError } from './errors.js';
 import { validateIdentityId } from './ids.js';
 import type { ConversationRow } from './records.js';
 import { conversationFromRow, nativeKeyValues } from './records.js';
+import type { NormalizedAlias } from './references.js';
 import { HostRepository } from './hosts.js';
 import { transactionResult } from './transaction.js';
 import type {
@@ -161,11 +162,19 @@ export class ConversationRepository {
       : this.aliases.assignInput(conversation.value, input.alias);
   }
 
+  addresses(conversationId: string, limit: number): AliasAddresses {
+    return this.aliases.addresses(conversationId, limit);
+  }
+
+  hostName(id: string): string | null {
+    return this.hosts.nameOf(id);
+  }
+
   resolveConversation(
     input: ResolveConversationInput
   ): Trails.Result<Conversation, IdentityStoreError> {
     const reference = input.reference.trim();
-    if (!reference.startsWith('rs_')) {
+    if (!reference.startsWith('rs_') || reference.includes('/')) {
       return this.aliases.resolve(input);
     }
     const payloadLength = reference.length - 3;

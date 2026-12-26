@@ -10,6 +10,13 @@ bun bin/cli.ts agent show --id rs_...
 bun bin/cli.ts event list --agent-id rs_... --limit 100
 ```
 
+`agent show`, `event list` and `event wait` also take a unique `rs_` prefix or an
+alias, such as `mini/reviewer`. An alias that several hosts or providers use is
+refused as ambiguous until the reference names them. Trails that change an agent,
+such as `agent.archive`, take only its canonical ID. Each agent in the output has
+its `hostName` and up to 20 `addresses`, newest first, and the dashboard uses the
+first address as the agent's label.
+
 `agent.list` and `agent.show` return canonical conversation and station IDs,
 provider/profile/native keys, the latest persisted runtime-binding generation,
 exact Rex location fields when registered, and evidence-qualified observation
