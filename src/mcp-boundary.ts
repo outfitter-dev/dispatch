@@ -7,8 +7,9 @@ export const mcpTrailAllowlist = [
 ] as const;
 
 /**
- * Full CLI/MCP parity allowlist for the bearer-authenticated Streamable HTTP
- * operator MCP endpoint (`DIS-147`). Never exposed without bearer token auth.
+ * Allowlist for the bearer-authenticated Streamable HTTP operator MCP endpoint
+ * (`DIS-147`). Never exposed without bearer token auth. Operator messaging is
+ * CLI-only: it speaks for an agent, and a token does not say which one.
  */
 export const operatorHttpMcpAllowlist = [
   'system.status',
@@ -16,9 +17,6 @@ export const operatorHttpMcpAllowlist = [
   'agent.show',
   'event.list',
   'event.wait',
-  'inbox.list',
-  'message.show',
-  'message.send',
   'runtime.agent.start',
   'runtime.agent.launch',
   'runtime.agent.attach',

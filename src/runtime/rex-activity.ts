@@ -62,6 +62,9 @@ export const rexActivityRow = rexFocusReceipt.extend({
   reportedAt: z.string().nullable(),
   resume: rexResumeCorroboration.nullable(),
   state: rexActivityState,
+  windowId: rexWindowId
+    .nullable()
+    .describe('Null for an agent that runs without a window'),
 });
 
 const processIdentity = z.object({
@@ -118,7 +121,7 @@ export const rexActivityPane = z.object({
     .array(rexResumeRecordSchema)
     .or(z.strictObject({}).transform(() => []))
     .optional(),
-  window_id: rexWindowId,
+  window_id: rexWindowId.nullish(),
 });
 
 const canonicalState = (
@@ -358,7 +361,7 @@ const projectChildRecords = (
 export const projectRexActivity = (
   pane: z.infer<typeof rexActivityPane>
 ): z.infer<typeof rexActivityRow> | null => {
-  const location = { blockId: pane.block_id, windowId: pane.window_id };
+  const location = { blockId: pane.block_id, windowId: pane.window_id ?? null };
   if (pane.reported_process_exited) {
     const exitedProvider = matchProviderForExitedPane(pane.records);
     if (exitedProvider === null) {

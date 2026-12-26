@@ -1,7 +1,11 @@
 import { Result, trail } from '@ontrails/core';
-import type { TrailsError } from '@ontrails/core';
+import type { TrailContext, TrailsError } from '@ontrails/core';
 import { z } from 'zod';
 
+import {
+  automaticDeliveryOf,
+  automaticDeliveryStates,
+} from '../daemon/automatic-delivery.js';
 import { sendMessage } from '../messaging/actions.js';
 import {
   activationSchema,
@@ -14,6 +18,8 @@ import {
 import { operatorPrincipal, withBoundActor } from '../messaging/context.js';
 import { identityStoreResource } from '../services/identity.js';
 import { inboxServicesFrom } from '../services/inbox.js';
+import type { InboxServices } from '../services/inbox.js';
+import type { AddressedMessage } from '../store/inbox/types.js';
 import { dispatchScopes } from '../permits.js';
 
 const sendFields = {
@@ -35,7 +41,31 @@ const sendFields = {
     ),
 };
 
-const output = z.object({ message: messageSchema });
+const output = z.object({
+  automaticDelivery: z
+    .enum(automaticDeliveryStates)
+    .describe(
+      'What a running Dispatch server for this host does with the message by itself. It does not check that one is running. sender_not_approved and recipient_not_reachable leave the message waiting in the inbox'
+    ),
+  message: messageSchema,
+});
+
+const sentOutput = (
+  services: InboxServices,
+  context: TrailContext,
+  message: AddressedMessage
+): z.infer<typeof output> => ({
+  automaticDelivery: automaticDeliveryOf(
+    services.identityStore.databaseConnection(),
+    new Set(
+      (context.env?.DISPATCH_AUTO_DELIVERY_SENDERS ?? '')
+        .split(',')
+        .map((sender) => sender.trim())
+    ),
+    message
+  ),
+  message,
+});
 
 export const messageSend = trail('message.send', {
   description: 'Admit one addressed message as an explicit local operator',
@@ -68,7 +98,7 @@ export const messageSend = trail('message.send', {
     const sent = sendMessage(services, actor.value, input);
     return sent.isErr()
       ? Result.err(sent.error)
-      : Result.ok({ message: sent.value });
+      : Result.ok(sentOutput(services, context, sent.value));
   },
   input: z.object({ ...operatorActorInput, ...sendFields }),
   intent: 'write',
@@ -93,7 +123,7 @@ export const createActorMessageSend = () =>
         const sent = sendMessage(services, actor, input);
         return sent.isErr()
           ? Result.err(sent.error)
-          : Result.ok({ message: sent.value });
+          : Result.ok(sentOutput(services, context, sent.value));
       });
     },
     input: z.object(sendFields),

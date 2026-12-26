@@ -12,6 +12,7 @@ import { normalizeOperatorReference } from '../admin/validation.js';
 import { readProviderSessionEnv } from '../hooks/environment.js';
 import { internalError } from '../store/identity/errors.js';
 import { normalizeLegacyStationIntentJson } from '../store/identity/host-migration.js';
+import { normalizeAlias } from '../store/identity/ids.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import type { RexLaunchPlacement, RexLaunchReceipt } from './managed-launch.js';
 import { migrateManagedLaunches } from './managed-launch-schema.js';
@@ -24,6 +25,7 @@ export const DEFAULT_ONESHOT_WAIT_MS = 15_000;
 export type CodexStartMode = 'interactive' | 'oneshot';
 
 export type CodexStartRequest = Readonly<{
+  alias?: string;
   confirm: boolean;
   cwd: string;
   idempotencyKey: string;
@@ -48,6 +50,7 @@ export type CodexReadinessSignal = Readonly<{
 }>;
 
 export type CodexStartReceipt = Readonly<{
+  alias: string | null;
   artifactPath: string | null;
   blockId: string;
   canonicalConversationId: string | null;
@@ -229,16 +232,61 @@ const persistOneshotArtifact = (
   return filePath;
 };
 
+/** The worker's name, or null when it has none or another agent took it. */
+const heldAlias = (
+  identity: IdentityStore,
+  request: CodexStartRequest,
+  conversationId: string | null
+): string | null => {
+  if (request.alias === undefined || conversationId === null) {
+    return null;
+  }
+  const alias = normalizeAlias(request.alias);
+  const holder = identity.resolveConversation({
+    hostId: request.hostId,
+    provider: 'codex',
+    reference: request.alias,
+  });
+  return alias.isOk() && holder.isOk() && holder.value.id === conversationId
+    ? alias.value.display
+    : null;
+};
+
+/** Refuses a name that cannot be given before there is a worker to give it. */
+const checkAlias = (
+  identity: IdentityStore,
+  request: CodexStartRequest
+): Trails.Result<void, Trails.TrailsError> => {
+  if (request.alias === undefined) {
+    return Trails.Result.ok();
+  }
+  const holder = identity.resolveConversation({
+    hostId: request.hostId,
+    provider: 'codex',
+    reference: request.alias,
+  });
+  if (holder.isOk()) {
+    return Trails.Result.err(
+      new Trails.AlreadyExistsError(
+        `The name ${request.alias} belongs to ${holder.value.id}. An agent keeps its name for good, also when it is archived, so choose another one`
+      )
+    );
+  }
+  return holder.error instanceof Trails.NotFoundError
+    ? Trails.Result.ok()
+    : holder;
+};
+
 const rowToReceipt = (
   row: StartRow,
-  cwd: string,
-  created: boolean
+  input: Readonly<{ alias: string | null; cwd: string; created: boolean }>
 ): CodexStartReceipt => ({
+  alias: input.alias,
   artifactPath: row.artifact_path,
   blockId: row.block_id ?? '',
   canonicalConversationId: row.canonical_conversation_id,
-  created,
-  cwd,
+  created: input.created,
+  cwd: input.cwd,
   firstMessageSent: row.first_message_sent === 1,
   generation: row.generation,
   hostId: row.host_id,
@@ -515,6 +563,7 @@ const reserveOrReplayColdStart = (
           .digest('hex');
 
   const intent = JSON.stringify({
+    ...(request.alias === undefined ? {} : { alias: request.alias }),
     cwd: request.cwd,
     detectedEnvProvider,
     hostId: request.hostId,
@@ -549,8 +598,17 @@ const reserveOrReplayColdStart = (
     }
     return Trails.Result.ok({
       kind: 'replayed',
-      receipt: rowToReceipt(existing, request.cwd, false),
+      receipt: rowToReceipt(existing, {
+        alias: heldAlias(identity, request, existing.canonical_conversation_id),
+        created: false,
+        cwd: request.cwd,
+      }),
     });
+  }
+
+  const nameable = checkAlias(identity, request);
+  if (nameable.isErr()) {
+    return nameable;
   }
 
   const launchToken = `lt_${randomBytes(16).toString('hex')}`;
@@ -614,6 +672,14 @@ const finalizeReadyStart = async (
 
   const database = identity.databaseConnection();
   const { canonicalConversationId, generation } = bound.value;
+  if (request.alias !== undefined) {
+    // The worker already runs, so a name that was taken meanwhile does not
+    // fail the start. The receipt says that it has none.
+    identity.assignAlias({
+      alias: request.alias,
+      conversationId: canonicalConversationId,
+    });
+  }
   database.run(
     `UPDATE managed_codex_starts
      SET native_session_id = ?, canonical_conversation_id = ?, generation = ?, readiness = 'ready'
@@ -668,6 +734,7 @@ const finalizeReadyStart = async (
   );
 
   return Trails.Result.ok({
+    alias: heldAlias(identity, request, canonicalConversationId),
     artifactPath,
     blockId: spawned.blockId,
     canonicalConversationId,
@@ -789,6 +856,7 @@ export const startColdCodexAgent = async (
         [promptWasSubmitted ? 1 : 0, request.hostId, request.idempotencyKey]
       );
       return Trails.Result.ok({
+        alias: null,
         artifactPath: null,
         blockId: spawned.blockId,
         canonicalConversationId: null,

@@ -91,7 +91,8 @@ dispatch new claude --observe-only
 # Dispatch or your ~/.claude.json entry, not from the project's .mcp.json
 
 # Cold-start a managed Codex worker
-dispatch new codex --name reviewer --cwd /path/to/repo --text "Review the branch"
+# A name stays with its worker, so give each one its own
+dispatch new codex --name branch-review --cwd /path/to/repo --text "Review the branch"
 ```
 
 ### 4. Flat operator commands & structured Trails groups

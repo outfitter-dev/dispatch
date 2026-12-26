@@ -280,6 +280,30 @@ const collectLogsForAgent = (
   };
 };
 
+type AgentStatus = Readonly<{
+  attention: Osc7501AttentionKind | null;
+  state: DashboardAgentStatus;
+}>;
+
+/**
+ * The status to show for an enrolled agent: what its pane reports, or what its
+ * hooks recorded when there is no pane or the pane reports nothing. A running
+ * pane that reports nothing stays unknown when the hook record is missing,
+ * stale or degraded, because such a record says nothing about the agent now.
+ */
+export const preferReportedStatus = (
+  observation: ObservationProjection | null,
+  pane: AgentStatus | null
+): AgentStatus => {
+  if (pane === null) {
+    return projectionToStatus(observation);
+  }
+  const recorded = observation?.completion.state ?? 'unknown';
+  return pane.state === 'unknown' && recorded !== 'unknown'
+    ? projectionToStatus(observation)
+    : pane;
+};
+
 const resolveAgentBindingFields = (
   model: AgentReadModel,
   workspace: OwnedWorkspace | null,
@@ -847,11 +871,10 @@ export const createDashboardDataSource = (
     pendingBlockingAgents: ReadonlySet<string>,
     latestResolutions: ReadonlyMap<string, AttentionQueueResolution>
   ): DashboardAgentInput => {
-    const derivedStatus = projectionToStatus(model.observation);
-    const rawState: DashboardAgentStatus =
-      liveRow === null ? derivedStatus.state : liveRow.state;
-    const rawAttention: Osc7501AttentionKind | null =
-      liveRow === null ? derivedStatus.attention : liveRow.attention;
+    const { attention: rawAttention, state: rawState } = preferReportedStatus(
+      model.observation,
+      liveRow
+    );
     const fields = resolveAgentBindingFields(model, workspace, liveRow);
     const reconciled = applyResolvedAttentionOverride(
       model.id,

@@ -3,13 +3,18 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { createCliHarness } from '@ontrails/testing/cli';
+
 import { authorizeAgent, registerAgent } from '../src/admin/store.js';
+import { app } from '../src/app.js';
 import { startWorkerDaemon } from '../src/daemon/worker-daemon.js';
 import { waitForAgentLifecycle } from '../src/runtime/event-wait.js';
 import { recordWorkerOwnership } from '../src/runtime/worker-ownership.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import { createInboxStore } from '../src/store/inbox/store.js';
 import { ObservationStore } from '../src/store/observations/store.js';
+
+import { operatorPermit } from './operator-permit-fixture.js';
 
 const UUID_PARENT = '018f1f04-95d1-7b31-b90f-fdfb913ad941';
 const UUID_CHILD_1 = '018f1f04-95d1-7b31-b90f-fdfb913ad942';
@@ -202,6 +207,24 @@ describe('Upgraded event.wait (DIS-147)', () => {
       expect(doneVal.matched).toBe(true);
       expect(doneVal.target.completionSeq).toBe(1);
       expect(doneVal.target.transcriptText).toBe('All checks passed cleanly.');
+
+      // On the command line --until takes the place of the default states.
+      const cli = createCliHarness({
+        ctx: { permit: operatorPermit },
+        graph: app,
+        resources: { 'store.identity': identity },
+      });
+      const command = `event wait --agent-id ${parent.canonicalConversationId} --timeout-ms 30 --poll-interval-ms 10`;
+      const byDefault = await cli.run(command);
+      expect(byDefault.json).toMatchObject({
+        matched: true,
+        until: ['done', 'blocked', 'exited'],
+      });
+      const otherState = await cli.run(`${command} --until idle`);
+      expect(otherState.json).toMatchObject({
+        matched: false,
+        until: ['idle'],
+      });
 
       // Children: child1 done, child2 still working -> children: 'all' times out.
       for (const [uuid, stop] of [

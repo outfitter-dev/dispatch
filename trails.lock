@@ -684,7 +684,7 @@
             "limit": {"description":"Maximum lifecycle events returned in global lifecycle mode","type":"number"},
             "pollIntervalMs": {"default":150,"description":"Polling interval in milliseconds while waiting","type":"number"},
             "timeoutMs": {"default":30000,"description":"Bounded check-in timeout; returns timedOut: true with handle and current state without stopping the worker","type":"number"},
-            "until": {"default":["done","blocked","exited"],"description":"Exact target lifecycle states to match (never matches unknown unless explicitly included)","items":{"enum":["blocked","done","exited","idle","interrupted","unknown","working"],"type":"string"},"type":"array"}
+            "until": {"description":"Exact target lifecycle states to match, in place of done, blocked and exited (never matches unknown unless explicitly included)","items":{"enum":["blocked","done","exited","idle","interrupted","unknown","working"],"type":"string"},"type":"array"}
           },
           "type": "object"
         },
@@ -1124,6 +1124,11 @@
         "kind": "trail",
         "output": {
           "properties": {
+            "automaticDelivery": {
+              "description": "What a running Dispatch server for this host does with the message by itself. It does not check that one is running. sender_not_approved and recipient_not_reachable leave the message waiting in the inbox",
+              "enum": ["not_requested","expected","sender_not_approved","recipient_not_reachable","already_handled"],
+              "type": "string"
+            },
             "message": {
               "properties": {
                 "activation": {"enum":["inbox_only","request_delivery"],"type":"string"},
@@ -1145,7 +1150,7 @@
               "type": "object"
             }
           },
-          "required": ["message"],
+          "required": ["automaticDelivery","message"],
           "type": "object"
         },
         "permit": {"scopes":["dispatch:local:message"]},
@@ -1618,6 +1623,7 @@
         "idempotent": true,
         "input": {
           "properties": {
+            "alias": {"description":"Optional 1-80 character name for the worker, unique among the Codex agents of the host. It never grants authority","type":"string"},
             "confirm": {"description":"Confirm authority to cold-start a new Codex worker","type":"boolean"},
             "cwd": {"description":"Canonical absolute working directory for the new Codex worker","type":"string"},
             "hostId": {"description":"Exact host with an existing Dispatch-owned Rex workspace","type":"string"},
@@ -1637,6 +1643,7 @@
         "kind": "trail",
         "output": {
           "properties": {
+            "alias": {"anyOf":[{"type":"string"},{"type":"null"}],"description":"The name the worker got, or null when it has none"},
             "artifactPath": {"anyOf":[{"type":"string"},{"type":"null"}]},
             "blockId": {"type":"string"},
             "canonicalConversationId": {"anyOf":[{"type":"string"},{"type":"null"}]},
@@ -1657,7 +1664,7 @@
             "readiness": {"enum":["ready","timed_out"],"type":"string"},
             "windowId": {"anyOf":[{"type":"string"},{"type":"null"}]}
           },
-          "required": ["artifactPath","blockId","canonicalConversationId","created","cwd","firstMessageSent","generation","hostId","launchToken","layerId","mode","nativeSessionId","outliveParent","parentConversationId","placement","processGeneration","processPid","readiness","windowId"],
+          "required": ["alias","artifactPath","blockId","canonicalConversationId","created","cwd","firstMessageSent","generation","hostId","launchToken","layerId","mode","nativeSessionId","outliveParent","parentConversationId","placement","processGeneration","processPid","readiness","windowId"],
           "type": "object"
         },
         "permit": {"scopes":["dispatch:local:runtime"]},
@@ -2034,7 +2041,7 @@
                     ]
                   },
                   "state": {"enum":["idle","working","done","blocked","error","exited","unknown"],"type":"string"},
-                  "windowId": {"type":"string"}
+                  "windowId": {"anyOf":[{"type":"string"},{"type":"null"}],"description":"Null for an agent that runs without a window"}
                 },
                 "required": ["blockId","windowId","attention","children","processGeneration","processPid","progress","provider","reportedAt","resume","state"],
                 "type": "object"
@@ -2905,7 +2912,7 @@
               "limit": {"description":"Maximum lifecycle events returned in global lifecycle mode","type":"number"},
               "pollIntervalMs": {"default":150,"description":"Polling interval in milliseconds while waiting","type":"number"},
               "timeoutMs": {"default":30000,"description":"Bounded check-in timeout; returns timedOut: true with handle and current state without stopping the worker","type":"number"},
-              "until": {"default":["done","blocked","exited"],"description":"Exact target lifecycle states to match (never matches unknown unless explicitly included)","items":{"enum":["blocked","done","exited","idle","interrupted","unknown","working"],"type":"string"},"type":"array"}
+              "until": {"description":"Exact target lifecycle states to match, in place of done, blocked and exited (never matches unknown unless explicitly included)","items":{"enum":["blocked","done","exited","idle","interrupted","unknown","working"],"type":"string"},"type":"array"}
             },
             "type": "object"
           },
@@ -3207,6 +3214,11 @@
           "nameSource": "derived",
           "output": {
             "properties": {
+              "automaticDelivery": {
+                "description": "What a running Dispatch server for this host does with the message by itself. It does not check that one is running. sender_not_approved and recipient_not_reachable leave the message waiting in the inbox",
+                "enum": ["not_requested","expected","sender_not_approved","recipient_not_reachable","already_handled"],
+                "type": "string"
+              },
               "message": {
                 "properties": {
                   "activation": {"enum":["inbox_only","request_delivery"],"type":"string"},
@@ -3228,7 +3240,7 @@
                 "type": "object"
               }
             },
-            "required": ["message"],
+            "required": ["automaticDelivery","message"],
             "type": "object"
           },
           "resources": ["store.identity"],
@@ -3409,6 +3421,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "ff186a786dfa23a8bee5917622a56a8edbeabceea4b32a66a4b15f426b65f8bc",
+  "topoGraphHash": "3474cf2de21f1c54e061fe267837e984ef15686cdf1f18acd0392d45307be4bf",
   "version": 5
 }

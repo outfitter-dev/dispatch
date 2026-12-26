@@ -7,9 +7,10 @@
 - **Loopback by default**: `startOperatorMcpHttpServer` binds to `127.0.0.1` (`DEFAULT_OPERATOR_MCP_PORT = 7820`) and explicitly refuses wildcard binds (`0.0.0.0`, `::`, `[::]`, `*`).
 - **Timing-safe bearer authentication**: Every `/mcp` request requires `Authorization: Bearer <token>` verified against `DISPATCH_MCP_BEARER_TOKEN` (minimum 24 characters) via SHA-256 + constant-time comparison (`crypto.subtle.timingSafeEqual` / `node:crypto` `timingSafeEqual`). Missing or mismatched tokens receive `401 Unauthorized` with `WWW-Authenticate: Bearer realm="dispatch-next"`.
 - **Host & Origin boundary**: Built on `@ontrails/mcp/fetch` (`createFetchHandler`), enforcing strict `Host` and `Origin` checks before JSON-RPC dispatch.
-- **CLI/MCP parity allowlist (`operatorHttpMcpAllowlist`)**:
-  - Read & wait: `system.status`, `agent.list`, `agent.show`, `event.list`, `event.wait`, `inbox.list`, `message.show`, `runtime.agent.output`, `runtime.workspace.activity`
-  - Write & lifecycle: `message.send`, `runtime.agent.start`, `runtime.agent.launch`, `runtime.agent.attach`, `runtime.agent.detach`, `runtime.agent.focus`, `runtime.agent.stop`
+- **Allowlist (`operatorHttpMcpAllowlist`)**:
+  - Read & wait: `system.status`, `agent.list`, `agent.show`, `event.list`, `event.wait`, `runtime.agent.output`, `runtime.workspace.activity`
+  - Write & lifecycle: `runtime.agent.start`, `runtime.agent.launch`, `runtime.agent.attach`, `runtime.agent.detach`, `runtime.agent.focus`, `runtime.agent.stop`
+  - Operator messaging (`inbox.list`, `message.show`, `message.send`) was listed here until 2026-12-26, but every call was refused because those trails are CLI-only. They are no longer offered ([DIS-204](https://linear.app/outfitter/issue/DIS-204)).
 
 ## Primary transport: private Rex forwarding (`rex forward`)
 

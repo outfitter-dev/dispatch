@@ -40,6 +40,14 @@ const conversationIdSchema = z
   .describe('Exact canonical agent conversation ID');
 
 const startInput = z.object({
+  alias: z
+    .string()
+    .trim()
+    .regex(/^@?(?!rs_)[a-z0-9][a-z0-9._-]{0,79}$/i)
+    .optional()
+    .describe(
+      'Optional 1-80 character name for the worker, unique among the Codex agents of the host. It never grants authority'
+    ),
   confirm: z
     .boolean()
     .refine((value) => value, {
@@ -114,6 +122,10 @@ const startInput = z.object({
 });
 
 const startOutput = z.object({
+  alias: z
+    .string()
+    .nullable()
+    .describe('The name the worker got, or null when it has none'),
   artifactPath: z.string().nullable(),
   blockId: z.string(),
   canonicalConversationId: z.string().nullable(),

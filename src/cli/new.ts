@@ -16,6 +16,7 @@ import {
   identityStoreResource,
   openIdentityStoreScope,
 } from '../services/identity.js';
+import { normalizeAlias } from '../store/identity/ids.js';
 import { runtimeAgentStart } from '../trails/codex-start.js';
 import {
   readDispatchConfig,
@@ -604,6 +605,13 @@ const launchNewCodex = async (
   const mode = parsed.oneshot ? 'oneshot' : 'interactive';
   const placement = parsed.detached ? 'detached' : 'window';
   const initialPrompt = parsed.noSend ? undefined : parsed.text;
+  if (parsed.name !== undefined) {
+    const alias = normalizeAlias(parsed.name);
+    if (alias.isErr()) {
+      process.stderr.write(`--name: ${alias.error.message}\n`);
+      return 1;
+    }
+  }
 
   if (parsed.dryRun) {
     const preview = {

@@ -37,8 +37,8 @@ An option such as `--idempotency-key` on the command line is `idempotencyKey` in
    dispatch new codex --cwd /path/to/repo --text "Review the branch" --json
    ```
 
-3. Keep the whole result. You need `canonicalConversationId` to watch the worker, and `hostId`, `blockId`, `processPid` and `processGeneration` to stop it.
-4. Check `readiness`. When it is `timed_out` there is no `canonicalConversationId` yet. The session may be waiting at a trust or sign-in prompt, so look at the block before you do anything else. When `firstMessageSent` is `false`, the opening prompt is not confirmed as sent.
+3. Add `--name branch-review` to give the worker an alias. An agent keeps its alias for good, also when it is archived, so choose a new one for each worker. The start is refused when the name is taken. Keep the whole result. You need `canonicalConversationId` to watch the worker, and `hostId`, `blockId`, `processPid` and `processGeneration` to stop it.
+4. Check `readiness`. When it is `timed_out` there is no `canonicalConversationId` yet, and the worker did not get its alias. The session may be waiting at a trust or sign-in prompt, so look at the block before you do anything else. When `firstMessageSent` is `false`, the opening prompt is not confirmed as sent.
 
 `dispatch runtime agent start` and its MCP tool do the same with explicit host and approval inputs, and can record a parent conversation. `dispatch host ensure` prints the ID of the host named `local`. If your setup uses another host name, pass it with `--name`, because an unknown name adds a new host.
 
@@ -53,7 +53,7 @@ dispatch watch --agent-id rs_AGENT_ID --include-transcript --json
 dispatch tail --conversation-id rs_AGENT_ID --json
 ```
 
-`watch` returns when the agent is `done`, `blocked` or `exited`, or after a bounded wait. `--until` adds other states to those three on the command line. In a tool call `until` replaces them, so list every state you want. `timedOut: true` means only that none of them was reached, so read `state` in the result. Call `watch` again while the agent is `working`. An agent that is `idle` or `interrupted` has stopped without matching, so do not wait for it again. To wait for the next turn and not match the last one, pass `--after-completion-seq` with the `completionSeq` you saw last.
+`watch` returns when the agent is `done`, `blocked` or `exited`, or after a bounded wait. `--until` waits for the states you name in place of those three, so list every state you want. `timedOut: true` means only that none of them was reached, so read `state` in the result. Call `watch` again while the agent is `working`. An agent that is `idle` or `interrupted` has stopped without matching, so do not wait for it again. To wait for the next turn and not match the last one, pass `--after-completion-seq` with the `completionSeq` you saw last.
 
 `tail` reads the latest reply that the agent sent through Dispatch, or its latest message when it has not replied to any, for which it needs `--conversation-id`. That can be a notice Dispatch wrote for it when it was blocked or exited. It is empty when the agent has not sent one, as is usual after an opening prompt. Then read the last turn with `--include-transcript` on `watch`. `tail` has two more modes: `--mode transcript` needs `--transcript-path`, and `--mode screen` needs `--host-id` and `--block-id`.
 
@@ -70,7 +70,7 @@ dispatch message attempts --actor-id rs_SENDER_ID --message-id MESSAGE_ID --oper
 
 The sender must be an agent that Dispatch knows on the same host as the recipient. `dispatch list` shows them, and `dispatch agent register` adds an existing session.
 
-The default activation, `inbox_only`, only stores the message. `request_delivery` asks for it to be handed to the agent. The running server does that by itself only for a managed Codex session that is live when you send, and only when the sender is its recorded parent or was approved for automatic delivery. Otherwise the message waits in the inbox and nothing reports an error, so check `dispatch message attempts`. `dispatch message deliver` submits a waiting `request_delivery` message explicitly, if the agent is still in the session it had when you sent it. If not, send a new message under a new key.
+The default activation, `inbox_only`, only stores the message. `request_delivery` asks for it to be handed to the agent. The running server does that by itself only for a managed Codex session that is live when you send, and only when the sender is its recorded parent or was approved for automatic delivery. Otherwise the message waits in the inbox. The result says what to expect in `automaticDelivery`: `expected` when a running server for that host hands it over, `sender_not_approved` or `recipient_not_reachable` when it will wait, `already_handled` when it was already tried or read, and `not_requested` for `inbox_only`. The command does not check that a server is running, so use `dispatch doctor` for that. An approval that only the server's own settings name is not known to the command. `dispatch message attempts` shows what was tried. `dispatch message deliver` submits a waiting `request_delivery` message explicitly, if the agent is still in the session it had when you sent it. If not, send a new message under a new key.
 
 ## Stop and archive
 
@@ -81,7 +81,7 @@ The default activation, `inbox_only`, only stores the message. `request_delivery
 | `--expected-session-id`, `--expected-instance-id` | `rexSessionId` and `rexInstanceId` under `runtimeBinding` in `dispatch get rs_AGENT_ID --json` |
 | `--expected-block-id`, `--expected-process-pid`, `--expected-process-generation` | `blockId`, `processPid` and `processGeneration` in the result that started the agent |
 
-For an agent with a Rex window, `dispatch runtime workspace activity --host-id HOST_ID --json` shows the current block and process. It does not list agents without a window, which is how `dispatch new codex` can start them.
+`dispatch runtime workspace activity --host-id HOST_ID --json` shows the current block and process, also for an agent that runs without a window.
 
 Prefer `--arm-at-turn-end` for a working agent. A stop is refused while the agent has a `request_delivery` message that it has not acknowledged or replied to, so settle those first. The same goes for such messages to agents it owns. Stopping an agent also stops the agents it owns, unless they were started to outlive it. Use `--force` only when a person asked for it.
 
@@ -108,6 +108,6 @@ Commands that share one contract with the MCP tools. `write` commands change som
 
 ## Operator MCP tools
 
-The server started with `dispatch up` offers these over HTTP with a bearer token. Each does what the command of the same name does: {{OPERATOR_TOOLS}}. The message and inbox tools there refuse every call for now, so use the command line for those.
+The server started with `dispatch up` offers these over HTTP with a bearer token. Each does what the command of the same name does: {{OPERATOR_TOOLS}}. It has no message or inbox tools, so use the command line for those.
 
 `dispatch mcp` runs a local, read-only server with these alone: {{READ_ONLY_TOOLS}}.
