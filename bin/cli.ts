@@ -13,6 +13,7 @@ import { formatRootHelp, readDispatchVersion } from '../src/cli/help.js';
 import { runNewCommand } from '../src/cli/new.js';
 import { runServerCommand } from '../src/cli/server.js';
 import { runSetupCommand } from '../src/cli/setup.js';
+import { planTuiCommand } from '../src/cli/tui.js';
 
 const runSiblingScript = (
   scriptName: string,
@@ -42,7 +43,10 @@ if (command === '-V' || command === '--version' || command === 'version') {
 }
 
 if (command === 'tui') {
-  process.exit(runSiblingScript('tui.ts', rest));
+  const plan = await planTuiCommand(rest);
+  process.exit(
+    plan.kind === 'done' ? plan.exitCode : runSiblingScript('tui.ts', plan.args)
+  );
 }
 
 if (command === 'dashboard') {

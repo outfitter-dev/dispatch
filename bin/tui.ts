@@ -144,6 +144,8 @@ const printUsage = (): void => {
     [
       'Usage:',
       '  bun bin/tui.ts [--server <unix://...>] [--host-id <id>] [--operator-actor-id <id>] [--db <path>] [--poll-ms <ms>] [--view <overview|attention>]',
+      '  dispatch tui --tab    Open the TUI as the labeled tab of the Dispatch Rex session',
+      '  dispatch tui --here   Run the TUI in this terminal, even inside that session',
       '  bun bin/tui.ts toggle-dashboard --server <unix://...> --session-id <session:...> [--window-id <window:...>] [--host-id <id>] [--db <path>] [--label <label>] [--view <overview|attention>] [--json]',
       '  bun bin/tui.ts enqueue-attention --agent-id <conversation-id> --kind <approval|question|completion> --summary <text> [--context <text>] [--choice <label> ...] [--impact <n>] [--block-id <id>] [--host-id <id>] [--db <path>] [--json]',
       '',

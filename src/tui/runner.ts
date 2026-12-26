@@ -1,7 +1,10 @@
 import { runApp } from 'tui';
 import type { AppAgent, TerminalInput, TerminalOutput } from 'tui';
 
-import { createRexBlockLifecycleClient } from '../runtime/rex-block-lifecycle.js';
+import {
+  createRexBlockLifecycleClient,
+  isAnchorNotPlaced,
+} from '../runtime/rex-block-lifecycle.js';
 import type { RexBlockLifecycleClient } from '../runtime/rex-block-lifecycle.js';
 import type { OwnedWorkspace } from '../runtime/rex-workspace.js';
 import type {
@@ -83,50 +86,35 @@ export interface DashboardRuntime {
 const buildRootSummary = (state: DashboardState): string =>
   `needs=${String(state.groups.needs_you.length)} working=${String(state.groups.working.length)} done=${String(state.groups.done.length)} idle=${String(state.groups.idle.length)}`;
 
-const resolveSurfaceAnchors = (input: {
+/**
+ * Lists the anchors to try in order. The last entry, undefined, lets Rex choose
+ * any placed block, or open a window when the session has none.
+ */
+const surfaceAnchorCandidates = (input: {
   blockId: string;
   env: Readonly<Record<string, string | undefined>>;
   explicitAnchor: string | undefined;
   targetSessionId: string | undefined;
   workspace: OwnedWorkspace | null;
-}): Readonly<{
-  fallbackAnchor: string | undefined;
-  initialAnchor: string | undefined;
-  usedEnvAnchor: boolean;
-}> => {
+}): readonly (string | undefined)[] => {
   const { blockId, env, explicitAnchor, targetSessionId, workspace } = input;
-  const envBlock = env.REX_BLOCK;
-  const envMatchesSession =
-    envBlock !== undefined &&
-    envBlock.length > 0 &&
-    envBlock !== blockId &&
-    targetSessionId !== undefined &&
-    env.REX_SESSION === targetSessionId;
-  const workspaceStarter =
-    workspace !== null &&
-    workspace.starterBlockId !== blockId &&
-    (targetSessionId === undefined || workspace.sessionId === targetSessionId)
-      ? workspace.starterBlockId
-      : undefined;
   if (explicitAnchor !== undefined) {
-    return {
-      fallbackAnchor: undefined,
-      initialAnchor: explicitAnchor,
-      usedEnvAnchor: false,
-    };
+    return [explicitAnchor];
   }
-  if (envMatchesSession) {
-    return {
-      fallbackAnchor: workspaceStarter,
-      initialAnchor: envBlock,
-      usedEnvAnchor: true,
-    };
-  }
-  return {
-    fallbackAnchor: undefined,
-    initialAnchor: workspaceStarter,
-    usedEnvAnchor: false,
-  };
+  const envAnchor =
+    targetSessionId !== undefined && env.REX_SESSION === targetSessionId
+      ? env.REX_BLOCK
+      : undefined;
+  const starter =
+    targetSessionId === undefined || workspace?.sessionId === targetSessionId
+      ? workspace?.starterBlockId
+      : undefined;
+  return [
+    ...[envAnchor, starter].filter(
+      (anchor): anchor is string => Boolean(anchor) && anchor !== blockId
+    ),
+    undefined,
+  ];
 };
 
 const formatResolutionStatus = (
@@ -234,32 +222,29 @@ export const createDashboardSession = (
     }
     const targetSessionId =
       attachOptions.sessionId ?? currentWorkspace?.sessionId ?? undefined;
-    const anchors = resolveSurfaceAnchors({
+    const [firstAnchor, ...otherAnchors] = surfaceAnchorCandidates({
       blockId,
       env,
       explicitAnchor: options.anchorBlockId,
       targetSessionId,
       workspace: currentWorkspace,
     });
-    const attachInput = {
-      anchorBlockId: anchors.initialAnchor,
-      authorizedSessionId: targetSessionId,
-      blockId,
-      expectedInstanceId: currentWorkspace?.instanceId,
-      focus: true,
-      layerState: 'toggle' as const,
-      mode,
-    };
-    let result = client.attach(attachInput);
-    if (
-      result.isErr() &&
-      anchors.usedEnvAnchor &&
-      result.error.message.includes('anchor_not_placed')
-    ) {
-      result = client.attach({
-        ...attachInput,
-        anchorBlockId: anchors.fallbackAnchor,
+    const attachBeside = (anchorBlockId: string | undefined) =>
+      client.attach({
+        anchorBlockId,
+        authorizedSessionId: targetSessionId,
+        blockId,
+        expectedInstanceId: currentWorkspace?.instanceId,
+        focus: true,
+        layerState: 'toggle',
+        mode,
       });
+    let result = attachBeside(firstAnchor);
+    for (const anchor of otherAnchors) {
+      if (result.isOk() || !isAnchorNotPlaced(result.error)) {
+        break;
+      }
+      result = attachBeside(anchor);
     }
     if (
       attachOptions.markSeenAgentId !== undefined &&

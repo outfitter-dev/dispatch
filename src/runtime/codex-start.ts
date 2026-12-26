@@ -739,7 +739,9 @@ export const startColdCodexAgent = async (
       );
       return Trails.Result.err(
         new Trails.ConflictError(
-          'Rex refused the cold-start before creating a block'
+          placement === 'float'
+            ? 'Rex refused the cold-start before creating a block. A floating start needs an open window in the workspace; open the Dispatch tab or choose another placement'
+            : 'Rex refused the cold-start before creating a block'
         )
       );
     }

@@ -53,12 +53,14 @@ dispatch server status
 dispatch down
 ```
 
-`dispatch server start` persists a `0600` config and bearer token in `~/.config/dispatch/config.json`, runs the continuous hook-ingesting worker daemon, and serves the bearer-authenticated Streamable HTTP operator MCP on `127.0.0.1:7820` (pass `--tunnel` to also start `rex forward`). `--host-name <name>` is saved for later starts once the server has started; a name that was not used before registers a new host, and existing agents stay with the host they were started on. With `--daemon` it returns once the server answers, and fails with the log path if the server exits first. When a recorded server does not answer, `status`, `stop` and `start` say that its state is unknown, leave its record in place and exit non-zero.
+`dispatch server start` persists a `0600` config and bearer token in `~/.config/dispatch/config.json`, runs the continuous hook-ingesting worker daemon, and serves the bearer-authenticated Streamable HTTP operator MCP on `127.0.0.1:7820` (pass `--tunnel` to also start `rex forward`). The config's [`workspace` settings](docs/project/rex-workspace.md#workspace-settings) choose the Rex session that holds workers and whether the TUI gets a tab there. `--host-name <name>` is saved for later starts once the server has started; a name that was not used before registers a new host, and existing agents stay with the host they were started on. With `--daemon` it returns once the server answers, and fails with the log path if the server exits first. When a recorded server does not answer, `status`, `stop` and `start` say that its state is unknown, leave its record in place and exit non-zero.
 
 ### 2. Open the live TUI and Attention Queue
 
 ```bash
 dispatch tui
+# or as a labeled tab in the Dispatch-owned Rex session:
+dispatch tui --tab
 ```
 
 Toggle the floating Rex Dashboard from the CLI or Rex command palette (`dispatch_toggle_float` / `dispatch_attention_queue`):

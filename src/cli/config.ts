@@ -18,7 +18,7 @@ import {
   DEFAULT_OPERATOR_MCP_HOST,
   DEFAULT_OPERATOR_MCP_PORT,
   MIN_BEARER_TOKEN_LENGTH,
-} from '../http/operator-mcp.js';
+} from '../http/operator-mcp-defaults.js';
 
 export const dispatchPresetSchema = z
   .object({
@@ -33,6 +33,21 @@ export const dispatchPresetSchema = z
 
 export type DispatchPreset = z.infer<typeof dispatchPresetSchema>;
 
+export const workspaceLabelSchema = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/, {
+  error:
+    'Expected 1-40 lowercase letters, digits or hyphens, starting with a letter',
+});
+
+export const workspaceTuiTabSchema = z.enum(['always', 'auto', 'never']);
+
+export const dispatchWorkspaceSchema = z
+  .object({
+    sessionLabel: workspaceLabelSchema.optional(),
+    tuiTab: workspaceTuiTabSchema.optional(),
+    windowless: z.boolean().optional(),
+  })
+  .strict();
+
 export const dispatchConfigSchema = z
   .object({
     bearerToken: z.string().min(MIN_BEARER_TOKEN_LENGTH).optional(),
@@ -43,10 +58,24 @@ export const dispatchConfigSchema = z
     remoteToken: z.string().min(MIN_BEARER_TOKEN_LENGTH).optional(),
     remoteUrl: z.string().url().optional(),
     rexServer: z.string().min(1).optional(),
+    workspace: dispatchWorkspaceSchema.optional(),
   })
   .strict();
 
 export type DispatchConfig = z.infer<typeof dispatchConfigSchema>;
+
+export type WorkspaceSettings = Readonly<
+  Required<z.infer<typeof dispatchWorkspaceSchema>>
+>;
+
+/** Fills in the defaults for every unset `workspace` setting. */
+export const resolveWorkspaceSettings = (
+  config: DispatchConfig
+): WorkspaceSettings => ({
+  sessionLabel: config.workspace?.sessionLabel ?? 'dispatch',
+  tuiTab: config.workspace?.tuiTab ?? 'auto',
+  windowless: config.workspace?.windowless ?? true,
+});
 
 export const serverStateSchema = z
   .object({

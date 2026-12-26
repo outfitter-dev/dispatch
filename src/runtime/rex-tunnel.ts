@@ -3,8 +3,8 @@ import * as Trails from '@ontrails/core';
 import {
   DEFAULT_OPERATOR_MCP_HOST,
   DEFAULT_OPERATOR_MCP_PORT,
-  validateBindHostname,
-} from '../http/operator-mcp.js';
+} from '../http/operator-mcp-defaults.js';
+import { validateBindHostname } from '../http/operator-mcp.js';
 
 export type RexForwardConfig = Readonly<{
   localHost?: string;

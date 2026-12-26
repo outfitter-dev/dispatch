@@ -1,14 +1,40 @@
 # Dispatch-owned Rex workspace
 
-[DIS-124](https://linear.app/outfitter/issue/DIS-124) establishes the terminal ownership boundary for [DIS-123](https://linear.app/outfitter/issue/DIS-123). An operator can ensure one dedicated Rex session for a Dispatch station on an explicitly selected local Unix socket. The CLI defaults to the station `local` and session label `dispatch`.
+[DIS-124](https://linear.app/outfitter/issue/DIS-124) establishes the terminal ownership boundary for [DIS-123](https://linear.app/outfitter/issue/DIS-123). An operator can ensure one dedicated Rex session for a Dispatch station on an explicitly selected local Unix socket. The CLI defaults to the station `local` and to the session label in the `workspace` settings, which is `dispatch` unless you change it.
 
 ```sh
 bun bin/cli.ts runtime workspace ensure --server unix:///absolute/path/to/rex.sock
 ```
 
-The operation records the Rex server instance, exact session ID, and starter window and block IDs in the station database. Repeating it returns the same session only after the CLI rechecks the live instance and exact session. The starter pane runs `/usr/bin/true` and remains open after exit to keep the initially empty workspace available for launches.
+The operation records the Rex server instance and exact session ID in the station database. Repeating it returns the same session only after the CLI rechecks the live instance and exact session.
 
-A name collision, a missing or renamed recorded session, or an unverified create response leaves the workspace held. The Rex create checks the expected server instance on the same control connection it uses for the mutation. If Rex confirms the instance changed before creation, Dispatch releases the unused reservation. A durable creation claim prevents another operation from retrying an ambiguous Rex mutation. Inspect the exact instance and session before any recovery. Enrollment of an external conversation supplies delivery authority independently of this workspace record.
+By default the new session has no window ([DIS-174](https://linear.app/outfitter/issue/DIS-174)). Rex keeps a session without windows, so detached workers can start and finish in it without leaving an empty tab behind. `starterBlockId` and `starterWindowId` stay null until Dispatch opens the first window, such as the Dispatch tab. Floating a worker needs an open window. Surfacing one from the dashboard while none is open gives the worker its own window and reports the action `opened`.
+
+### Workspace settings
+
+Set these under `workspace` in `~/.config/dispatch/config.json`. `dispatch doctor` shows the values in use, and an unknown key or value is an error.
+
+```json
+{
+  "workspace": {
+    "sessionLabel": "dispatch",
+    "tuiTab": "auto",
+    "windowless": true
+  }
+}
+```
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `sessionLabel` | `dispatch` | The Rex session that Dispatch creates and owns. A host that already owns a live session keeps it: close that session before changing the label. |
+| `windowless` | `true` | Creates the session without a window, and makes `dispatch new codex` launch detached. With `false`, the session opens with a starter window and each new worker gets its own tab. `--window` and `--detached` override it for one launch. |
+| `tuiTab` | `auto` | `always` opens the [labeled Dispatch tab](rex-tui.md#the-dispatch-tab) whenever Dispatch ensures the workspace, including at `dispatch server start`. `auto` opens it when you run `dispatch tui` inside the Dispatch session. `never` leaves `dispatch tui` in the terminal you ran it in. |
+
+`runtime workspace ensure` takes `--session-label`, `--windowless` and `--tui-tab` to override them for one call. `windowless` applies only when a session is created.
+
+If the recorded session was closed and the same Rex server instance is still running, the next `workspace ensure` or `dispatch new codex` creates a replacement and records it. Launches whose blocks closed with the old session are recorded as missing. A block that was moved to another session keeps its launch.
+
+A name collision, a renamed recorded session, a replaced Rex server instance, or an unverified create response leaves the workspace held. The Rex create checks the expected server instance on the same control connection it uses for the mutation. If Rex confirms the instance changed before creation, Dispatch releases the unused reservation. A durable creation claim prevents another operation from retrying an ambiguous Rex mutation. Inspect the exact instance and session before any recovery. Enrollment of an external conversation supplies delivery authority independently of this workspace record.
 
 ## Managed launch
 
@@ -20,7 +46,7 @@ Dispatch verified this path with Rex preview.27 and native Codex 0.172.0 in an i
 
 ## Exited panes and reconciliation
 
-[DIS-126](https://linear.app/outfitter/issue/DIS-126) opts each managed launch into Rex’s terminal exit policy. Rex removes the pane as its program exits and closes the window if that pane was its last block. An unrelated pane in the same window stays open. The exit policy follows the managed terminal if an operator moves it. The starter pane keeps an empty workspace available for future launches.
+[DIS-126](https://linear.app/outfitter/issue/DIS-126) opts each managed launch into Rex’s terminal exit policy. Rex removes the pane as its program exits and closes the window if that pane was its last block. An unrelated pane in the same window stays open. The exit policy follows the managed terminal if an operator moves it. The session itself remains when its last window closes, so it stays available for future launches.
 
 `runtime workspace reconcile --station-id <id>` refreshes the station’s launch records and returns recent closed records. Supply `--sweeps` and `--interval-ms` to check immediately and then periodically while the command runs. Reconciliation uses stable Rex inventory and the original session, window, block, and process evidence. A moved or detached pane, a replaced instance, or a partial inventory holds the launch for inspection. A block absent from stable inventory can close the launch record with an unknown exit outcome. Conversation records, delivery history, and inbox messages are retained. Each run also retries, once, provider archive sync for archived agents on that host whose last outcome was `pending` or `failed`, and reports the new outcomes in `providerArchives` (`synced` and `unsupported` rows are left alone). An agent unarchived before its retry starts is skipped; one unarchived during the retry is restored in the provider, and counts as `failed` or `pending` if that restore does not work. An archive that another Dispatch command is still syncing counts as `pending` and is left to that command. Only the host's own Dispatch process can reach its provider history, so when the process runs on another host, or cannot tell which host it is (set `DISPATCH_HOST_ID` or `DISPATCH_HOST_NAME`), the retry is skipped, reported as `providerArchives.skipped`, and the stored outcomes wait. Unarchive stores no provider state, so only archives are retried.
 

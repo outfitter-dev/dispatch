@@ -15,7 +15,11 @@ import {
 } from '../hooks/installation-config.js';
 import type { InstalledHookPaths } from '../hooks/installation-config.js';
 import { openIdentityStoreScope } from '../services/identity.js';
-import { readDispatchConfig, resolveDispatchConfigPath } from './config.js';
+import {
+  readDispatchConfig,
+  resolveDispatchConfigPath,
+  resolveWorkspaceSettings,
+} from './config.js';
 import { getServerStatus } from './server.js';
 import type { ServerStatus } from './server.js';
 
@@ -114,8 +118,9 @@ const checkConfigPermissions = (env: NodeJS.ProcessEnv): DoctorCheck => {
         status: 'fail',
       };
     }
+    const workspace = resolveWorkspaceSettings(loaded.value);
     return {
-      detail: `Valid 0600 config at ${configPath} (host=${loaded.value.hostName ?? 'unset'}, token=${loaded.value.bearerToken ? 'configured' : 'unset'})`,
+      detail: `Valid 0600 config at ${configPath} (host=${loaded.value.hostName ?? 'unset'}, token=${loaded.value.bearerToken ? 'configured' : 'unset'}; workspace: session=${workspace.sessionLabel}, windowless=${String(workspace.windowless)}, tuiTab=${workspace.tuiTab})`,
       name: 'config',
       status: 'pass',
     };
