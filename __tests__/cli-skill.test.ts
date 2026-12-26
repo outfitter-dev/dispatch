@@ -82,6 +82,18 @@ describe('dispatch skill', () => {
       expect(guide).toContain(`\`dispatch_next_${id.replaceAll('.', '_')}\``);
     }
     expect(guide).not.toContain('`--input-json`');
+    // `tail` needs a different target in each mode, so no option of it is
+    // always required and the prose names them.
+    for (const flag of [
+      '--conversation-id',
+      '--transcript-path',
+      '--host-id',
+      '--block-id',
+    ]) {
+      expect(guide.split('\n').find((l) => l.startsWith('`tail`'))).toContain(
+        flag
+      );
+    }
   });
 
   test('every example names a real command and real flags', () => {

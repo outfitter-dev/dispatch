@@ -86,7 +86,7 @@ export const renderSkill = (
   const sections: Record<string, string> = {
     ACTOR_TOOLS: actor.value,
     COMMANDS: table(
-      ['Command', 'Effect', 'Required', 'What it does'],
+      ['Command', 'Effect', 'Always required', 'What it does'],
       commands.value.map(commandRow)
     ),
     LOCAL_COMMANDS: table(

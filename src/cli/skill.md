@@ -51,7 +51,7 @@ dispatch tail --conversation-id rs_AGENT_ID --json
 
 `watch` returns after a bounded wait. `timedOut: true` means that the worker is still going, not that it failed: call it again. To wait for the next turn and not match the last one, pass `--after-completion-seq` with the `completionSeq` you saw last.
 
-`tail` reads the agent's latest reply. Its transcript and screen modes are for when there is no reply to read.
+`tail` reads the agent's latest reply, for which it needs `--conversation-id`. Two other modes are for when there is no reply to read: `--mode transcript` needs `--transcript-path`, and `--mode screen` needs `--host-id` and `--block-id`.
 
 An agent in `blocked` needs a decision. Tell the person who can answer it. Do not approve a prompt on their behalf.
 
@@ -87,7 +87,7 @@ Commands for the local setup:
 
 {{LOCAL_COMMANDS}}
 
-Commands that share one contract with the MCP tools. `write` commands change something:
+Commands that share one contract with the MCP tools. `write` commands change something. Some options are needed only in combination with others, and `dispatch <command> --help` explains those:
 
 {{COMMANDS}}
 
