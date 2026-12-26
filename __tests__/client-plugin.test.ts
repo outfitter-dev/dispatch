@@ -216,28 +216,36 @@ describe('the plugin hook', () => {
     }).unwrap();
   };
 
-  test.each(['claude', 'codex'])(
-    'leaves capture for %s to the hooks that setup installed',
-    (provider) => {
-      const bin = linkDispatch();
-      mkdirSync(join(home, '.claude'));
-      mkdirSync(join(home, '.codex'));
-      installHooks();
-      expect(fire(provider, bin)).toBe('');
-
-      // A client with its own configuration folder does not read those hooks.
-      const elsewhere = join(home, 'elsewhere');
-      const own = { CLAUDE_CONFIG_DIR: elsewhere, CODEX_HOME: elsewhere };
-      expect(fire(provider, bin, own)).not.toBe('');
-    }
-  );
-
-  test('captures when the installed wrapper is gone', () => {
+  test('leaves capture for claude to the hooks that setup installed', () => {
     const bin = linkDispatch();
     mkdirSync(join(home, '.claude'));
     mkdirSync(join(home, '.codex'));
     installHooks();
-    rmSync(join(home, '.local'), { recursive: true });
+    expect(fire('claude', bin)).toBe('');
+
+    // A client with its own configuration folder does not read those hooks.
+    const own = { CLAUDE_CONFIG_DIR: join(home, 'elsewhere') };
+    expect(fire('claude', bin, own)).not.toBe('');
+  });
+
+  test('captures for codex beside hooks that may not be reviewed', () => {
+    const bin = linkDispatch();
+    mkdirSync(join(home, '.claude'));
+    mkdirSync(join(home, '.codex'));
+    installHooks();
+    expect(fire('codex', bin)).not.toBe('');
+  });
+
+  test.each([
+    'hook-capture-wrapper.sh',
+    'hook-capture.js',
+    'hook-capture.bunfig.toml',
+  ])('captures when the installed %s is gone', (name) => {
+    const bin = linkDispatch();
+    mkdirSync(join(home, '.claude'));
+    mkdirSync(join(home, '.codex'));
+    installHooks();
+    rmSync(join(home, '.local/share/dispatch-next/hooks', name));
     expect(fire('claude', bin)).not.toBe('');
   });
 

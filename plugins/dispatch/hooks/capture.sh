@@ -7,15 +7,24 @@ source_name=$1
 # A client opened from a desktop may not have the login shell's PATH.
 PATH=${PATH:+$PATH:}$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin
 
-# `dispatch setup codex` registers the same events in the client's own
-# settings. Leave them to it, so that no event is captured twice.
 case "$source_name" in
-  claude) settings=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json ;;
-  codex) settings=${CODEX_HOME:-$HOME/.codex}/hooks.json ;;
+  claude)
+    # `dispatch setup codex` registers the same events in Claude Code's own
+    # settings. Leave them to it, so that no event is captured twice.
+    installed=.local/share/dispatch-next/hooks
+    if [ -f "$HOME/$installed/hook-capture-wrapper.sh" ] &&
+      [ -f "$HOME/$installed/hook-capture.js" ] &&
+      [ -f "$HOME/$installed/hook-capture.bunfig.toml" ] &&
+      grep -qsF "$installed/hook-capture-wrapper.sh" \
+        "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"; then
+      exit 0
+    fi
+    ;;
+  # Codex runs a hook only after its user has reviewed it, so registered hooks
+  # may not run. The user picks one set in `/hooks`; this one always captures.
+  codex) ;;
   *) exit 0 ;;
 esac
-installed=.local/share/dispatch-next/hooks/hook-capture-wrapper.sh
-[ -f "$HOME/$installed" ] && grep -qsF "$installed" "$settings" && exit 0
 
 dispatch=$(command -v dispatch) || exit 0
 while [ -L "$dispatch" ]; do

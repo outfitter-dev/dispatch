@@ -108,7 +108,7 @@ claude plugin install dispatch --marketplace outfitter-dev/dispatch
 codex plugin marketplace add outfitter-dev/dispatch && codex plugin add dispatch@dispatch
 ```
 
-The plugin runs the `dispatch` that is installed on the machine. When `dispatch setup codex` has registered the hooks too, the plugin leaves capture to them.
+The plugin runs the `dispatch` that is installed on the machine. If `dispatch setup codex` has registered hooks as well, Claude Code still records each event once. Codex runs every hook you approve, so approve only one set there, or each event is recorded twice.
 
 A role template is a Markdown file on the host. The text is what the worker is told first, and your prompt follows it. Settings between `---` lines are optional:
 
