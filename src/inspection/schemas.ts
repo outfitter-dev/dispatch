@@ -85,6 +85,18 @@ export const providerArchiveSchema = z.object({
 });
 
 export const agentReadModelSchema = z.object({
+  addresses: z
+    .array(
+      z.object({
+        address: z
+          .string()
+          .describe('Host-qualified reference, as in <host>/<alias>'),
+        alias: z.string(),
+      })
+    )
+    .describe(
+      'Up to 20 aliases of this agent, newest first. An address finds the agent; the canonical ID identifies it'
+    ),
   archiveReason: z.string().nullable(),
   archivedAt: z.string().nullable(),
   capabilities: z.object({
@@ -102,6 +114,7 @@ export const agentReadModelSchema = z.object({
   }),
   createdAt: z.string(),
   hostId: z.string(),
+  hostName: z.string(),
   id: z.string(),
   nativeKeys: z.array(
     z.object({

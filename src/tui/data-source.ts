@@ -234,6 +234,10 @@ const resolveHostWorkspace = (
 };
 
 const shortLabel = (agent: AgentReadModel): string => {
+  const [named] = agent.addresses;
+  if (named !== undefined) {
+    return named.address;
+  }
   const nativeId = agent.nativeKeys[0]?.nativeConversationId;
   const suffix =
     nativeId === undefined ? agent.id.slice(-8) : nativeId.slice(0, 8);

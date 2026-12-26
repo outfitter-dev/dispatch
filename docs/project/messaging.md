@@ -25,6 +25,8 @@ bounded operational evidence.
 
 `--recipient-reference` accepts a full canonical logical conversation ID, a
 unique 12–26 character `rs_` prefix, or an alias scoped to the sender's station.
+An alias may name its host, as in `mini/reviewer`. That finds the agent on that
+host, and a send to another host is refused, because an address is not a grant.
 It does not accept a provider-native conversation ID. Native IDs remain frozen
 routing metadata behind the logical identity; resolving them would also require
 an explicit provider/profile ambiguity policy.

@@ -67,7 +67,7 @@ export const formatRootHelp = (): string =>
     '',
     'Flat agent verbs (Trails CLI overlays):',
     '  list                  List agents; --include-archived shows archived ones (alias: agent list)',
-    '  get <id>              Show an agent (alias: agent show)',
+    '  get <agent>           Show an agent by ID or <host>/<alias> (alias: agent show)',
     '  send                  Send an addressed message (alias: message send)',
     '  stop                  Stop a managed agent (alias: runtime agent stop)',
     '  archive / unarchive   Archive a finished agent or restore it (alias: agent archive|unarchive)',

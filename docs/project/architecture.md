@@ -218,6 +218,11 @@ addressed messages and selected events; a remote request is authorized and
 executed by the recipient's owning station. A station may supervise explicitly
 configured Rex servers; station identity and Rex server identity stay separate.
 
+The implemented form is `mini/reviewer`, or `mini/claude/reviewer` when providers
+share the alias ([DIS-155](https://linear.app/outfitter/issue/DIS-155)); see
+[identity-store.md](identity-store.md). The `:` form below is the earlier plan and
+is not parsed.
+
 Model stable station and agent IDs from the first schema. Qualified addresses
 use `station:@agent`, such as `studio:@reviewer`; local addresses use `@agent`.
 Matt chose `:` as the station separator and `@` as the agent-name prefix.

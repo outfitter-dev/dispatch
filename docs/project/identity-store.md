@@ -21,7 +21,11 @@ before requesting another fork; registration returns the existing fork.
 
 Aliases are normalized and scoped to station/provider; the `rs_` prefix is
 reserved for canonical conversation IDs and cannot be assigned as an alias. Provider-qualified
-references disambiguate otherwise identical names. Assigning an existing alias
+references disambiguate otherwise identical names. A reference can also name the
+host, as in `mini/reviewer` or `mini/codex/reviewer`. References are read from the
+right: a provider name beside the alias is always the provider, and what is left
+is the host name. They only find an agent; every operation continues with the
+canonical ID. Assigning an existing alias
 to another conversation conflicts. A conversation can acquire another alias
 without changing its ID. Full canonical IDs remain location-independent.
 

@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 
 import * as Trails from '@ontrails/core';
 
+import type { AliasAddresses } from './aliases.js';
 import { ConversationArchiveRepository } from './archive.js';
 import { RuntimeBindingRepository } from './bindings.js';
 import { ProviderSyncRepository } from './provider-sync.js';
@@ -110,6 +111,15 @@ export class IdentityStore {
     conversationId: string;
   }): Trails.Result<void, IdentityStoreError> {
     return this.conversations.assignAlias(input);
+  }
+
+  /** Alias references that resolve to this conversation, newest first. */
+  addresses(conversationId: string, limit: number): AliasAddresses {
+    return this.conversations.addresses(conversationId, limit);
+  }
+
+  hostName(id: string): string | null {
+    return this.conversations.hostName(id);
   }
 
   resolveConversation(

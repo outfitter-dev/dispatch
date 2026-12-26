@@ -37,7 +37,7 @@ const sendFields = {
     .string()
     .min(1)
     .describe(
-      'Recipient canonical logical ID, unique logical ID prefix, or alias in the sender host'
+      'Recipient canonical logical ID, unique logical ID prefix, or alias in the sender host. <host>/<alias> also works and must name the sender host'
     ),
 };
 

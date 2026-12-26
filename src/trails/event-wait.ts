@@ -3,6 +3,10 @@ import type { TrailsError } from '@ontrails/core';
 import { z } from 'zod';
 
 import {
+  agentReferenceSchema,
+  resolveAgentReference,
+} from '../inspection/agent-reference.js';
+import {
   DEFAULT_WAIT_POLL_MS,
   DEFAULT_WAIT_TIMEOUT_MS,
   waitForAgentLifecycle,
@@ -73,12 +77,10 @@ const eventWaitInput = z.object({
     .describe(
       'Lifecycle stream cursor (e.g. "obs:12,reply:3") when waiting across all workers without agentId'
     ),
-  agentId: z
-    .string()
-    .regex(/^rs_[0-7][0-9a-hjkmnp-tv-z]{25}$/)
+  agentId: agentReferenceSchema
     .optional()
     .describe(
-      'Exact canonical agent conversation ID (or parent ID with children); omit to stream global lifecycle events'
+      'Agent to wait for (or the parent with children): canonical ID, unique ID prefix, or alias, as in <host>/<alias>; omit to stream global lifecycle events'
     ),
   children: z
     .enum(['all', 'any'])
@@ -162,9 +164,22 @@ export const eventWait = trail('event.wait', {
     if (observations.isErr()) {
       return Result.err(observations.error);
     }
+    const identity = identityStoreResource.from(context);
+    let { agentId } = input;
+    if (agentId !== undefined) {
+      const resolved = resolveAgentReference(identity, agentId);
+      if (resolved.isErr()) {
+        return Result.err(resolved.error);
+      }
+      agentId = resolved.value;
+    }
     const waited = await waitForAgentLifecycle(
-      identityStoreResource.from(context),
-      { ...input, until: input.until ?? ['done', 'blocked', 'exited'] },
+      identity,
+      {
+        ...input,
+        agentId,
+        until: input.until ?? ['done', 'blocked', 'exited'],
+      },
       observations.value
     );
     return waited.isErr() ? Result.err(waited.error) : Result.ok(waited.value);

@@ -86,7 +86,8 @@ export type RuntimeBindingInput = RuntimeLocation &
 export type ResolveConversationInput = Readonly<{
   provider?: Provider;
   reference: string;
-  hostId: string;
+  /** Scope for a reference that names no host. Every host when absent. */
+  hostId?: string;
 }>;
 
 export type ProviderArchiveStatus =
