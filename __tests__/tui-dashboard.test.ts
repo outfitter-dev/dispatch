@@ -41,6 +41,7 @@ import {
   reduceDashboardAction,
 } from '../src/tui/dashboard-state.js';
 import type { DashboardAgentInput } from '../src/tui/dashboard-state.js';
+import { projectionFromRow } from '../src/store/observations/records.js';
 import {
   createDashboardDataSource,
   preferReportedStatus,
@@ -1407,12 +1408,51 @@ describe('Dashboard review regressions (DIS-149)', () => {
 
 describe('the status of an enrolled agent', () => {
   test('comes from its hooks when its pane reports nothing', () => {
-    const recorded = { attention: 'permission', state: 'blocked' } as const;
+    const now = Date.parse('2026-12-26T12:00:00.000Z');
+    const observed = (ageMinutes: number, health: 'degraded' | 'healthy') => {
+      const at = new Date(now - ageMinutes * 60_000).toISOString();
+      return projectionFromRow(
+        {
+          activity: 'working',
+          activity_at: at,
+          activity_sequence: 1,
+          attention: 'unknown',
+          attention_at: null,
+          attention_notification_type: null,
+          attention_sequence: null,
+          completion_seq: 0,
+          conversation_id: 'ag_status',
+          degraded_at: health === 'degraded' ? at : null,
+          health,
+          last_gap_sequence: null,
+          last_observed_at: at,
+          last_seen_completion_seq: 0,
+          last_sequence: 1,
+          presence: 'present',
+          presence_at: at,
+          presence_sequence: 1,
+        },
+        now,
+        5 * 60_000
+      );
+    };
+    const recorded = observed(1, 'healthy');
     const silent = { attention: null, state: 'unknown' } as const;
     const working = { attention: null, state: 'working' } as const;
-    expect(preferReportedStatus(recorded, silent)).toEqual(recorded);
-    expect(preferReportedStatus(recorded, null)).toEqual(recorded);
+    const done = { attention: null, state: 'done' } as const;
+    expect(preferReportedStatus(recorded, silent)).toEqual(working);
+    expect(preferReportedStatus(recorded, null)).toEqual(working);
+    expect(preferReportedStatus(recorded, done)).toEqual(done);
     expect(preferReportedStatus(null, silent)).toEqual(silent);
-    expect(preferReportedStatus(recorded, working)).toEqual(working);
+    // A record that is too old or incomplete does not stand in for the pane.
+    expect(preferReportedStatus(observed(6, 'healthy'), silent)).toEqual(
+      silent
+    );
+    expect(preferReportedStatus(observed(1, 'degraded'), silent)).toEqual(
+      silent
+    );
+    expect(preferReportedStatus(observed(1, 'degraded'), null).state).toBe(
+      'error'
+    );
   });
 });

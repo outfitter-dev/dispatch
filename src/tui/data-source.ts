@@ -288,16 +288,20 @@ type AgentStatus = Readonly<{
 /**
  * The status to show for an enrolled agent: what its pane reports, or what its
  * hooks recorded when there is no pane or the pane reports nothing. A running
- * pane that reports nothing, without a hook record either, stays unknown.
+ * pane that reports nothing stays unknown when the hook record is missing,
+ * stale or degraded, because such a record says nothing about the agent now.
  */
 export const preferReportedStatus = (
-  recorded: AgentStatus | null,
+  observation: ObservationProjection | null,
   pane: AgentStatus | null
 ): AgentStatus => {
-  if (pane !== null && pane.state !== 'unknown') {
-    return pane;
+  if (pane === null) {
+    return projectionToStatus(observation);
   }
-  return recorded ?? pane ?? projectionToStatus(null);
+  const recorded = observation?.completion.state ?? 'unknown';
+  return pane.state === 'unknown' && recorded !== 'unknown'
+    ? projectionToStatus(observation)
+    : pane;
 };
 
 const resolveAgentBindingFields = (
@@ -868,7 +872,7 @@ export const createDashboardDataSource = (
     latestResolutions: ReadonlyMap<string, AttentionQueueResolution>
   ): DashboardAgentInput => {
     const { attention: rawAttention, state: rawState } = preferReportedStatus(
-      model.observation === null ? null : projectionToStatus(model.observation),
+      model.observation,
       liveRow
     );
     const fields = resolveAgentBindingFields(model, workspace, liveRow);

@@ -58,11 +58,20 @@ export const isApprovedAutoDeliverySender = (
   return parentLink !== null;
 };
 
-/** Whether delivery was tried, or the recipient already dealt with it. */
+/**
+ * Whether delivery was tried, or the recipient already dealt with it. The
+ * daemon's own reservation comes before any submission, so it is no try.
+ */
 const wasHandled = (database: Database, messageId: string): boolean =>
   database
     .query<{ present: number }, [string, string]>(
-      `SELECT 1 AS present FROM inbox_delivery_attempts WHERE message_id = ?
+      `SELECT 1 AS present FROM inbox_delivery_attempts
+       WHERE message_id = ?
+         AND NOT (
+           status = 'reserved'
+           AND attempt_scope = 'codex-native-queue'
+           AND idempotency_key = 'daemon-auto:' || message_id
+         )
        UNION ALL
        SELECT 1 FROM inbox_message_facts
        WHERE message_id = ? AND fact_type IN ('read', 'ack', 'reply')

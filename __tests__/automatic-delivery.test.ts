@@ -117,6 +117,30 @@ describe('what a sender is told about automatic delivery', () => {
     }
   });
 
+  test('does not count a reservation the daemon never submitted as a try', () => {
+    const s = setup();
+    try {
+      s.bind();
+      const database = s.identity.databaseConnection();
+      const message = s.send();
+      s.inbox
+        .reserveAttempt({
+          idempotencyKey: `daemon-auto:${message.id}`,
+          messageId: message.id,
+          scope: 'codex-native-queue',
+        })
+        .unwrap();
+      const approved = new Set([s.sender]);
+      expect(automaticDeliveryOf(database, approved, message)).toBe('expected');
+      s.identity.archiveConversation({ conversationId: s.recipient }).unwrap();
+      expect(automaticDeliveryOf(database, approved, message)).toBe(
+        'recipient_not_reachable'
+      );
+    } finally {
+      s.identity.close();
+    }
+  });
+
   test('agrees with the server about a delivery that was refused before', () => {
     const s = setup();
     try {

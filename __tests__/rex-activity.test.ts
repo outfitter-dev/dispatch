@@ -407,10 +407,11 @@ describe('Multi-provider OSC 7501 activity and OSC 7577 resume projection', () =
         );
 
         const invoke = createRexInvoker(endpoint);
-        const created = invoke([
-          'do',
-          '-e',
-          `
+        const openWindow = () =>
+          invoke([
+            'do',
+            '-e',
+            `
           rex.call("session.attach", { session_id = rex.args.sid })
           local res, err = rex.call("session.new_window", {
             session_id = rex.args.sid,
@@ -429,13 +430,14 @@ describe('Multi-provider OSC 7501 activity and OSC 7577 resume projection', () =
           if err then error(tostring(err)) end
           return { block_id = res.block_ids[1], window_id = res.window_id }
           `,
-          '--args',
-          JSON.stringify({
-            cmd: [process.execPath, emitterScript],
-            sid: workspace.sessionId,
-          }),
-          '--json',
-        ]) as { block_id: string; window_id: string };
+            '--args',
+            JSON.stringify({
+              cmd: [process.execPath, emitterScript],
+              sid: workspace.sessionId,
+            }),
+            '--json',
+          ]) as { block_id: string; window_id: string };
+        const created = openWindow();
 
         const activityClient = createRexActivityClient(workspace);
         await waitFor(() => {
@@ -514,6 +516,17 @@ describe('Multi-provider OSC 7501 activity and OSC 7577 resume projection', () =
             processPid: findWindowless()?.processPid ?? 1,
           })
         ).toBe('windowless');
+
+        // Agents in a window are read first, whatever order Rex lists them in.
+        const later = openWindow();
+        const order = () =>
+          activityClient.activity()?.agents.map((row) => row.blockId) ?? [];
+        await waitFor(() => order().includes(later.block_id), 5000);
+        expect(order()).toEqual([
+          created.block_id,
+          later.block_id,
+          windowless.block_id,
+        ]);
       } finally {
         identity.close();
         await server.stop();
