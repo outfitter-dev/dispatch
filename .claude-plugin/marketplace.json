@@ -1,0 +1,17 @@
+{
+  "name": "dispatch",
+  "owner": {
+    "name": "Outfitter"
+  },
+  "metadata": {
+    "description": "Dispatch for Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "dispatch",
+      "description": "Start, watch, message, and stop Codex and Claude agent sessions, and record their lifecycle events for Dispatch.",
+      "source": "./plugins/dispatch",
+      "category": "Developer Tools"
+    }
+  ]
+}

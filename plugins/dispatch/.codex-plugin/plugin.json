@@ -1,0 +1,14 @@
+{
+  "name": "dispatch",
+  "version": "0.14.2",
+  "description": "Start, watch, message, and stop Codex and Claude agent sessions, and record their lifecycle events for Dispatch.",
+  "author": {
+    "name": "Outfitter"
+  },
+  "homepage": "https://github.com/outfitter-dev/dispatch",
+  "repository": "https://github.com/outfitter-dev/dispatch",
+  "license": "MIT",
+  "keywords": ["agents", "dispatch", "messaging", "rex"],
+  "skills": "./skills/",
+  "hooks": "./hooks/codex.json"
+}

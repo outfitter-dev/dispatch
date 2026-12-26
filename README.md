@@ -98,6 +98,18 @@ dispatch new codex --name branch-review --cwd /path/to/repo --text "Review the b
 dispatch new codex --template reviewer --cwd /path/to/repo --text "Review the branch"
 ```
 
+Or install the plugin, which brings the hooks and a skill that tells the agent how to use Dispatch:
+
+```bash
+# Claude Code
+claude plugin install dispatch --marketplace outfitter-dev/dispatch
+
+# Codex, which asks you to review the hooks with /hooks before they run
+codex plugin marketplace add outfitter-dev/dispatch && codex plugin add dispatch@dispatch
+```
+
+The plugin runs the `dispatch` that is installed on the machine. When `dispatch setup codex` has registered the hooks too, the plugin leaves capture to them.
+
 A role template is a Markdown file on the host. The text is what the worker is told first, and your prompt follows it. Settings between `---` lines are optional:
 
 ```markdown
