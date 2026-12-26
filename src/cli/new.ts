@@ -642,24 +642,32 @@ const launchNewCodex = async (
     }
   }
 
+  // Read the role before anything is created, and let it choose the placement
+  // ahead of the configured one.
+  const input = buildCodexStartTrailInput(parsed, hostName);
+  const { template, ...asked } = input;
+  const start = applyRoleTemplate(asked, template, env);
+  if (start.isErr()) {
+    process.stderr.write(`${start.error.message}\n`);
+    return 1;
+  }
+  const placement =
+    start.value.placement ?? (parsed.detached ? 'detached' : 'window');
+
   if (parsed.dryRun) {
-    const { template, ...input } = buildCodexStartTrailInput(parsed, hostName);
-    const start = applyRoleTemplate(input, template, env);
-    if (start.isErr()) {
-      process.stderr.write(`${start.error.message}\n`);
-      return 1;
-    }
-    const { alias, codexArgs, initialPrompt, mode, placement } = start.value;
+    const { alias, codexArgs, initialPrompt, mode, readinessTimeoutMs } =
+      start.value;
     const preview = {
       cwd: parsed.cwd,
       hostName,
       mode: mode ?? 'interactive',
-      placement: placement ?? 'detached',
+      placement,
       provider: 'codex',
       ...(alias === undefined ? {} : { alias }),
       ...(template === undefined ? {} : { template }),
       ...(codexArgs === undefined ? {} : { codexArgs }),
       ...(initialPrompt === undefined ? {} : { initialPrompt }),
+      ...(readinessTimeoutMs === undefined ? {} : { readinessTimeoutMs }),
     };
     process.stdout.write(`${JSON.stringify(preview, null, 2)}\n`);
     return 0;
@@ -684,7 +692,7 @@ const launchNewCodex = async (
     }
     const result = await executeTrail(
       runtimeAgentStart,
-      buildCodexStartTrailInput(parsed, host.id),
+      { ...input, hostId: host.id, placement },
       {
         ctx: { env, permit: localOperatorPermit('dispatch-new') },
         resources: { [identityStoreResource.id]: identity },

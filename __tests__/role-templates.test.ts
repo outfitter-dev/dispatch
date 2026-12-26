@@ -3,14 +3,17 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { NotFoundError, ValidationError } from '@ontrails/core';
+import { executeTrail, NotFoundError, ValidationError } from '@ontrails/core';
 
 import { buildCodexStartTrailInput, parseNewArgs } from '../src/cli/new.js';
+import { localOperatorPermit } from '../src/permits.js';
 import {
   applyRoleTemplate,
   MAX_OPENING_PROMPT_LENGTH,
   readRoleTemplate,
 } from '../src/runtime/role-templates.js';
+import { identityStoreResource } from '../src/services/identity.js';
+import { openIdentityStore } from '../src/store/identity/store.js';
 import { runtimeAgentStart } from '../src/trails/codex-start.js';
 
 const HOST_ID = 'ho_0123456789abcdefghjkmnpqrs';
@@ -89,12 +92,19 @@ describe('reading a role template', () => {
     ['an unknown setting', '---\nsubmit: enter\n---\nHi', 'submit'],
     ['settings that do not end', '---\nmode: oneshot\nHi', 'no closing ---'],
     ['settings that are not YAML', '---\nargs: [\n---\nHi', 'is invalid'],
+    ['a prompt first', '---\nargs: [do this]\n---\nHi', 'options and their'],
+    ['a prompt last', '---\nargs: [-m, x, hi]\n---\nHi', 'options and their'],
+    ['an end of options', '---\nargs: [-m, --]\n---\nHi', 'options and their'],
     [
-      'a prompt in args',
-      '---\nargs: [do this]\n---\nHi',
-      'start with an option',
+      'options that are too long',
+      `---\nargs: [-c, ${'x'.repeat(4096)}]\n---\nHi`,
+      'at most 4096',
     ],
-    ['an end of options', '---\nargs: [-m, x, --]\n---\nHi', 'not contain --'],
+    [
+      "changes to Dispatch's own server",
+      '---\nargs: [-c, mcp_servers.dispatch_next.enabled=false]\n---\nHi',
+      'must not change',
+    ],
     ['a long file', 'x'.repeat(MAX_OPENING_PROMPT_LENGTH + 1), 'at most'],
   ])('refuses %s', (_, text, reason) => {
     write('bad.md', text);
@@ -162,6 +172,34 @@ describe('starting in a role', () => {
       env
     );
     expect(start.isErr() && start.error.message).toContain('are longer than');
+  });
+
+  test('the start trail reads the role before it looks for a workspace', async () => {
+    const identity = openIdentityStore(':memory:').unwrap();
+    const start = async (template: string) => {
+      const result = await executeTrail(
+        runtimeAgentStart,
+        {
+          confirm: true,
+          cwd: '/tmp',
+          hostId: identity.ensureHost({ name: 'local' }).unwrap().id,
+          idempotencyKey: 'role-1',
+          operatorReference: 'test:role',
+          template,
+        },
+        {
+          ctx: { env, permit: localOperatorPermit('dispatch-new') },
+          resources: { [identityStoreResource.id]: identity },
+        }
+      );
+      return result.isErr() ? result.error.message : 'started';
+    };
+    try {
+      expect(await start('tester')).toContain('It has reviewer');
+      expect(await start('reviewer')).not.toContain('role template');
+    } finally {
+      identity.close();
+    }
   });
 
   test('the start trail refuses a name that is a path', () => {
@@ -232,8 +270,23 @@ describe('dispatch new codex --template', () => {
       initialPrompt: 'You review code. Change nothing.\n\nReview main.',
       mode: 'oneshot',
       placement: 'window',
+      readinessTimeoutMs: 9000,
       template: 'reviewer',
     });
+  });
+
+  test('a role chooses the placement ahead of the configuration', () => {
+    writeFileSync(
+      join(root, 'dispatch', 'config.json'),
+      JSON.stringify({ workspace: { windowless: false } })
+    );
+    write('plain.md', 'Say hello.');
+    write('quiet.md', '---\nplacement: float\n---\nSay hello.');
+    const placed = (...args: string[]) =>
+      JSON.parse(preview(...args).stdout).placement;
+    expect(placed('--template', 'plain')).toBe('window');
+    expect(placed('--template', 'quiet')).toBe('float');
+    expect(placed('--template', 'quiet', '--detached')).toBe('detached');
   });
 
   test('refuses a missing role, --no-send and Claude', () => {

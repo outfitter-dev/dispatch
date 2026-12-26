@@ -1636,7 +1636,10 @@
             "parentConversationId": {"description":"Optional orchestrating parent conversation that owns this child","type":"string"},
             "placement": {"description":"Initial Rex placement: detached (headless block, the default), float (minimized floating layer), or window","enum":["detached","float","window"],"type":"string"},
             "readinessTimeoutMs": {"description":"Readiness gate deadline waiting for SessionStart / OSC 7501 before returning firstMessageSent: false. The default is 30000","type":"number"},
-            "template": {"description":"Role of the worker: the name of a Markdown file in the templates directory of the host's Dispatch configuration. Its instructions come before initialPrompt, and its settings apply where this call sets none","type":"string"}
+            "template": {
+              "description": "Role of the worker: the name of a Markdown file in the templates directory of the host's Dispatch configuration. Its instructions come before initialPrompt, and its settings apply where this call sets none. Leave the file as it is when you retry with the same idempotencyKey",
+              "type": "string"
+            }
           },
           "required": ["confirm","cwd","hostId","idempotencyKey","operatorReference"],
           "type": "object"
@@ -3422,6 +3425,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "e0b80f5e7e2baebc274fa7e216a3dad99b12458de460a292dff8d0278fd67dd6",
+  "topoGraphHash": "3261ab25fb72accb444d6383f4efe4438b3e642c95413e94c648dd0f3650b5ec",
   "version": 5
 }

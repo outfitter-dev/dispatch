@@ -14,14 +14,28 @@ export const roleNameSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, {
     'Expected 1-64 lowercase letters, digits or hyphens, starting with a letter or digit',
 });
 
+/** Dispatch reads the command of a live worker back from a bounded buffer. */
+const MAX_ARGS_LENGTH = 4096;
+
+/** A prompt or a subcommand follows a value, or comes first. */
+const isOptionOrValue = (args: readonly string[], at: number): boolean =>
+  args[at] !== '--' &&
+  (args[at]?.startsWith('-') === true ||
+    args[at - 1]?.startsWith('-') === true);
+
 const roleSettingsSchema = z.strictObject({
   args: z
-    .array(z.string().min(1).max(4096))
+    .array(z.string().min(1))
     .max(64)
-    .refine((args) => args[0] === undefined || args[0].startsWith('-'), {
-      error: 'must start with an option, such as --model',
+    .refine((args) => args.every((_, at) => isOptionOrValue(args, at)), {
+      error: 'must hold options and their values only, such as --model gpt-5',
     })
-    .refine((args) => !args.includes('--'), { error: 'must not contain --' })
+    .refine((args) => args.join(' ').length <= MAX_ARGS_LENGTH, {
+      error: `must be at most ${MAX_ARGS_LENGTH} characters together`,
+    })
+    .refine((args) => !args.some((arg) => arg.includes('dispatch_next')), {
+      error: 'must not change the dispatch_next server, which Dispatch sets',
+    })
     .optional(),
   description: z.string().max(1024).optional(),
   mode: z.enum(['interactive', 'oneshot']).optional(),

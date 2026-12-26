@@ -126,7 +126,7 @@ const startInput = z.object({
   template: roleNameSchema
     .optional()
     .describe(
-      "Role of the worker: the name of a Markdown file in the templates directory of the host's Dispatch configuration. Its instructions come before initialPrompt, and its settings apply where this call sets none"
+      "Role of the worker: the name of a Markdown file in the templates directory of the host's Dispatch configuration. Its instructions come before initialPrompt, and its settings apply where this call sets none. Leave the file as it is when you retry with the same idempotencyKey"
     ),
 });
 
