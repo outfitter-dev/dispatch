@@ -94,7 +94,17 @@ describe('reading a role template', () => {
     ['settings that are not YAML', '---\nargs: [\n---\nHi', 'is invalid'],
     ['a prompt first', '---\nargs: [do this]\n---\nHi', 'options and their'],
     ['a prompt last', '---\nargs: [-m, x, hi]\n---\nHi', 'options and their'],
-    ['an end of options', '---\nargs: [-m, --]\n---\nHi', 'options and their'],
+    ['a prompt after a switch', '---\nargs: [--search, hi]\n---\nHi', '"hi"'],
+    ['a prompt after a value', '---\nargs: [--model=x, hi]\n---\nHi', '"hi"'],
+    ['an option without its value', '---\nargs: [-m]\n---\nHi', 'a value'],
+    ['another directory', '---\nargs: [-C, /other]\n---\nHi', 'not hold -C'],
+    ['a joined directory', '---\nargs: [-C/other]\n---\nHi', 'not hold -C'],
+    ['a worktree', '---\nargs: [--worktree]\n---\nHi', 'not hold --worktree'],
+    [
+      'an end of options',
+      '---\nargs: [-m, x, --]\n---\nHi',
+      'options and their',
+    ],
     [
       'options that are too long',
       `---\nargs: [-c, ${'x'.repeat(4096)}]\n---\nHi`,
@@ -105,6 +115,11 @@ describe('reading a role template', () => {
       '---\nargs: [-c, mcp_servers.dispatch_next.enabled=false]\n---\nHi',
       'must not change',
     ],
+    [
+      'changes to every server',
+      `---\nargs: ['--config=mcp_servers={}']\n---\nHi`,
+      'must not change',
+    ],
     ['a long file', 'x'.repeat(MAX_OPENING_PROMPT_LENGTH + 1), 'at most'],
   ])('refuses %s', (_, text, reason) => {
     write('bad.md', text);
@@ -112,6 +127,22 @@ describe('reading a role template', () => {
     expect(error).toBeInstanceOf(ValidationError);
     expect(error.message).toContain('bad');
     expect(error.message).toContain(reason);
+  });
+
+  test('takes options in every form Codex reads', () => {
+    const args = [
+      '--search',
+      '-mgpt-5',
+      '-s=read-only',
+      '--model=gpt-5',
+      '-c',
+      'mcp_servers.dispatch_next_tools.command="tool"',
+      '-c',
+      'notes="dispatch_next"',
+      '--new-option=1',
+    ];
+    write('many.md', `---\nargs: ${JSON.stringify(args)}\n---\nHi`);
+    expect(readRoleTemplate('many', env).unwrap().settings.args).toEqual(args);
   });
 
   test('names the roles the host has when one is missing', () => {
@@ -273,6 +304,13 @@ describe('dispatch new codex --template', () => {
       readinessTimeoutMs: 9000,
       template: 'reviewer',
     });
+  });
+
+  test('an empty task leaves the instructions alone', () => {
+    expect(
+      inputFor('--template', 'reviewer', '--text', ' ')
+    ).not.toHaveProperty('initialPrompt');
+    expect(inputFor('--text', '')).toHaveProperty('initialPrompt', '');
   });
 
   test('a role chooses the placement ahead of the configuration', () => {

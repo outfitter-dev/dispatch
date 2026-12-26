@@ -605,9 +605,11 @@ export const buildCodexStartTrailInput = (
   const placement = parsed.detached
     ? ('detached' as const)
     : ('window' as const);
-  const initialPrompt = parsed.noSend ? undefined : parsed.text;
-  // A role decides what this start leaves to a default.
+  // A role decides what this start leaves to a default, and can start without
+  // a task.
   const inRole = parsed.template !== undefined;
+  const noTask = parsed.noSend || (inRole && parsed.text?.trim() === '');
+  const initialPrompt = noTask ? undefined : parsed.text;
   return {
     ...(parsed.name === undefined ? {} : { alias: parsed.name }),
     confirm: true,

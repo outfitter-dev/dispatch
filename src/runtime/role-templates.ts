@@ -5,6 +5,7 @@ import * as Trails from '@ontrails/core';
 import { z } from 'zod';
 
 import { resolveDispatchConfigDir } from '../cli/config.js';
+import { refuseRoleArgs } from './codex-role-args.js';
 
 /** The largest template file that is read, and the longest opening prompt. */
 export const MAX_OPENING_PROMPT_LENGTH = 65_536;
@@ -17,24 +18,18 @@ export const roleNameSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, {
 /** Dispatch reads the command of a live worker back from a bounded buffer. */
 const MAX_ARGS_LENGTH = 4096;
 
-/** A prompt or a subcommand follows a value, or comes first. */
-const isOptionOrValue = (args: readonly string[], at: number): boolean =>
-  args[at] !== '--' &&
-  (args[at]?.startsWith('-') === true ||
-    args[at - 1]?.startsWith('-') === true);
-
 const roleSettingsSchema = z.strictObject({
   args: z
     .array(z.string().min(1))
     .max(64)
-    .refine((args) => args.every((_, at) => isOptionOrValue(args, at)), {
-      error: 'must hold options and their values only, such as --model gpt-5',
+    .superRefine((args, context) => {
+      const refusal = refuseRoleArgs(args);
+      if (refusal !== undefined) {
+        context.addIssue({ code: 'custom', message: refusal });
+      }
     })
     .refine((args) => args.join(' ').length <= MAX_ARGS_LENGTH, {
       error: `must be at most ${MAX_ARGS_LENGTH} characters together`,
-    })
-    .refine((args) => !args.some((arg) => arg.includes('dispatch_next')), {
-      error: 'must not change the dispatch_next server, which Dispatch sets',
     })
     .optional(),
   description: z.string().max(1024).optional(),
