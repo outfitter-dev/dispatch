@@ -41,7 +41,10 @@ import {
   reduceDashboardAction,
 } from '../src/tui/dashboard-state.js';
 import type { DashboardAgentInput } from '../src/tui/dashboard-state.js';
-import { createDashboardDataSource } from '../src/tui/data-source.js';
+import {
+  createDashboardDataSource,
+  preferReportedStatus,
+} from '../src/tui/data-source.js';
 import {
   DEFAULT_DASHBOARD_LAYER_LABEL,
   toggleFloatingDashboard,
@@ -1399,5 +1402,17 @@ describe('Dashboard review regressions (DIS-149)', () => {
     app.press('escape');
     app.settle();
     expect(app.screen().join('\n')).toContain('scroller');
+  });
+});
+
+describe('the status of an enrolled agent', () => {
+  test('comes from its hooks when its pane reports nothing', () => {
+    const recorded = { attention: 'permission', state: 'blocked' } as const;
+    const silent = { attention: null, state: 'unknown' } as const;
+    const working = { attention: null, state: 'working' } as const;
+    expect(preferReportedStatus(recorded, silent)).toEqual(recorded);
+    expect(preferReportedStatus(recorded, null)).toEqual(recorded);
+    expect(preferReportedStatus(null, silent)).toEqual(silent);
+    expect(preferReportedStatus(recorded, working)).toEqual(working);
   });
 });

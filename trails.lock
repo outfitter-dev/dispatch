@@ -1124,7 +1124,11 @@
         "kind": "trail",
         "output": {
           "properties": {
-            "automaticDelivery": {"description":"What the running server will do by itself with this message. sender_not_approved and recipient_not_reachable leave it waiting in the inbox","enum":["not_requested","expected","sender_not_approved","recipient_not_reachable","already_handled"],"type":"string"},
+            "automaticDelivery": {
+              "description": "What a running Dispatch server for this host does with the message by itself. It does not check that one is running. sender_not_approved and recipient_not_reachable leave the message waiting in the inbox",
+              "enum": ["not_requested","expected","sender_not_approved","recipient_not_reachable","already_handled"],
+              "type": "string"
+            },
             "message": {
               "properties": {
                 "activation": {"enum":["inbox_only","request_delivery"],"type":"string"},
@@ -3210,7 +3214,11 @@
           "nameSource": "derived",
           "output": {
             "properties": {
-              "automaticDelivery": {"description":"What the running server will do by itself with this message. sender_not_approved and recipient_not_reachable leave it waiting in the inbox","enum":["not_requested","expected","sender_not_approved","recipient_not_reachable","already_handled"],"type":"string"},
+              "automaticDelivery": {
+                "description": "What a running Dispatch server for this host does with the message by itself. It does not check that one is running. sender_not_approved and recipient_not_reachable leave the message waiting in the inbox",
+                "enum": ["not_requested","expected","sender_not_approved","recipient_not_reachable","already_handled"],
+                "type": "string"
+              },
               "message": {
                 "properties": {
                   "activation": {"enum":["inbox_only","request_delivery"],"type":"string"},
@@ -3413,6 +3421,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "ba6f02ddc0779d754386bf109b410deaac5071f3c65aadfb86fbc7d746560235",
+  "topoGraphHash": "3474cf2de21f1c54e061fe267837e984ef15686cdf1f18acd0392d45307be4bf",
   "version": 5
 }

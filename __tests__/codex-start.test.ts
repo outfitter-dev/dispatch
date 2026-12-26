@@ -272,6 +272,9 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
       const taken = await start('taken', 'reviewer');
       expect(taken.isErr() && taken.error.name).toBe('AlreadyExistsError');
       expect(started).toBe(1);
+      expect(taken.isErr() && taken.error.message).toContain(
+        first.canonicalConversationId ?? 'missing'
+      );
       const renamed = await start('taken', 'other');
       expect(renamed.unwrap().alias).toBe('other');
 
@@ -664,4 +667,26 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
     },
     20_000
   );
+});
+
+describe('dispatch new codex --name', () => {
+  test('a preview refuses a name that the start would refuse', () => {
+    const preview = (name: string) =>
+      Bun.spawnSync(
+        [
+          process.execPath,
+          join(import.meta.dir, '../bin/cli.ts'),
+          'new',
+          'codex',
+          '--name',
+          name,
+          '--dry-run',
+        ],
+        { env: { ...process.env, DISPATCH_NO_UPDATE_CHECK: '1' } }
+      );
+    const refused = preview('bad name');
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr.toString()).toContain('--name');
+    expect(preview('branch-review').exitCode).toBe(0);
+  });
 });

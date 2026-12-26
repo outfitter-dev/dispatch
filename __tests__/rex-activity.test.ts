@@ -507,6 +507,13 @@ describe('Multi-provider OSC 7501 activity and OSC 7577 resume projection', () =
           provider: 'codex',
           windowId: null,
         });
+        expect(
+          activityClient.jump({
+            blockId: windowless.block_id,
+            processGeneration: 'any',
+            processPid: findWindowless()?.processPid ?? 1,
+          })
+        ).toBe('windowless');
       } finally {
         identity.close();
         await server.stop();

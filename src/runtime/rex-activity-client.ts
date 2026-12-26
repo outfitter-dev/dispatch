@@ -94,7 +94,14 @@ const snapshotScript = `${workspaceScript}
   end
 
   local panes, count, partial = {}, 0, false
-  for _, block in ipairs(inventory.blocks or {}) do
+  -- Blocks in a window come first, so the limit drops background ones.
+  local ordered = {}
+  for _, in_window in ipairs({true, false}) do
+    for _, block in ipairs(inventory.blocks or {}) do
+      if (block.window_id ~= nil) == in_window then ordered[#ordered + 1] = block end
+    end
+  end
+  for _, block in ipairs(ordered) do
     if block.creator_name == "com.superlogical.terminal" then
       count = count + 1
       if count > 32 then partial = true; break end
@@ -130,7 +137,10 @@ const snapshotScript = `${workspaceScript}
 
 const jumpScript = `${workspaceScript}
   for _, block in ipairs(inventory.blocks or {}) do
-    if block.block_id == target.block_id and block.window_id and block.creator_name == "com.superlogical.terminal" then
+    if block.block_id == target.block_id and not block.window_id then
+      return { windowless = true }
+    end
+    if block.block_id == target.block_id and block.creator_name == "com.superlogical.terminal" then
       local process = terminal("process", block.block_id)
       local status = terminal("program_status", block.block_id)
       local records = status and status.records or {}
@@ -159,6 +169,7 @@ const jumpScript = `${workspaceScript}
 `;
 
 const skipped = z.object({ skipped: z.literal(true) });
+const inBackground = z.object({ windowless: z.literal(true) });
 const snapshot = z.object({
   panes: z.array(rexActivityPane).or(z.strictObject({}).transform(() => [])),
   partial: z.boolean(),
@@ -202,8 +213,11 @@ export const createRexActivityClient = (workspace: OwnedWorkspace) => {
         generation: input.processGeneration,
         pid: input.processPid,
       });
-      return skipped.safeParse(response).success
-        ? null
+      if (skipped.safeParse(response).success) {
+        return null;
+      }
+      return inBackground.safeParse(response).success
+        ? 'windowless'
         : rexFocusReceipt.parse(response);
     },
   };

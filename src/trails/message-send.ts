@@ -45,7 +45,7 @@ const output = z.object({
   automaticDelivery: z
     .enum(automaticDeliveryStates)
     .describe(
-      'What the running server will do by itself with this message. sender_not_approved and recipient_not_reachable leave it waiting in the inbox'
+      'What a running Dispatch server for this host does with the message by itself. It does not check that one is running. sender_not_approved and recipient_not_reachable leave the message waiting in the inbox'
     ),
   message: messageSchema,
 });

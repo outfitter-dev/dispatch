@@ -37,8 +37,8 @@ An option such as `--idempotency-key` on the command line is `idempotencyKey` in
    dispatch new codex --cwd /path/to/repo --text "Review the branch" --json
    ```
 
-3. Add `--name reviewer` to give the worker an alias. Keep the whole result. You need `canonicalConversationId` to watch the worker, and `hostId`, `blockId`, `processPid` and `processGeneration` to stop it.
-4. Check `readiness`. When it is `timed_out` there is no `canonicalConversationId` yet. The session may be waiting at a trust or sign-in prompt, so look at the block before you do anything else. When `firstMessageSent` is `false`, the opening prompt is not confirmed as sent.
+3. Add `--name branch-review` to give the worker an alias. An agent keeps its alias for good, also when it is archived, so choose a new one for each worker. The start is refused when the name is taken. Keep the whole result. You need `canonicalConversationId` to watch the worker, and `hostId`, `blockId`, `processPid` and `processGeneration` to stop it.
+4. Check `readiness`. When it is `timed_out` there is no `canonicalConversationId` yet, and the worker did not get its alias. The session may be waiting at a trust or sign-in prompt, so look at the block before you do anything else. When `firstMessageSent` is `false`, the opening prompt is not confirmed as sent.
 
 `dispatch runtime agent start` and its MCP tool do the same with explicit host and approval inputs, and can record a parent conversation. `dispatch host ensure` prints the ID of the host named `local`. If your setup uses another host name, pass it with `--name`, because an unknown name adds a new host.
 
@@ -70,7 +70,7 @@ dispatch message attempts --actor-id rs_SENDER_ID --message-id MESSAGE_ID --oper
 
 The sender must be an agent that Dispatch knows on the same host as the recipient. `dispatch list` shows them, and `dispatch agent register` adds an existing session.
 
-The default activation, `inbox_only`, only stores the message. `request_delivery` asks for it to be handed to the agent. The running server does that by itself only for a managed Codex session that is live when you send, and only when the sender is its recorded parent or was approved for automatic delivery. Otherwise the message waits in the inbox. The result says what to expect in `automaticDelivery`: `expected` when the server will do it, `sender_not_approved` or `recipient_not_reachable` when it will not. An approval that only the server's own settings name is not known to the command. `dispatch message attempts` shows what was tried. `dispatch message deliver` submits a waiting `request_delivery` message explicitly, if the agent is still in the session it had when you sent it. If not, send a new message under a new key.
+The default activation, `inbox_only`, only stores the message. `request_delivery` asks for it to be handed to the agent. The running server does that by itself only for a managed Codex session that is live when you send, and only when the sender is its recorded parent or was approved for automatic delivery. Otherwise the message waits in the inbox. The result says what to expect in `automaticDelivery`: `expected` when a running server for that host hands it over, `sender_not_approved` or `recipient_not_reachable` when it will wait, `already_handled` when it was already tried or read, and `not_requested` for `inbox_only`. The command does not check that a server is running, so use `dispatch doctor` for that. An approval that only the server's own settings name is not known to the command. `dispatch message attempts` shows what was tried. `dispatch message deliver` submits a waiting `request_delivery` message explicitly, if the agent is still in the session it had when you sent it. If not, send a new message under a new key.
 
 ## Stop and archive
 

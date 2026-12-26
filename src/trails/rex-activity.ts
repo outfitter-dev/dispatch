@@ -78,6 +78,13 @@ const jump = (
       return workspace;
     }
     const result = createRexActivityClient(workspace.value).jump(input);
+    if (result === 'windowless') {
+      return Result.err(
+        new ConflictError(
+          'This agent runs without a window, so there is no pane to jump to. Attach its block first.'
+        )
+      );
+    }
     return result === null
       ? Result.err(
           new ConflictError(

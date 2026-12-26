@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { createCliHarness } from '@ontrails/testing/cli';
 
 import { automaticDeliveryOf } from '../src/daemon/automatic-delivery.js';
+import { pendingDeliveryByIdSql } from '../src/daemon/pending-delivery.js';
 import {
   migrateWorkerOwnership,
   recordWorkerOwnership,
@@ -111,6 +112,40 @@ describe('what a sender is told about automatic delivery', () => {
       expect(automaticDeliveryOf(database, nobody, message)).toBe(
         'already_handled'
       );
+    } finally {
+      s.identity.close();
+    }
+  });
+
+  test('agrees with the server about a delivery that was refused before', () => {
+    const s = setup();
+    try {
+      s.bind();
+      const database = s.identity.databaseConnection();
+      const message = s.send();
+      const attempt = s.inbox
+        .reserveAttempt({
+          idempotencyKey: 'by-hand',
+          messageId: message.id,
+          scope: 'codex-native-queue',
+        })
+        .unwrap();
+      const approved = new Set([s.sender]);
+      expect(automaticDeliveryOf(database, approved, message)).toBe(
+        'already_handled'
+      );
+      s.inbox.beginSubmission(attempt.id).unwrap();
+      s.inbox
+        .recordRejected({
+          attemptId: attempt.id,
+          provenance: { kind: 'operator', reference: 'test' },
+        })
+        .unwrap();
+      const candidate = database
+        .query(pendingDeliveryByIdSql({ excludeHostedOwned: false }))
+        .get(message.hostId, message.id);
+      expect(candidate).not.toBeNull();
+      expect(automaticDeliveryOf(database, approved, message)).toBe('expected');
     } finally {
       s.identity.close();
     }

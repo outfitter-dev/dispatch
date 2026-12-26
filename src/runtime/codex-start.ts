@@ -268,7 +268,7 @@ const checkAlias = (
   if (holder.isOk()) {
     return Trails.Result.err(
       new Trails.AlreadyExistsError(
-        `Another Codex agent on this host is named ${request.alias}`
+        `The name ${request.alias} belongs to ${holder.value.id}. An agent keeps its name for good, also when it is archived, so choose another one`
       )
     );
   }

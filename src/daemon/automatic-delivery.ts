@@ -58,10 +58,23 @@ export const isApprovedAutoDeliverySender = (
   return parentLink !== null;
 };
 
+/** Whether delivery was tried, or the recipient already dealt with it. */
+const wasHandled = (database: Database, messageId: string): boolean =>
+  database
+    .query<{ present: number }, [string, string]>(
+      `SELECT 1 AS present FROM inbox_delivery_attempts WHERE message_id = ?
+       UNION ALL
+       SELECT 1 FROM inbox_message_facts
+       WHERE message_id = ? AND fact_type IN ('read', 'ack', 'reply')
+       LIMIT 1`
+    )
+    .get(messageId, messageId) !== null;
+
 /**
  * What a sender can expect of the daemon for one stored message. The daemon
  * applies the same rules, but it reads its own list of approved senders, so a
- * sender only that list names is reported here as not approved.
+ * sender only that list names is reported here as not approved. Whether a
+ * daemon runs for the message's host is not checked.
  */
 export const automaticDeliveryOf = (
   database: Database,
@@ -71,20 +84,8 @@ export const automaticDeliveryOf = (
   if (message.activation !== 'request_delivery') {
     return 'not_requested';
   }
-  const handled = database
-    .query<{ present: number }, [string, string]>(
-      `SELECT 1 AS present FROM inbox_delivery_attempts
-       WHERE message_id = ?
-         AND (status <> 'reserved' OR idempotency_key <> 'daemon-auto:' || message_id)
-       UNION ALL
-       SELECT 1 FROM inbox_message_facts
-       WHERE message_id = ? AND fact_type IN ('read', 'ack', 'reply')
-       LIMIT 1`
-    )
-    .get(message.id, message.id);
-  if (handled !== null) {
-    return 'already_handled';
-  }
+  // The daemon's own query decides first, so the two cannot disagree. The
+  // message is classified further only when the daemon would pass over it.
   const pending = database
     .query<PendingDeliveryRow, [string, string]>(
       pendingDeliveryByIdSql({
@@ -96,7 +97,9 @@ export const automaticDeliveryOf = (
     pending === null ||
     !isCodexQueueThreadId(pending.recipient_native_conversation_id)
   ) {
-    return 'recipient_not_reachable';
+    return wasHandled(database, message.id)
+      ? 'already_handled'
+      : 'recipient_not_reachable';
   }
   migrateWorkerOwnership(database);
   return isApprovedAutoDeliverySender(
