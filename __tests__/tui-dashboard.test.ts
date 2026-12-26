@@ -12,6 +12,12 @@ import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import * as Trails from '@ontrails/core';
+import {
+  formatOsc7501,
+  formatOsc7577Clear,
+  formatOsc7577Resume,
+  sanitizeOsc7501Id,
+} from '@ontrails/tui';
 import { createTestApp } from 'tui';
 
 import { registerAgent } from '../src/admin/store.js';
@@ -40,18 +46,12 @@ import {
   DEFAULT_DASHBOARD_LAYER_LABEL,
   toggleFloatingDashboard,
 } from '../src/tui/floating-dashboard.js';
-import {
-  buildDashboardOsc7501,
-  formatOsc7501,
-  formatOsc7577Clear,
-  formatOsc7577Resume,
-  sanitizeOsc7501Id,
-} from '../src/tui/osc.js';
+import { buildDashboardOsc7501 } from '../src/tui/osc.js';
 import {
   computeDashboardLayout,
   createDashboardViewOptions,
 } from '../src/tui/renderer.js';
-import { createDashboardSession } from '../src/tui/runner.js';
+import { createDashboardSession } from '../src/tui/session.js';
 
 const rexExecutable = Bun.which('rex');
 
@@ -378,7 +378,7 @@ describe('Hierarchical OSC 7501 and signed OSC 7577 sequences', () => {
     // Strips control characters from base64-encoded msg/title.
     const sanitized = formatOsc7501({
       app: 'dispatch',
-      msg: 'line1\nline2\t\u0007ok',
+      message: 'line1\nline2\t\u0007ok',
       state: 'idle',
     });
     const encodedMsg = sanitized.match(/msg=([A-Za-z0-9+/=]+)/)?.[1] ?? '';
@@ -427,7 +427,6 @@ describe('Hierarchical OSC 7501 and signed OSC 7577 sequences', () => {
     // Safely omitted when OSC7577_TOKEN is absent, and never logs token value.
     const missing = formatOsc7577Resume({
       argv: ['/opt/homebrew/bin/bun', '/repo/bin/tui.ts'],
-      env: {},
       pid: 1234,
     });
     expect(missing).toEqual({
@@ -440,8 +439,8 @@ describe('Hierarchical OSC 7501 and signed OSC 7577 sequences', () => {
     const secretToken = 'super-secret-osc7577-token-do-not-leak';
     const relativeExec = formatOsc7577Resume({
       argv: ['./bin/tui.ts'],
-      env: { OSC7577_TOKEN: secretToken },
       pid: 1234,
+      token: secretToken,
     });
     expect(relativeExec).toEqual({
       emitted: false,

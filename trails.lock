@@ -1265,7 +1265,7 @@
       },
       {"exampleCount":0,"id":"provider.archive","kind":"resource","surfaces":[]},
       {
-        "allowedSurfaces": ["cli","mcp"],
+        "allowedSurfaces": ["cli","mcp","tui"],
         "cli": {"path":["runtime","agent","attach"],"routes":[{"kind":"canonical","path":["runtime","agent","attach"],"source":"derived","target":"runtime.agent.attach"},{"kind":"alias","path":["attach"],"source":"surface","target":"runtime.agent.attach"}]},
         "description": "Attach, float-toggle, split-place, or transfer a live Rex agent block without restarting its process",
         "exampleCount": 0,
@@ -3409,6 +3409,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "aac7e0bd4fff188cc78f05eecdc546c2f23fc5abac611b452440ae1df0e5a34b",
+  "topoGraphHash": "ff186a786dfa23a8bee5917622a56a8edbeabceea4b32a66a4b15f426b65f8bc",
   "version": 5
 }

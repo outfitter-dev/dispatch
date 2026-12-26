@@ -617,7 +617,7 @@ export type RexBlockLifecycleClient = Readonly<{
 const ANCHOR_NOT_PLACED = 'anchor block is missing or not placed in a window';
 
 /** True when an attach failed only because its anchor is not in a window. */
-export const isAnchorNotPlaced = (error: Trails.TrailsError): boolean =>
+export const isAnchorNotPlaced = (error: Error): boolean =>
   error.message.includes(ANCHOR_NOT_PLACED);
 
 const mapLuaError = (code: string, blockId: string): Trails.TrailsError => {

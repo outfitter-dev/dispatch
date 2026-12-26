@@ -9,7 +9,7 @@ import { openIdentityStore } from '../src/store/identity/store.js';
 import { AttentionQueueStore } from '../src/tui/attention-queue.js';
 import type { AttentionQueueItem } from '../src/tui/attention-queue.js';
 import { createDashboardDataSource } from '../src/tui/data-source.js';
-import { createDashboardSession } from '../src/tui/runner.js';
+import { createDashboardSession } from '../src/tui/session.js';
 
 const withStore = (
   run: (context: { agentId: string; dbPath: string; hostId: string }) => void

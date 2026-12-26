@@ -40,7 +40,7 @@ import {
 import type { DashboardAgentInput } from '../src/tui/dashboard-state.js';
 import { createDashboardDataSource } from '../src/tui/data-source.js';
 import { createDashboardViewOptions } from '../src/tui/renderer.js';
-import { createDashboardSession } from '../src/tui/runner.js';
+import { createDashboardSession } from '../src/tui/session.js';
 
 const rexExecutable = Bun.which('rex');
 

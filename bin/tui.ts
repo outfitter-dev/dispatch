@@ -272,8 +272,9 @@ const dataSource = createDashboardDataSource({
 const tuiScriptPath = import.meta.filename;
 const resumeArgv = [process.execPath, tuiScriptPath, ...rawArgs];
 
-const runtime = runDashboardTui({
+const ran = await runDashboardTui({
   cwd: process.cwd(),
+  dbPath: flags.dbPath,
   initialViewMode: flags.view,
   listAttentionItems: () => dataSource.listAttentionItems(),
   loadSnapshot: () => dataSource.loadSnapshot(),
@@ -291,5 +292,11 @@ const runtime = runDashboardTui({
   updateNotice: readUpdateNotice(process.env),
 });
 
-const code = await runtime.done();
-process.exit(code);
+if (ran.isErr()) {
+  process.stderr.write(`${ran.error.message}\n`);
+  process.exit(1);
+}
+// After a signal, `tui` ends the process with that signal's code.
+if (ran.value === null) {
+  process.exit(0);
+}

@@ -1,6 +1,6 @@
 # Live Dispatch Overview TUI, Floating Dashboard, and Artifacts
 
-[DIS-149](https://linear.app/outfitter/issue/DIS-149) adds a live Dispatch overview TUI tab built on Vercel Labs' [`tui`](https://tui-sdk.dev) SDK (`tui@0.4.1`), a one-action floating Dashboard toggle for any Rex session, bounded artifact extraction, and hierarchical OSC 7501 / signed OSC 7577 terminal integration.
+[DIS-149](https://linear.app/outfitter/issue/DIS-149) adds a live Dispatch overview TUI tab built on Vercel Labs' [`tui`](https://tui-sdk.dev) SDK (`tui@0.4.1`) and mounted as the `tui` surface of the Dispatch topo through `@ontrails/vercel-tui` ([DIS-176](https://linear.app/outfitter/issue/DIS-176)), a one-action floating Dashboard toggle for any Rex session, bounded artifact extraction, and hierarchical OSC 7501 / signed OSC 7577 terminal integration.
 
 ## Overview TUI tab
 
@@ -9,6 +9,8 @@ Run the TUI in the current terminal:
 ```sh
 bun bin/tui.ts --server unix:///absolute/path/to/rex.sock --station-id "$station_id"
 ```
+
+The dashboard needs the Dispatch store to start. It creates a store that does not exist yet, so a mistyped `--db` path shows an empty dashboard. If the store cannot be opened, the command prints why and exits with 1. A store that fails later is shown as a warning while the dashboard keeps trying.
 
 ### The Dispatch tab
 
@@ -38,12 +40,14 @@ The `tui` view adapts across three widths (`wide >= 100`, `medium 72–99`, `com
 
 - `j` / `k` / `↑` / `↓` — move selection in the focused roster or scroll the detail viewport (passive).
 - `!` / `t` — toggle/open the **Attention Queue** triage view for waiting approvals, questions, and agent-proposed completions.
-- `Enter` / `f` — surface the selected agent's live Rex block in a floating layer (`createRexBlockLifecycleClient().attach({ mode: 'float', layerState: 'toggle' })`) and mark `completionSeq` seen.
+- `Enter` / `f` — surface the selected agent's live Rex block in a floating layer and mark `completionSeq` seen.
 - `s` — place the selected agent's live Rex block in a split beside the starter/anchor pane, or in its own window when the session has none, and mark `completionSeq` seen.
 - `Tab` — toggle the detail pane between bounded **Logs** (events + inbox snippets) and **Artifacts**.
 - `d` / `Esc` — in compact (`< 72` cols) single-pane mode, drill into detail and return to the roster.
 - `r` — refresh immediately (passive).
 - `q` / `Ctrl+C` — exit cleanly, clearing OSC 7577 and OSC 7501 child records.
+
+A block in the Dispatch-owned session is attached through the `runtime.agent.attach` trail, with the same checks as the CLI and MCP. An observed agent in another Rex session, or behind another `--server`, is attached directly, because that trail only covers the owned workspace.
 
 ### Bounded artifact extraction
 
@@ -125,7 +129,7 @@ rex.bind("cmd+shift+d", "dispatch.toggle_dashboard")
 
 ## Hierarchical OSC 7501 status
 
-`src/tui/osc.ts` emits colon-separated Rex OSC 7501 sequences on stdout:
+`src/tui/osc.ts` decides which agents to report, and `@ontrails/tui` formats the colon-separated Rex OSC 7501 sequences for stdout:
 
 - Root overview tab record: `\x1b]7501;state=<state>:app=dispatch:msg=<b64>\x1b\\` (stays `working` while any child agent is actively working so sibling blocked agents do not hide active progress).
 - Hierarchical child records: `\x1b]7501;id=<agent-id>:state=<state>[:kind=<attention>][:progress=<0..100>][:title=<b64>][:msg=<b64>]\x1b\\`.

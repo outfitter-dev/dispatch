@@ -5,7 +5,7 @@ import { createTestApp } from 'tui';
 import { computeAttentionDigest } from '../src/tui/attention-queue.js';
 import type { AttentionQueueItem } from '../src/tui/attention-queue.js';
 import { createDashboardViewOptions } from '../src/tui/renderer.js';
-import { createDashboardSession } from '../src/tui/runner.js';
+import { createDashboardSession } from '../src/tui/session.js';
 
 const approval = (context: string): AttentionQueueItem => ({
   agentId: 'rs_wide_scope',
