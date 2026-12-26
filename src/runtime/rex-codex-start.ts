@@ -263,6 +263,21 @@ export const buildActorMcpCodexArgs = (
   return args;
 };
 
+/**
+ * The command of a worker. The options of its role come first, so that the
+ * actor connection Dispatch adds is the last value Codex reads for its keys.
+ */
+export const buildCodexCommand = (
+  executable: string,
+  roleArgs: readonly string[] | undefined,
+  actorMcpBin: string,
+  databasePath?: string | null
+): string[] => [
+  executable,
+  ...(roleArgs ?? []),
+  ...buildActorMcpCodexArgs(actorMcpBin, databasePath),
+];
+
 const resolveDatabaseFilePath = (identity: IdentityStore): string | null => {
   const rows = identity
     .databaseConnection()
@@ -628,10 +643,12 @@ export const createRexCodexStartClient = (
         return null;
       }
       const cliVersion = readCliVersionSync('codex', executable);
-      const command = [
+      const command = buildCodexCommand(
         executable,
-        ...buildActorMcpCodexArgs(actorMcpBin, resolvedDbPath),
-      ];
+        input.codexArgs,
+        actorMcpBin,
+        resolvedDbPath
+      );
       const scriptByPlacement = {
         detached: spawnDetachedScript,
         float: spawnFloatScript,

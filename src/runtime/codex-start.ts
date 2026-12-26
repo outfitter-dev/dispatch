@@ -26,6 +26,8 @@ export type CodexStartMode = 'interactive' | 'oneshot';
 
 export type CodexStartRequest = Readonly<{
   alias?: string;
+  /** Codex options of the worker's role, before the ones Dispatch adds. */
+  codexArgs?: readonly string[];
   confirm: boolean;
   cwd: string;
   idempotencyKey: string;
@@ -90,6 +92,7 @@ export type CodexStartClient = Readonly<{
     waitMs: number;
   }) => Promise<string | null>;
   spawnColdCodex: (input: {
+    codexArgs?: readonly string[];
     cwd: string;
     idempotencyKey: string;
     launchToken: string;
@@ -564,6 +567,9 @@ const reserveOrReplayColdStart = (
 
   const intent = JSON.stringify({
     ...(request.alias === undefined ? {} : { alias: request.alias }),
+    ...(request.codexArgs === undefined
+      ? {}
+      : { codexArgs: request.codexArgs }),
     cwd: request.cwd,
     detectedEnvProvider,
     hostId: request.hostId,
@@ -793,6 +799,7 @@ export const startColdCodexAgent = async (
     const { launchToken } = reserved.value;
     const database = identity.databaseConnection();
     const spawned = client.spawnColdCodex({
+      codexArgs: request.codexArgs,
       cwd: request.cwd,
       hostId: request.hostId,
       idempotencyKey: request.idempotencyKey,

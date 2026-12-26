@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path';
 import { executeTrail } from '@ontrails/core';
 
 import { localOperatorPermit } from '../permits.js';
+import { applyRoleTemplate } from '../runtime/role-templates.js';
 import {
   identityStoreResource,
   openIdentityStoreScope,
@@ -55,7 +56,10 @@ export interface ParsedNewOptions {
   preset?: string;
   provider: 'claude' | 'codex';
   remoteUrl?: string;
+  template?: string;
   text?: string;
+  /** Whether the mode or placement was chosen for this start, not defaulted. */
+  chosen: Readonly<{ mode: boolean; placement: boolean }>;
 }
 
 const VALUE_FLAGS = new Set([
@@ -64,6 +68,7 @@ const VALUE_FLAGS = new Set([
   '--name',
   '--preset',
   '--remote',
+  '--template',
   '--text',
 ]);
 
@@ -88,7 +93,8 @@ const printNewUsage = (): void => {
       '  --name <alias>      Friendly alias/name for the session',
       '  --cwd <path>        Working directory (default: current directory)',
       '  --preset <name>     Apply a named preset from ~/.config/dispatch/config.json',
-      '  --text <prompt>     Initial prompt to send',
+      '  --template <role>   Start in a role from ~/.config/dispatch/templates/<role>.md (codex)',
+      '  --text <prompt>     Initial prompt to send, after the instructions of a role',
       '  --no-send           Launch without sending an initial prompt',
       '  --oneshot           Run a single turn and exit (codex)',
       '  --detached          Launch without a Rex window (codex; the default while workspace.windowless is on)',
@@ -162,6 +168,17 @@ const resolveSessionName = (
   return namePrefix === undefined ? rawName : `${namePrefix}${rawName}`;
 };
 
+const chosenIn = (
+  bools: ReadonlySet<string>,
+  preset: DispatchPreset | undefined
+): ParsedNewOptions['chosen'] => ({
+  mode: bools.has('--oneshot') || preset?.mode !== undefined,
+  placement:
+    bools.has('--window') ||
+    bools.has('--detached') ||
+    preset?.detached !== undefined,
+});
+
 const buildParsedNewOptions = (
   provider: 'claude' | 'codex',
   cwd: string,
@@ -174,11 +191,13 @@ const buildParsedNewOptions = (
   const name = resolveSessionName(values.get('--name'), preset?.namePrefix);
   const hostName = values.get('--host-name');
   const remoteUrl = values.get('--remote');
+  const template = values.get('--template');
   const text = values.get('--text');
   return {
     channel:
       !bools.has('--no-channel') &&
       (bools.has('--channel') || provider === 'claude'),
+    chosen: chosenIn(bools, preset),
     cwd: resolveTargetCwd(cwd, values.get('--cwd'), preset?.cwd),
     detached:
       !bools.has('--window') &&
@@ -193,6 +212,7 @@ const buildParsedNewOptions = (
     ...(presetName === undefined ? {} : { preset: presetName }),
     provider,
     ...(remoteUrl === undefined ? {} : { remoteUrl }),
+    ...(template === undefined ? {} : { template }),
     ...(text === undefined ? {} : { text }),
   };
 };
@@ -225,6 +245,9 @@ export const parseNewArgs = (
   const { bools, values } = collected;
   if (bools.has('--detached') && bools.has('--window')) {
     return { error: 'Use either --detached or --window, not both.' };
+  }
+  if (first !== 'codex' && values.has('--template')) {
+    return { error: 'A role template can start a codex worker only.' };
   }
   const presetName = values.get('--preset');
   const preset = presetName === undefined ? undefined : presets[presetName];
@@ -583,6 +606,8 @@ export const buildCodexStartTrailInput = (
     ? ('detached' as const)
     : ('window' as const);
   const initialPrompt = parsed.noSend ? undefined : parsed.text;
+  // A role decides what this start leaves to a default.
+  const inRole = parsed.template !== undefined;
   return {
     ...(parsed.name === undefined ? {} : { alias: parsed.name }),
     confirm: true,
@@ -590,9 +615,10 @@ export const buildCodexStartTrailInput = (
     hostId,
     idempotencyKey,
     ...(initialPrompt === undefined ? {} : { initialPrompt }),
-    mode,
+    ...(inRole && !parsed.chosen.mode ? {} : { mode }),
     operatorReference: 'cli:dispatch-new',
-    placement,
+    ...(inRole && !parsed.chosen.placement ? {} : { placement }),
+    ...(parsed.template === undefined ? {} : { template: parsed.template }),
   };
 };
 
@@ -602,9 +628,12 @@ const launchNewCodex = async (
   env: NodeJS.ProcessEnv
 ): Promise<number> => {
   const hostName = parsed.hostName ?? resolveLocalHostName(config, env);
-  const mode = parsed.oneshot ? 'oneshot' : 'interactive';
-  const placement = parsed.detached ? 'detached' : 'window';
-  const initialPrompt = parsed.noSend ? undefined : parsed.text;
+  if (parsed.template !== undefined && parsed.noSend) {
+    process.stderr.write(
+      'Use either --template or --no-send: a role starts with its instructions.\n'
+    );
+    return 1;
+  }
   if (parsed.name !== undefined) {
     const alias = normalizeAlias(parsed.name);
     if (alias.isErr()) {
@@ -614,13 +643,22 @@ const launchNewCodex = async (
   }
 
   if (parsed.dryRun) {
+    const { template, ...input } = buildCodexStartTrailInput(parsed, hostName);
+    const start = applyRoleTemplate(input, template, env);
+    if (start.isErr()) {
+      process.stderr.write(`${start.error.message}\n`);
+      return 1;
+    }
+    const { alias, codexArgs, initialPrompt, mode, placement } = start.value;
     const preview = {
       cwd: parsed.cwd,
       hostName,
-      mode,
-      placement,
+      mode: mode ?? 'interactive',
+      placement: placement ?? 'detached',
       provider: 'codex',
-      ...(parsed.name === undefined ? {} : { alias: parsed.name }),
+      ...(alias === undefined ? {} : { alias }),
+      ...(template === undefined ? {} : { template }),
+      ...(codexArgs === undefined ? {} : { codexArgs }),
       ...(initialPrompt === undefined ? {} : { initialPrompt }),
     };
     process.stdout.write(`${JSON.stringify(preview, null, 2)}\n`);
@@ -648,7 +686,7 @@ const launchNewCodex = async (
       runtimeAgentStart,
       buildCodexStartTrailInput(parsed, host.id),
       {
-        ctx: { permit: localOperatorPermit('dispatch-new') },
+        ctx: { env, permit: localOperatorPermit('dispatch-new') },
         resources: { [identityStoreResource.id]: identity },
       }
     );
