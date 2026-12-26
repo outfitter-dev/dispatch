@@ -14,6 +14,7 @@ import {
 import type { IdentityStore } from '../store/identity/store.js';
 import { InboxStore } from '../store/inbox/store.js';
 import { ObservationStore } from '../store/observations/store.js';
+import { readCliVersionSync } from '../versions/probe.js';
 import type { CodexReadinessSignal, CodexStartClient } from './codex-start.js';
 import { waitWithPolling } from './codex-start.js';
 import {
@@ -626,6 +627,7 @@ export const createRexCodexStartClient = (
       if (executable === null) {
         return null;
       }
+      const cliVersion = readCliVersionSync('codex', executable);
       const command = [
         executable,
         ...buildActorMcpCodexArgs(actorMcpBin, resolvedDbPath),
@@ -673,6 +675,7 @@ export const createRexCodexStartClient = (
       }
       return {
         blockId: spawned.block_id,
+        ...(cliVersion === null ? {} : { cliVersion }),
         layerId: spawned.layer_id ?? null,
         placement: input.placement,
         processGeneration: generation,

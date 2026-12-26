@@ -12,6 +12,7 @@ import {
 } from '../src/tui/data-source.js';
 import { openDashboard } from '../src/tui/open-dashboard.js';
 import { runDashboardTui } from '../src/tui/runner.js';
+import { readUpdateNotice } from '../src/versions/inventory.js';
 
 interface ParsedFlags {
   agentId?: string;
@@ -287,6 +288,7 @@ const runtime = runDashboardTui({
   resolveAttention: (input) => dataSource.resolveAttention(input),
   resumeArgv,
   server: flags.server,
+  updateNotice: readUpdateNotice(process.env),
 });
 
 const code = await runtime.done();

@@ -323,6 +323,9 @@ const registerAndAuthorizeReadyCodex = (
     confirm: true,
     expectedGeneration: currentBinding.value?.generation ?? 0,
     hostId: request.hostId,
+    ...(spawned.cliVersion === undefined
+      ? {}
+      : { launchedCliVersion: spawned.cliVersion }),
     nativeSessionId: readiness.nativeSessionId,
     operatorReference,
     processPid: spawned.processPid,

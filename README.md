@@ -108,10 +108,17 @@ dispatch watch ...
 dispatch attach ...
 dispatch focus ...
 dispatch mcp
+dispatch versions
 dispatch doctor
 ```
 
 Run `dispatch --help` or `dispatch <command> --help` for full options.
+
+### Check versions
+
+`dispatch versions` reports the installed version, path and install source of `codex`, `claude`, `agy`, `rex`, `amber` and `dispatch`, the latest published version of each, and whether an update is available. It also lists live agents whose CLI has been updated since Dispatch launched them, which `dispatch get <agent-id>` shows as `cliVersion.outdated`. A version that cannot be read is `null`.
+
+Latest versions come from the npm registry and GitHub releases and are cached for six hours in the Dispatch state directory. Being offline is never an error: the last known version is reported with the time it was checked. `--refresh` checks again now. `dispatch tui`, `dispatch server start` and `dispatch doctor` mention available updates without waiting for the network. Set `DISPATCH_NO_UPDATE_CHECK=1` to stop those notices and all version requests.
 
 ## Development
 

@@ -98,6 +98,7 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
           },
           spawnColdCodex: () => ({
             blockId: 'block:codex-cold-1',
+            cliVersion: '0.170.0',
             layerId: null,
             placement: 'detached',
             processGeneration: 'gen-cold-1',
@@ -132,6 +133,9 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
       if (canonicalId === null) {
         throw new Error('expected canonicalConversationId');
       }
+      expect(
+        identity.currentBinding(canonicalId).unwrap()?.launchedCliVersion
+      ).toBe('0.170.0');
 
       // Actor MCP boundary resolves dynamically from DISPATCH_NEXT_LAUNCH_TOKEN!
       const resolvedActor = resolveActorByLaunchToken(

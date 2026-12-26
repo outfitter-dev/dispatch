@@ -26,7 +26,8 @@ import type { ConversationRepository } from './conversations.js';
 const bindingSelect = `SELECT
   conversation_id, generation, host_id, provider, profile_key,
   native_conversation_id, rex_server, rex_instance_id, rex_session_id,
-  rex_block_id, process_pid, authority, bound_at, ended_at
+  rex_block_id, process_pid, authority, bound_at, ended_at,
+  launched_cli_version
   FROM runtime_bindings`;
 
 // An ended generation is never a replay target: binding again after a stop
@@ -196,8 +197,9 @@ export class RuntimeBindingRepository {
       `INSERT INTO runtime_bindings(
         conversation_id, generation, host_id, provider, profile_key,
         native_conversation_id, rex_server, rex_instance_id, rex_session_id,
-        rex_block_id, process_pid, authority, bound_at, ended_at, is_current
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+        rex_block_id, process_pid, authority, bound_at, ended_at,
+        launched_cli_version, is_current
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       [
         binding.conversationId,
         binding.generation,
@@ -213,6 +215,7 @@ export class RuntimeBindingRepository {
         binding.authority,
         binding.boundAt,
         binding.endedAt,
+        binding.launchedCliVersion,
       ]
     );
   }

@@ -57,6 +57,7 @@ const fixture = (path = ':memory:') => {
   let launches = 0;
   const runtime = {
     blockId: 'block:agent',
+    cliVersion: '0.170.0',
     processGeneration: 'process-one',
     processPid: 123,
     windowId: 'window:agent',
@@ -87,6 +88,7 @@ test('persists launch ownership and authorization across a database reopen witho
     ).toMatchObject({
       authority: 'manage',
       generation: 1,
+      launchedCliVersion: '0.170.0',
       rexBlockId: f.runtime.blockId,
     });
     f.identity.close();

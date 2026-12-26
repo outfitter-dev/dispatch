@@ -46,6 +46,7 @@ const expectedScopes: Readonly<Record<string, string>> = {
   'runtime.workspace.jump': dispatchScopes.runtime,
   'runtime.workspace.reconcile': dispatchScopes.runtime,
   'system.status': dispatchScopes.read,
+  'system.versions': dispatchScopes.read,
 };
 
 const scopesOf = (id: string): readonly string[] => {

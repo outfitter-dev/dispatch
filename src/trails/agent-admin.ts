@@ -117,6 +117,7 @@ const runtimeBindingOutput = z.object({
   endedAt: z.string().nullable(),
   generation: z.number().int().positive(),
   hostId: z.string(),
+  launchedCliVersion: z.string().nullable(),
   nativeConversationId: z.string(),
   processPid: z.number().int().positive().nullable(),
   profileKey: z.string(),

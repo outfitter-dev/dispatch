@@ -3,7 +3,7 @@
 import { join } from 'node:path';
 
 import { createTrailContext, resolveTrailsOverlays } from '@ontrails/core';
-import { devPermitPreset, permitPreset } from '@ontrails/cli';
+import { devPermitPreset, outputModePreset, permitPreset } from '@ontrails/cli';
 import { surface } from '@ontrails/commander';
 
 import * as appModule from '../src/app.js';
@@ -91,11 +91,14 @@ if (command === 'doctor') {
 const { app } = appModule;
 const overlays = resolveTrailsOverlays(appModule, '../src/app.js');
 
+// `--quiet` only affects the framework's own `trails run`.
+const outputFlags = outputModePreset().filter((flag) => flag.name !== 'quiet');
+
 await surface(app, {
   createContext: () =>
     createTrailContext({ permit: localOperatorPermit('dispatch-cli') }),
   name: 'dispatch',
   overlays,
-  presets: [permitPreset(), devPermitPreset()],
+  presets: [outputFlags, permitPreset(), devPermitPreset()],
   version: readDispatchVersion(),
 });

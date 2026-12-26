@@ -63,6 +63,7 @@ const publicBinding = (binding: RuntimeBinding | null) => {
     boundAt: binding.boundAt,
     endedAt: binding.endedAt,
     generation: binding.generation,
+    launchedCliVersion: binding.launchedCliVersion,
     nativeConversationId: binding.nativeConversationId,
     processPid: binding.processPid,
     profileKey: binding.profileKey,

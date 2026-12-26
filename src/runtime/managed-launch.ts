@@ -41,6 +41,8 @@ export type ManagedLaunchTarget = Readonly<{
 
 export type RexLaunchReceipt = Readonly<{
   blockId: string;
+  /** Version the launched CLI reported, when it could be read. */
+  cliVersion?: string;
   layerId?: string | null;
   placement?: RexLaunchPlacement;
   windowId: string | null;
@@ -331,6 +333,9 @@ export const launchManagedAgent = (
           hostId: request.hostId,
           idempotencyKey: request.idempotencyKey,
         },
+        ...(runtime.cliVersion === undefined
+          ? {}
+          : { launchedCliVersion: runtime.cliVersion }),
         processPid: runtime.processPid,
         rexBlockId: runtime.blockId,
         rexInstanceId: target.workspace.instanceId,

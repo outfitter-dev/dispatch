@@ -101,7 +101,7 @@ bun bin/tui.ts toggle-dashboard \
 
 If no `dispatch-dashboard` floating layer exists in the target session, `toggleFloatingDashboard` creates one (`{ x: 0.03, y: 0.03, w: 0.94, h: 0.94 }`) running `bin/tui.ts`. Repeating the command toggles the existing layer between `minimized` and `normal` without restarting the TUI process.
 
-The Dispatch session starts without a window, so it has nothing to float a layer over. There the same command opens or focuses the labeled Dispatch tab instead, and the receipt has `"action": "opened"` with a null `layerId`. Any other session without a window is refused.
+The Dispatch session starts without a window, so it has nothing to float a layer over. There the same command opens or focuses the labeled Dispatch tab instead, and the receipt has `"action": "opened"` with a null `layerId`. Once that tab is open the session has a window, so running the command again floats a dashboard over it. Any other session without a window is refused.
 
 ### Optional Rex `init.lua` hotkey example
 

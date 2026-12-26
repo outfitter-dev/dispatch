@@ -65,6 +65,10 @@ export const runtimeBindingSchema = z.object({
   boundAt: z.string(),
   endedAt: z.string().nullable(),
   generation: z.number().int().positive(),
+  launchedCliVersion: z
+    .string()
+    .nullable()
+    .describe('CLI version recorded when Dispatch launched this session'),
   nativeConversationId: z.string(),
   processPid: z.number().int().positive().nullable(),
   profileKey: z.string(),
@@ -120,7 +124,26 @@ export const agentListOutputSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 
-export const agentShowOutputSchema = z.object({ agent: agentReadModelSchema });
+export const agentShowOutputSchema = z.object({
+  agent: agentReadModelSchema,
+  cliVersion: z
+    .object({
+      installedVersion: z.string().nullable(),
+      launchedVersion: z.string(),
+      outdated: z
+        .boolean()
+        .nullable()
+        .describe(
+          'Whether the session runs an older CLI than the one installed; null when unknown'
+        ),
+    })
+    .nullable()
+    .describe(
+      'Launch-time CLI version compared with this host, for a session Dispatch launched here'
+    ),
+});
+
+export type AgentShowOutput = z.infer<typeof agentShowOutputSchema>;
 
 export const eventListOutputSchema = z.object({
   events: z.array(observationEventSchema),

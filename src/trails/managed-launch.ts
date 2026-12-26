@@ -108,6 +108,7 @@ export const runtimeAgentLaunch = Trails.trail('runtime.agent.launch', {
     provider: z.enum(['claude', 'codex']),
     runtime: z.object({
       blockId: z.string(),
+      cliVersion: z.string().optional(),
       layerId: z.string().nullable().optional(),
       placement: z.enum(['window', 'detached', 'float']).optional(),
       processGeneration: z.string(),

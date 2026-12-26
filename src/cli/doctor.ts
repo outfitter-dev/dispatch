@@ -22,6 +22,8 @@ import {
 } from './config.js';
 import { getServerStatus } from './server.js';
 import type { ServerStatus } from './server.js';
+import { readUpdateNotice } from '../versions/inventory.js';
+import { updateChecksDisabled } from '../versions/latest.js';
 
 export type DoctorCheckStatus = 'fail' | 'pass' | 'warn';
 
@@ -252,6 +254,23 @@ const checkCliBinary = (
   };
 };
 
+/** Uses cached answers only, so doctor stays quick and works offline. */
+const checkUpdates = async (env: NodeJS.ProcessEnv): Promise<DoctorCheck[]> => {
+  if (updateChecksDisabled(env)) {
+    return [];
+  }
+  const notice = await readUpdateNotice(env, 'cached');
+  return [
+    {
+      detail:
+        notice ??
+        'No update known from the last check; `dispatch versions` checks again',
+      name: 'cli.updates',
+      status: notice === null ? 'pass' : 'warn',
+    },
+  ];
+};
+
 const checkDatabase = async (env: NodeJS.ProcessEnv): Promise<DoctorCheck> => {
   const cwd = process.cwd();
   const storeResult = await openIdentityStoreScope({ cwd, env });
@@ -301,6 +320,7 @@ export const runDoctorChecks = async (
     checkCliBinary('rex', ['version']),
     checkCliBinary('codex'),
     checkCliBinary('claude'),
+    ...(await checkUpdates(env)),
     checkConfigPermissions(env),
     checkInstalledHooks(home),
     await checkDatabase(env),

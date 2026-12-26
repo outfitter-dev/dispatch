@@ -27,6 +27,7 @@ export interface BindingRow {
   conversation_id: string;
   ended_at: string | null;
   generation: number;
+  launched_cli_version: string | null;
   native_conversation_id: string;
   process_pid: number | null;
   profile_key: string;
@@ -59,6 +60,7 @@ export const bindingFromRow = (row: BindingRow): RuntimeBinding => ({
   endedAt: row.ended_at,
   generation: row.generation,
   hostId: row.host_id,
+  launchedCliVersion: row.launched_cli_version,
   nativeConversationId: row.native_conversation_id,
   processPid: row.process_pid,
   profileKey: row.profile_key,
@@ -94,6 +96,7 @@ export const desiredBinding = (
     endedAt: null,
     generation,
     hostId: nativeKey.hostId,
+    launchedCliVersion: input.launchedCliVersion ?? null,
     nativeConversationId: nativeKey.nativeConversationId.trim(),
     processPid: input.processPid ?? null,
     profileKey: nativeKey.profileKey.trim(),

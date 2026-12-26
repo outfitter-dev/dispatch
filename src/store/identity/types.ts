@@ -34,6 +34,8 @@ export type RuntimeBinding = Readonly<{
   conversationId: string;
   endedAt: string | null;
   generation: number;
+  /** Version the provider CLI reported when Dispatch launched it, if known. */
+  launchedCliVersion: string | null;
   nativeConversationId: string;
   processPid: number | null;
   profileKey: string;
@@ -63,6 +65,7 @@ type RuntimeLocation = Readonly<{
   authority?: RuntimeAuthority;
   conversationId: string;
   expectedGeneration: number;
+  launchedCliVersion?: string;
   processPid?: number;
   /** Advance an otherwise-identical binding after a fresh authority decision. */
   renewGeneration?: boolean;

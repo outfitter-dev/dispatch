@@ -38,6 +38,8 @@ export type AuthorizeAgentInput = RexAssociationInput &
     [managedLaunchReservation]?: ManagedLaunchReservation;
     confirm: boolean;
     expectedGeneration: number;
+    /** Version of the CLI that Dispatch itself just launched. */
+    launchedCliVersion?: string;
     nativeSessionId: string;
     operatorReference: string;
     profileKey: string;
