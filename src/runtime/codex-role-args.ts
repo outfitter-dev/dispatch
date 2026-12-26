@@ -16,7 +16,17 @@ const VALUE_OPTIONS = new Map([
 ]);
 
 /** The options that move a worker away from where its caller put it. */
-const PLACE_OPTIONS = new Set(['--cd', '--remote', '--worktree', '-C']);
+const PLACE_OPTIONS = new Set([
+  '--cd',
+  '--cloud',
+  '--env',
+  '--remote',
+  '--worktree',
+  '-C',
+]);
+
+/** Dispatch sets this one itself, and Codex refuses it twice. */
+const OWN_OPTION = '--no-alt-screen';
 
 const LONG_NAMES = new Map(
   [...VALUE_OPTIONS].flatMap(([long, short]) =>
@@ -62,6 +72,9 @@ export const refuseRoleArgs = (args: readonly string[]): string | undefined => {
     if (PLACE_OPTIONS.has(option.name)) {
       return `must not hold ${option.name}, because the caller decides where a worker runs`;
     }
+    if (option.name === OWN_OPTION) {
+      return `must not hold ${OWN_OPTION}, which Dispatch sets`;
+    }
     const name = LONG_NAMES.get(option.name) ?? option.name;
     let { value } = option;
     if (value === undefined && VALUE_OPTIONS.has(name)) {
@@ -69,6 +82,12 @@ export const refuseRoleArgs = (args: readonly string[]): string | undefined => {
       value = args[at];
       if (value === undefined || value.startsWith('-')) {
         return `must give ${option.name} a value`;
+      }
+    }
+    // Codex takes every file that follows this option.
+    if (name === '--image') {
+      while (args[at + 1]?.startsWith('-') === false) {
+        at += 1;
       }
     }
     if (

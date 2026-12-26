@@ -110,7 +110,7 @@ mode: oneshot
 You review code. Change nothing, and report each finding with its file and line.
 ```
 
-`args` are options for the `codex` command and their values, at most 4,096 characters together. A prompt or a subcommand is refused, and so are `--cd`, `--worktree` and `--remote`, because the call that starts the worker decides where it runs. Write the value of an option that Dispatch does not know as `--option=value`. `mode` (`interactive` or `oneshot`), `placement` (`detached`, `float` or `window`) and `readinessTimeoutMs` apply when the call that starts the worker does not set them, and come before your configuration's `windowless`. Any other setting is refused. File names use lowercase letters, digits and hyphens. `dispatch runtime agent start` and its MCP tool take the same role as `template`.
+`args` are options for the `codex` command and their values, at most 4,096 characters together. A prompt or a subcommand is refused, and so are `--cd`, `--worktree`, `--remote`, `--cloud` and `--env`, because the call that starts the worker decides where it runs, and `--no-alt-screen`, which Dispatch sets. Write the value of an option that Dispatch does not know as `--option=value`. `mode` (`interactive` or `oneshot`), `placement` (`detached`, `float` or `window`) and `readinessTimeoutMs` apply when the call that starts the worker does not set them, and come before your configuration's `windowless`. Any other setting is refused. File names use lowercase letters, digits and hyphens. `dispatch runtime agent start` and its MCP tool take the same role as `template`.
 
 ### 4. Flat operator commands & structured Trails groups
 

@@ -99,6 +99,12 @@ describe('reading a role template', () => {
     ['an option without its value', '---\nargs: [-m]\n---\nHi', 'a value'],
     ['another directory', '---\nargs: [-C, /other]\n---\nHi', 'not hold -C'],
     ['a joined directory', '---\nargs: [-C/other]\n---\nHi', 'not hold -C'],
+    ['the cloud', '---\nargs: [--cloud]\n---\nHi', 'not hold --cloud'],
+    [
+      'an option Dispatch sets',
+      '---\nargs: [--no-alt-screen]\n---\nHi',
+      'which Dispatch sets',
+    ],
     ['a worktree', '---\nargs: [--worktree]\n---\nHi', 'not hold --worktree'],
     [
       'an end of options',
@@ -131,6 +137,9 @@ describe('reading a role template', () => {
 
   test('takes options in every form Codex reads', () => {
     const args = [
+      '--image',
+      'a.png',
+      'b.png',
       '--search',
       '-mgpt-5',
       '-s=read-only',
