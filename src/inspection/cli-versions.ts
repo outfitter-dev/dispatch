@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 
+import { readDispatchConfig } from '../cli/config.js';
 import { resolveLocalHostId } from '../store/identity/local-host.js';
 import type { LocalHostEnv } from '../store/identity/local-host.js';
 import type { Provider } from '../store/identity/types.js';
@@ -22,6 +23,22 @@ export type OutdatedSession = Readonly<{
 
 const MAX_OUTDATED_SESSIONS = 100;
 
+/** The host launches use: the environment's, then the saved server's. */
+const launchHostId = (database: Database, env: LocalHostEnv): string | null => {
+  const selected = resolveLocalHostId(database, env);
+  if (selected !== null) {
+    return selected;
+  }
+  const config = readDispatchConfig(env);
+  if (config.isErr()) {
+    return null;
+  }
+  return resolveLocalHostId(database, {
+    DISPATCH_HOST_NAME: config.value.hostName ?? 'local',
+    ...env,
+  });
+};
+
 interface LaunchedSessionRow {
   conversation_id: string;
   launched_cli_version: string;
@@ -38,7 +55,7 @@ export const listOutdatedSessions = (
   env: LocalHostEnv,
   installed: ReadonlyMap<ManagedCli, string | null>
 ): Readonly<{ sessions: OutdatedSession[]; truncated: boolean }> => {
-  const hostId = resolveLocalHostId(database, env);
+  const hostId = launchHostId(database, env);
   if (hostId === null) {
     return { sessions: [], truncated: false };
   }
@@ -85,7 +102,7 @@ export const comparableLaunch = (
   const launchedVersion = agent.runtimeBinding?.launchedCliVersion ?? null;
   return launchedVersion === null ||
     agent.runtimeBinding?.endedAt !== null ||
-    resolveLocalHostId(database, env) !== agent.hostId
+    launchHostId(database, env) !== agent.hostId
     ? null
     : { cli: providerClis[agent.provider], launchedVersion };
 };

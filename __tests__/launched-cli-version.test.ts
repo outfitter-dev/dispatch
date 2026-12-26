@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -27,7 +27,11 @@ const setup = () => {
   }).unwrap();
   const authorize = (
     expectedGeneration: number,
-    more: Readonly<{ launchedCliVersion?: string; processPid?: number }>
+    more: Readonly<{
+      launchedCliVersion?: string;
+      processPid?: number;
+      rexBlockId?: string;
+    }>
   ) =>
     authorizeAgent(identity, {
       ...agent,
@@ -73,6 +77,18 @@ describe('launch-time CLI version (DIS-172)', () => {
         generation: 2,
         launchedCliVersion: null,
       });
+    } finally {
+      identity.close();
+    }
+  });
+
+  test('is dropped when an agent moves to another pane without a PID', () => {
+    const { authorize, identity } = setup();
+    try {
+      authorize(0, { launchedCliVersion: '0.170.0', processPid: 41 });
+      expect(
+        authorize(1, { rexBlockId: 'block:other' }).launchedCliVersion
+      ).toBeNull();
     } finally {
       identity.close();
     }
@@ -125,6 +141,15 @@ describe('launch-time CLI version (DIS-172)', () => {
       expect(outdated()).toBe(1);
       const other = identity.ensureHost({ name: 'other' }).unwrap();
       expect(outdated({ DISPATCH_HOST_ID: other.id })).toBe(0);
+      // With two hosts, the name saved by the server tells them apart.
+      const config = mkdtempSync(join(tmpdir(), 'dispatch-cli-config-'));
+      writeFileSync(
+        join(config, 'config.json'),
+        JSON.stringify({ hostName: 'local' }),
+        { mode: 0o600 }
+      );
+      expect(outdated({ DISPATCH_CONFIG_DIR: config })).toBe(1);
+      rmSync(config, { recursive: true });
       const local = { DISPATCH_HOST_ID: host.id };
       expect(outdated(local)).toBe(1);
       database.run("UPDATE runtime_bindings SET ended_at = '2026-12-26'");

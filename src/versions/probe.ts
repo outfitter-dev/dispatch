@@ -61,9 +61,12 @@ export const cliProvenanceOf = (
     : 'unknown';
 };
 
+/**
+ * Finds the copy that Dispatch launches. `DISPATCH_CODEX_PATH` is left out
+ * because it selects the Codex that delivers messages, not the one launched.
+ */
 const executableFor = (cli: ProbedCli, env: CliEnv): string | null => {
-  const configured =
-    cli === 'codex' ? env.DISPATCH_CODEX_PATH?.trim() : undefined;
+  const configured = cli === 'agy' ? env.DISPATCH_AGY_PATH : undefined;
   return Bun.which(configured || cli, { PATH: env.PATH ?? '' });
 };
 

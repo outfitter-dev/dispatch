@@ -88,8 +88,16 @@ const bindingInput = (
   // An ended generation's Rex block and process are gone; only a live
   // generation lends its association to a request that omits it.
   const live = current !== null && current.endedAt === null ? current : null;
-  const sameProcess =
-    input.processPid === undefined || input.processPid === live?.processPid;
+  const associations = [
+    'processPid',
+    'rexBlockId',
+    'rexInstanceId',
+    'rexServer',
+    'rexSessionId',
+  ] as const;
+  const sameProcess = associations.every(
+    (key) => input[key] === undefined || input[key] === live?.[key]
+  );
   return {
     [managedLaunchReservation]: input[managedLaunchReservation],
     authority: 'manage',

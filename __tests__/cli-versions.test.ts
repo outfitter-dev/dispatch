@@ -55,7 +55,7 @@ const vendor = (version: string) => {
     urls.push(url);
     return Promise.resolve(
       Response.json(
-        url.includes('api.github.com')
+        new URL(url).hostname === 'api.github.com'
           ? { tag_name: `v${version}` }
           : { version }
       )
@@ -142,7 +142,7 @@ describe('installed CLI versions (DIS-172)', () => {
     const { bin, env } = makeEnv();
     const broken = fakeCli(bin, 'claude', 'echo "2.0.0 (Claude Code)"; exit 3');
     const odd = fakeCli(bin, 'rex', 'echo "something else"');
-    const configured = fakeCli(bin, 'my-codex', 'echo "codex-cli 0.170.0"');
+    const configured = fakeCli(bin, 'my-agy', 'echo 1.6.4');
     expect(await probeInstalledCli('claude', env)).toMatchObject({
       path: broken,
       version: null,
@@ -152,18 +152,18 @@ describe('installed CLI versions (DIS-172)', () => {
       version: null,
     });
     expect(
-      await probeInstalledCli('codex', {
+      await probeInstalledCli('agy', {
         ...env,
-        DISPATCH_CODEX_PATH: configured,
+        DISPATCH_AGY_PATH: configured,
       })
-    ).toMatchObject({ path: configured, version: '0.170.0' });
+    ).toMatchObject({ path: configured, version: '1.6.4' });
     expect(await probeInstalledCli('agy', env)).toEqual({
       cli: 'agy',
       path: null,
       provenance: null,
       version: null,
     });
-    expect(readCliVersionSync('codex', configured)).toBe('0.170.0');
+    expect(readCliVersionSync('agy', configured)).toBe('1.6.4');
     expect(readCliVersionSync('codex', join(bin, 'missing'))).toBeNull();
   });
 });
