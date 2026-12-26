@@ -10,10 +10,11 @@ import { operatorHttpMcpAllowlist } from '../mcp-boundary.js';
 import { localOperatorPermit } from '../permits.js';
 import { identityStoreResource } from '../services/identity.js';
 import type { IdentityStore } from '../store/identity/store.js';
-
-export const DEFAULT_OPERATOR_MCP_HOST = '127.0.0.1';
-export const DEFAULT_OPERATOR_MCP_PORT = 7820;
-export const MIN_BEARER_TOKEN_LENGTH = 24;
+import {
+  DEFAULT_OPERATOR_MCP_HOST,
+  DEFAULT_OPERATOR_MCP_PORT,
+  MIN_BEARER_TOKEN_LENGTH,
+} from './operator-mcp-defaults.js';
 
 const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '[::]', '*']);
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', '[::1]', 'localhost']);

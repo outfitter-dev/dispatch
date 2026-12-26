@@ -25,12 +25,12 @@ import {
 import { runDoctorChecks } from '../src/cli/doctor.js';
 import {
   buildCodexStartTrailInput,
-  discoverLocalRexServer,
   launchNewClaude,
   parseNewArgs,
 } from '../src/cli/new.js';
 import { stopRunningServer } from '../src/cli/server.js';
 import { renderAmberSnippet, renderLaunchdPlist } from '../src/cli/setup.js';
+import { discoverLocalRexServer } from '../src/cli/workspace.js';
 import { runtimeAgentStart } from '../src/trails/codex-start.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));

@@ -29,6 +29,10 @@ const CODEX_UUID_1 = '018f1f04-95d1-7b31-b90f-fdfb913ad911';
 const CODEX_UUID_2 = '018f1f04-95d1-7b31-b90f-fdfb913ad912';
 const REX_AVAILABLE = Bun.which('rex') !== null;
 
+/** Lua has one empty table, so Rex prints an empty list as `{}`. */
+const recordsOf = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value : [];
+
 describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
   test('separates done vs idle via monotonic completion_seq and explicit focus seen marking', () => {
     let nowIso = '2026-12-09T01:00:00.000Z';
@@ -640,11 +644,11 @@ describe('Worker daemon, completion_seq, draft wait, and OSC emission', () => {
             JSON.stringify({ bid: created.block_id, sid: workspace.sessionId }),
             '--json',
           ]) as {
-            resume?: { records?: Record<string, unknown>[] };
-            status?: { records?: Record<string, unknown>[] };
+            resume?: { records?: unknown };
+            status?: { records?: unknown };
           };
-          const [statusRec] = snapshot.status?.records ?? [];
-          const [resumeRec] = snapshot.resume?.records ?? [];
+          const [statusRec] = recordsOf(snapshot.status?.records);
+          const [resumeRec] = recordsOf(snapshot.resume?.records);
           if (statusRec?.state === 'blocked' && resumeRec !== undefined) {
             observedStatus = statusRec;
             observedResume = resumeRec;

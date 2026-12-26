@@ -20,14 +20,17 @@ import type { IdentityStore } from '../store/identity/store.js';
 import {
   ensureServerConfig,
   isPidAlive,
+  readDispatchConfig,
   readServerState,
   removeServerState,
   resolveServerLogPath,
   resolveServerStatePath,
+  resolveWorkspaceSettings,
   saveServerHostName,
   writeServerState,
 } from './config.js';
 import type { ServerState } from './config.js';
+import { ensureLocalWorkspace } from './workspace.js';
 
 export interface ServerStartOptions {
   bind?: string;
@@ -434,6 +437,35 @@ const writeStartupBanner = (
   }
 };
 
+/** The server is useful without Rex, so a tab problem is only reported. */
+const openConfiguredTuiTab = async (
+  identity: IdentityStore,
+  hostName: string,
+  rexServer: string | undefined,
+  env: NodeJS.ProcessEnv
+): Promise<void> => {
+  const loaded = readDispatchConfig(env);
+  if (
+    loaded.isErr() ||
+    resolveWorkspaceSettings(loaded.value).tuiTab !== 'always'
+  ) {
+    return;
+  }
+  const ensured = await ensureLocalWorkspace(identity, {
+    config: loaded.value,
+    env,
+    hostName,
+    ...(rexServer === undefined ? {} : { rexServer }),
+  });
+  if (ensured.isErr()) {
+    process.stderr.write(
+      `Could not open the Dispatch tab in Rex: ${ensured.error.message}\n`
+    );
+  } else if (ensured.value?.dispatchTab === 'unavailable') {
+    process.stderr.write('Could not open the Dispatch tab in Rex.\n');
+  }
+};
+
 const startForegroundServer = async (
   options: ServerStartOptions,
   env: NodeJS.ProcessEnv
@@ -538,6 +570,7 @@ const startForegroundServer = async (
     process.once('SIGINT', onSignal);
     process.once('SIGTERM', onSignal);
 
+    await openConfiguredTuiTab(identity, cfg.hostName, cfg.rexServer, env);
     await daemon.runTick();
     await shutdown.promise;
 

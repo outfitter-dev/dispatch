@@ -171,6 +171,68 @@ test('verified complete absence closes the lifecycle with an unverified exit', (
   }
 });
 
+test('closing the whole session closes its launches but not a block moved elsewhere', () => {
+  const f = fixture();
+  try {
+    const review = { label: 'radio-test-review', sessionId: 'session:review' };
+    expect(
+      f.reconcile({
+        ...f.snapshot,
+        blocks: [{ ...f.block, sessionId: review.sessionId }],
+        sessions: [review],
+      })
+    ).toMatchObject({ lifecycleClosed: false, state: 'running' });
+    // A renamed session is still there, so its contents prove nothing.
+    expect(
+      f.reconcile({
+        ...f.snapshot,
+        blocks: [],
+        sessions: [{ label: 'renamed', sessionId: 'session:owned' }],
+      })
+    ).toMatchObject({ lifecycleClosed: false });
+    expect(
+      f.reconcile({ ...f.snapshot, blocks: [], sessions: [] })
+    ).toMatchObject({
+      exitVerified: false,
+      lifecycleClosed: true,
+      state: 'missing',
+    });
+    expect(f.state()).toBe('closed');
+  } finally {
+    f.identity.close();
+  }
+});
+
+test('a launch replays after the workspace gains its first window', () => {
+  const f = fixture();
+  try {
+    const replay = (workspace: typeof f.request.workspace) =>
+      launchManagedAgent(
+        f.identity,
+        { ...f.request, workspace },
+        {
+          launch: () => {
+            throw new Error('must not relaunch');
+          },
+          verify: () => true,
+        }
+      );
+    const { workspace } = f.request;
+    expect(
+      replay({
+        ...workspace,
+        starterBlockId: 'block:tab',
+        starterWindowId: 'window:tab',
+      }).isOk()
+    ).toBe(true);
+    expect(replay({ ...workspace, sessionId: 'session:other' }).isErr()).toBe(
+      true
+    );
+  } finally {
+    f.identity.close();
+  }
+});
+
 test('window transfer to another session preserves running binding until real exit or cross-session absence', () => {
   const f = fixture();
   try {

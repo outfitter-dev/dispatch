@@ -20,7 +20,7 @@ export const formatRootHelp = (): string =>
     'Usage: dispatch <command> [options]',
     '',
     'Operator commands:',
-    '  tui                   Open the live Dispatch overview & Attention Queue TUI',
+    '  tui [--tab|--here]    Open the live Dispatch overview & Attention Queue TUI',
     '  dashboard             Toggle the floating Rex Dispatch Dashboard',
     '  server <cmd>          Manage the local worker daemon & HTTP MCP (start|stop|status)',
     '  up / down             Shortcuts for `dispatch server start --daemon` / `stop`',

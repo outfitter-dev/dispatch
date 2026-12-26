@@ -12,15 +12,17 @@ import { join, resolve } from 'node:path';
 import { executeTrail } from '@ontrails/core';
 
 import { localOperatorPermit } from '../permits.js';
-import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
 import {
   identityStoreResource,
   openIdentityStoreScope,
 } from '../services/identity.js';
 import { runtimeAgentStart } from '../trails/codex-start.js';
-import { runtimeWorkspaceEnsure } from '../trails/runtime-admin.js';
-import { readDispatchConfig, remoteEndpointsMatch } from './config.js';
-import type { DispatchPreset } from './config.js';
+import {
+  readDispatchConfig,
+  remoteEndpointsMatch,
+  resolveWorkspaceSettings,
+} from './config.js';
+import type { DispatchConfig, DispatchPreset } from './config.js';
 import {
   buildClaudeChannelMcpEntry,
   detectClaudeChannelRegistration,
@@ -36,6 +38,7 @@ import type {
   ClaudeChannelRegistration,
   ClaudeSetupScope,
 } from './setup-claude.js';
+import { ensureLocalWorkspace, resolveLocalHostName } from './workspace.js';
 
 export interface ParsedNewOptions {
   channel: boolean;
@@ -72,6 +75,7 @@ const BOOL_FLAGS = new Set([
   '--no-send',
   '--observe-only',
   '--oneshot',
+  '--window',
 ]);
 
 const printNewUsage = (): void => {
@@ -86,7 +90,8 @@ const printNewUsage = (): void => {
       '  --text <prompt>     Initial prompt to send',
       '  --no-send           Launch without sending an initial prompt',
       '  --oneshot           Run a single turn and exit (codex)',
-      '  --detached          Launch detached without focusing a Rex window',
+      '  --detached          Launch without a Rex window (codex; the default while workspace.windowless is on)',
+      '  --window            Launch in its own Rex window (codex)',
       '  --channel           Enable Dispatch Claude channel (default for claude)',
       '  --no-channel        Disable Dispatch Claude channel (claude)',
       '  --observe-only      Run Claude channel in observe-only mode',
@@ -162,7 +167,8 @@ const buildParsedNewOptions = (
   bools: Set<string>,
   values: Map<string, string>,
   presetName: string | undefined,
-  preset: DispatchPreset | undefined
+  preset: DispatchPreset | undefined,
+  windowless: boolean
 ): ParsedNewOptions => {
   const name = resolveSessionName(values.get('--name'), preset?.namePrefix);
   const hostName = values.get('--host-name');
@@ -173,7 +179,9 @@ const buildParsedNewOptions = (
       !bools.has('--no-channel') &&
       (bools.has('--channel') || provider === 'claude'),
     cwd: resolveTargetCwd(cwd, values.get('--cwd'), preset?.cwd),
-    detached: bools.has('--detached') || Boolean(preset?.detached),
+    detached:
+      !bools.has('--window') &&
+      (bools.has('--detached') || (preset?.detached ?? windowless)),
     dryRun: bools.has('--dry-run'),
     ...(hostName === undefined ? {} : { hostName }),
     json: bools.has('--json'),
@@ -191,7 +199,8 @@ const buildParsedNewOptions = (
 export const parseNewArgs = (
   args: readonly string[],
   cwd: string,
-  presets: Readonly<Record<string, DispatchPreset>> = {}
+  presets: Readonly<Record<string, DispatchPreset>> = {},
+  windowless = true
 ): ParsedNewOptions | { help: true } | { error: string } => {
   const [first, ...rest] = args;
   if (
@@ -213,12 +222,23 @@ export const parseNewArgs = (
     return collected;
   }
   const { bools, values } = collected;
+  if (bools.has('--detached') && bools.has('--window')) {
+    return { error: 'Use either --detached or --window, not both.' };
+  }
   const presetName = values.get('--preset');
   const preset = presetName === undefined ? undefined : presets[presetName];
   if (presetName !== undefined && preset === undefined) {
     return { error: `Unknown preset "${presetName}" in Dispatch config.` };
   }
-  return buildParsedNewOptions(first, cwd, bools, values, presetName, preset);
+  return buildParsedNewOptions(
+    first,
+    cwd,
+    bools,
+    values,
+    presetName,
+    preset,
+    windowless
+  );
 };
 
 export interface ClaudeLaunchMcpConfig {
@@ -575,64 +595,12 @@ export const buildCodexStartTrailInput = (
   };
 };
 
-const isLocalUnixRexServer = (value: string | undefined): value is string =>
-  typeof value === 'string' &&
-  value.startsWith('unix:///') &&
-  value.length >= 9 &&
-  !value.includes('\0');
-
-export const discoverLocalRexServer = (
-  configRexServer: string | undefined,
-  env: NodeJS.ProcessEnv = process.env,
-  probeWhoami?: () => string | undefined
-): string | undefined => {
-  if (isLocalUnixRexServer(configRexServer)) {
-    return configRexServer;
-  }
-  if (isLocalUnixRexServer(env.REX_SERVER)) {
-    return env.REX_SERVER;
-  }
-  if (probeWhoami !== undefined) {
-    const probed = probeWhoami();
-    return isLocalUnixRexServer(probed) ? probed : undefined;
-  }
-  const rexBin = Bun.which('rex');
-  if (rexBin === null) {
-    return undefined;
-  }
-  const result = Bun.spawnSync([rexBin, 'whoami', '--json'], {
-    env: { ...env },
-    stderr: 'pipe',
-    stdout: 'pipe',
-  });
-  if (result.exitCode !== 0) {
-    return undefined;
-  }
-  try {
-    const parsed = JSON.parse(result.stdout.toString('utf-8')) as {
-      endpoint?: unknown;
-    };
-    return typeof parsed.endpoint === 'string' &&
-      isLocalUnixRexServer(parsed.endpoint)
-      ? parsed.endpoint
-      : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
 const launchNewCodex = async (
   parsed: ParsedNewOptions,
-  configHostName: string | undefined,
-  configRexServer: string | undefined,
+  config: DispatchConfig,
   env: NodeJS.ProcessEnv
 ): Promise<number> => {
-  const hostName =
-    parsed.hostName ??
-    env.DISPATCH_HOST_NAME ??
-    env.DISPATCH_STATION_NAME ??
-    configHostName ??
-    'local';
+  const hostName = parsed.hostName ?? resolveLocalHostName(config, env);
   const mode = parsed.oneshot ? 'oneshot' : 'interactive';
   const placement = parsed.detached ? 'detached' : 'window';
   const initialPrompt = parsed.noSend ? undefined : parsed.text;
@@ -659,22 +627,14 @@ const launchNewCodex = async (
   const { identity } = opened.value;
   try {
     const host = identity.ensureHost({ name: hostName }).unwrap();
-    if (getOwnedRexWorkspace(identity, host.id).isErr()) {
-      const localRexServer = discoverLocalRexServer(configRexServer, env);
-      if (localRexServer !== undefined) {
-        const ensured = await executeTrail(
-          runtimeWorkspaceEnsure,
-          { name: hostName, server: localRexServer },
-          {
-            ctx: { permit: localOperatorPermit('dispatch-new') },
-            resources: { [identityStoreResource.id]: identity },
-          }
-        );
-        if (ensured.isErr()) {
-          process.stderr.write(`${ensured.error.message}\n`);
-          return 1;
-        }
-      }
+    const workspace = await ensureLocalWorkspace(identity, {
+      config,
+      env,
+      hostName,
+    });
+    if (workspace.isErr()) {
+      process.stderr.write(`${workspace.error.message}\n`);
+      return 1;
     }
     const result = await executeTrail(
       runtimeAgentStart,
@@ -700,11 +660,20 @@ export const runNewCommand = async (
   env: NodeJS.ProcessEnv = process.env
 ): Promise<number> => {
   const loaded = readDispatchConfig(env);
-  const presets = loaded.isOk() ? (loaded.value.presets ?? {}) : {};
-  const parsed = parseNewArgs(args, process.cwd(), presets);
+  const config = loaded.isOk() ? loaded.value : {};
+  const parsed = parseNewArgs(
+    args,
+    process.cwd(),
+    config.presets,
+    resolveWorkspaceSettings(config).windowless
+  );
   if ('help' in parsed) {
     printNewUsage();
     return 0;
+  }
+  if (loaded.isErr()) {
+    process.stderr.write(`${loaded.error.message}\n`);
+    return 1;
   }
   if ('error' in parsed) {
     process.stderr.write(`${parsed.error}\n`);
@@ -714,10 +683,5 @@ export const runNewCommand = async (
   if (parsed.provider === 'claude') {
     return launchNewClaude(parsed, env);
   }
-  return await launchNewCodex(
-    parsed,
-    loaded.isOk() ? loaded.value.hostName : undefined,
-    loaded.isOk() ? loaded.value.rexServer : undefined,
-    env
-  );
+  return await launchNewCodex(parsed, config, env);
 };

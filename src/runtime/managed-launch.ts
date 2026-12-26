@@ -1,4 +1,5 @@
 import * as Trails from '@ontrails/core';
+import { z } from 'zod';
 
 import { authorizeAgent } from '../admin/store.js';
 import type { AuthorizeAgentInput } from '../admin/types.js';
@@ -137,6 +138,29 @@ const validateRequest = (
   return normalizeOperatorReference(request.operatorReference);
 };
 
+const launchIntentSchema = z.looseObject({
+  target: z.looseObject({ workspace: z.record(z.string(), z.unknown()) }),
+});
+
+/**
+ * The starter window can open or change after a launch, so it does not
+ * distinguish one launch request from another.
+ */
+const comparableIntent = (raw: string): string => {
+  const normalized = normalizeLegacyStationIntentJson(raw);
+  const parsed = launchIntentSchema.safeParse(JSON.parse(normalized));
+  if (!parsed.success) {
+    return normalized;
+  }
+  const { target, ...intent } = parsed.data;
+  const {
+    starterBlockId: _block,
+    starterWindowId: _window,
+    ...workspace
+  } = target.workspace;
+  return JSON.stringify({ ...intent, target: { ...target, workspace } });
+};
+
 const replayLaunch = (
   existing: LaunchRow,
   intent: string,
@@ -145,8 +169,7 @@ const replayLaunch = (
   client: ManagedLaunchClient
 ): Trails.Result<ManagedLaunchReceipt, Trails.TrailsError> => {
   if (
-    normalizeLegacyStationIntentJson(existing.intent) !==
-      normalizeLegacyStationIntentJson(intent) ||
+    comparableIntent(existing.intent) !== comparableIntent(intent) ||
     existing.state !== 'ready' ||
     existing.receipt === null ||
     binding?.generation !== target.generation ||
@@ -280,7 +303,11 @@ export const launchManagedAgent = (
         'DELETE FROM managed_rex_launches WHERE host_id = ? AND idempotency_key = ? AND state = ? AND receipt IS NULL',
         [request.hostId, request.idempotencyKey, 'pending']
       );
-      return hold('Rex refused the launch before creating a resource');
+      return hold(
+        request.placement === 'float'
+          ? 'Rex refused the launch before creating a resource. A floating launch needs an open window in the workspace; open the Dispatch tab or choose another placement'
+          : 'Rex refused the launch before creating a resource'
+      );
     }
     // Retain returned ownership even when subsequent verification cannot finish.
     saveReceipt(runtime);

@@ -1059,7 +1059,7 @@ describe('Isolated radio-test Rex Attention Queue integration', () => {
 
         const oscChunks: string[] = [];
         const session = createDashboardSession({
-          anchorBlockId: workspace.starterBlockId,
+          anchorBlockId: workspace.starterBlockId ?? undefined,
           lifecycleClient: createRexBlockLifecycleClient(endpoint),
           listAttentionItems: () => dataSource?.listAttentionItems() ?? [],
           loadSnapshot: () =>

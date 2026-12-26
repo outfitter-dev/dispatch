@@ -1277,6 +1277,73 @@ describe('Dashboard review regressions (DIS-149)', () => {
     expect(focusedIds).toEqual(['ag-block']);
   });
 
+  test('surfaceAgent tries its own pane, then the starter, then lets Rex choose', () => {
+    const anchors: (string | undefined)[] = [];
+    let failure: Trails.TrailsError = new Trails.ConflictError(
+      'Cannot place block:worker: anchor block is missing or not placed in a window'
+    );
+    const agent = sampleAgent({
+      blockId: 'block:worker',
+      id: 'ag-anchors',
+      label: 'anchors',
+      sessionId: 'session:dispatch',
+      state: 'done',
+    });
+    const session = createDashboardSession({
+      env: { REX_BLOCK: 'block:pane', REX_SESSION: 'session:dispatch' },
+      lifecycleClient: {
+        attach: (input) => {
+          anchors.push(input.anchorBlockId);
+          return input.anchorBlockId === undefined
+            ? Trails.Result.ok({
+                action: 'opened',
+                blockId: input.blockId,
+                layerId: null,
+                layerState: null,
+                sessionId: 'session:dispatch',
+                windowId: 'window:new',
+              })
+            : Trails.Result.err(failure);
+        },
+        detach: () => Trails.Result.err(new Trails.InternalError('unused')),
+        focus: () => Trails.Result.err(new Trails.InternalError('unused')),
+        surfaceClient: () => ({
+          action: null,
+          attempted: false,
+          clientId: null,
+          performedBy: null,
+          retried: false,
+          status: 'skipped',
+        }),
+      },
+      loadSnapshot: () => ({
+        agents: [agent],
+        refreshedAt: '2026-12-26T02:00:00.000Z',
+        warning: null,
+        workspace: {
+          created: false,
+          hostId: 'ho_01',
+          instanceId: 'inst:1',
+          server: 'unix:///tmp/rex.sock',
+          sessionId: 'session:dispatch',
+          sessionLabel: 'dispatch',
+          starterBlockId: 'block:starter',
+          starterWindowId: 'window:starter',
+        },
+      }),
+      oscOutput: { write: () => true },
+    });
+    session.refresh();
+    session.surfaceAgent('float', 'ag-anchors');
+    expect(anchors).toEqual(['block:pane', 'block:starter', undefined]);
+
+    // Any other failure is reported, not retried somewhere else.
+    anchors.length = 0;
+    failure = new Trails.InternalError('attach boom');
+    session.surfaceAgent('float', 'ag-anchors');
+    expect(anchors).toEqual(['block:pane']);
+  });
+
   test('compact details focus detail-scroll so k/Up scroll older entries and Esc returns to roster', () => {
     const manyLogs = Array.from({ length: 40 }, (_, index) => ({
       kind: 'event' as const,

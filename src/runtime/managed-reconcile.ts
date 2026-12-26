@@ -164,7 +164,12 @@ const classify = (
   const sessions = snapshot.sessions.filter(
     (session) => session.sessionId === workspace.sessionId
   );
-  if (sessions.length !== 1 || sessions[0]?.label !== workspace.sessionLabel) {
+  // A closed session takes its blocks with it, so a launch whose recorded
+  // session is gone is judged by whether its block still exists anywhere.
+  if (
+    sessions.length > 1 ||
+    (sessions[0] !== undefined && sessions[0].label !== workspace.sessionLabel)
+  ) {
     return staleObservation;
   }
   const matches = snapshot.blocks.filter(

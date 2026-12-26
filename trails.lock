@@ -1294,7 +1294,7 @@
         "kind": "trail",
         "output": {
           "properties": {
-            "action": {"enum":["floated","minimized","split","transferred"],"type":"string"},
+            "action": {"enum":["floated","minimized","opened","split","transferred"],"type":"string"},
             "blockId": {"type":"string"},
             "layerId": {"anyOf":[{"type":"string"},{"type":"null"}]},
             "layerState": {"anyOf":[{"enum":["minimized","normal"],"type":"string"},{"type":"null"}]},
@@ -1490,7 +1490,7 @@
               "type": "object"
             },
             "workspace": {
-              "properties": {"hostId":{"type":"string"},"instanceId":{"type":"string"},"server":{"type":"string"},"sessionId":{"type":"string"},"sessionLabel":{"type":"string"},"starterBlockId":{"type":"string"},"starterWindowId":{"type":"string"}},
+              "properties": {"hostId":{"type":"string"},"instanceId":{"type":"string"},"server":{"type":"string"},"sessionId":{"type":"string"},"sessionLabel":{"type":"string"},"starterBlockId":{"anyOf":[{"type":"string"},{"type":"null"}]},"starterWindowId":{"anyOf":[{"type":"string"},{"type":"null"}]}},
               "required": ["hostId","instanceId","server","sessionId","sessionLabel","starterBlockId","starterWindowId"],
               "type": "object"
             }
@@ -2055,19 +2055,84 @@
           {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Description updated","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
           {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"hostId\" added","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
-          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"stationId\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"}
+          {"acceptedAt":"2026-12-20T13:03:38.311Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"stationId\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Optional input field \"tuiTab\" added","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Optional input field \"windowless\" added","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Output field \"dispatchTab\" added","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Output field \"starterBlockId\" type changed: string -> union","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Output field \"starterWindowId\" type changed: string -> union","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Description updated","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Output field \"hostId\" added","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Output field \"stationId\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Allowed surface \"http\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Allowed surface \"library\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Allowed surface \"mcp\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Description updated","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"hostId\" added","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Output field \"stationId\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Allowed surface \"http\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Allowed surface \"jsonRpc\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Allowed surface \"library\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Allowed surface \"mcp\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified Force event removed: modified Allowed surface \"tui\" removed","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"},
+          {
+            "acceptedAt": "2026-12-26T18:22:48.244Z",
+            "change": "modified",
+            "detail": "Force event removed: modified Force event removed: modified Force event removed: modified Description updated",
+            "id": "runtime.workspace.ensure",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-26T18:22:48.244Z",
+            "change": "modified",
+            "detail": "Force event removed: modified Force event removed: modified Force event removed: modified Output field \"hostId\" added",
+            "id": "runtime.workspace.ensure",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {
+            "acceptedAt": "2026-12-26T18:22:48.244Z",
+            "change": "modified",
+            "detail": "Force event removed: modified Force event removed: modified Force event removed: modified Output field \"stationId\" removed",
+            "id": "runtime.workspace.ensure",
+            "kind": "trail",
+            "severity": "breaking",
+            "source": "trails compile --force"
+          },
+          {"acceptedAt":"2026-12-26T18:22:48.244Z","change":"modified","detail":"Force event removed: modified permit changed: \"public\" -> {\"scopes\":[\"dispatch:local:runtime\"]}","id":"runtime.workspace.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"}
         ],
         "id": "runtime.workspace.ensure",
         "idempotent": true,
         "input": {
-          "properties": {"name":{"default":"local","description":"Local host name","type":"string"},"server":{"description":"Explicit local Rex Unix socket URL","type":"string"},"sessionLabel":{"default":"dispatch","description":"Dedicated Rex session label","type":"string"}},
+          "properties": {
+            "name": {"default":"local","description":"Local host name","type":"string"},
+            "server": {"description":"Explicit local Rex Unix socket URL","type":"string"},
+            "sessionLabel": {"description":"Dedicated Rex session label (default: the workspace.sessionLabel setting, then the recorded label, then dispatch)","type":"string"},
+            "tuiTab": {"description":"Set to always to open the labeled Dispatch TUI tab (default: the workspace.tuiTab setting)","enum":["always","auto","never"],"type":"string"},
+            "windowless": {"description":"Create a new session without a window (default: the workspace.windowless setting)","type":"boolean"}
+          },
           "required": ["server"],
           "type": "object"
         },
         "kind": "trail",
         "output": {
-          "properties": {"created":{"type":"boolean"},"hostId":{"type":"string"},"instanceId":{"type":"string"},"server":{"type":"string"},"sessionId":{"type":"string"},"sessionLabel":{"type":"string"},"starterBlockId":{"type":"string"},"starterWindowId":{"type":"string"}},
-          "required": ["created","hostId","instanceId","server","sessionId","sessionLabel","starterBlockId","starterWindowId"],
+          "properties": {
+            "created": {"type":"boolean"},
+            "dispatchTab": {"anyOf":[{"enum":["existing","opened","unavailable"],"type":"string"},{"type":"null"}]},
+            "hostId": {"type":"string"},
+            "instanceId": {"type":"string"},
+            "server": {"type":"string"},
+            "sessionId": {"type":"string"},
+            "sessionLabel": {"type":"string"},
+            "starterBlockId": {"anyOf":[{"type":"string"},{"type":"null"}]},
+            "starterWindowId": {"anyOf":[{"type":"string"},{"type":"null"}]}
+          },
+          "required": ["created","dispatchTab","hostId","instanceId","server","sessionId","sessionLabel","starterBlockId","starterWindowId"],
           "type": "object"
         },
         "permit": {"scopes":["dispatch:local:runtime"]},
@@ -3231,6 +3296,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "0b22a71cf74a05f6d537e12a80fc1a80de624a58056390e45683ba48741a1ec8",
+  "topoGraphHash": "064551265c87c7a0bfb40f0448cd26a6615e40f2de2126a7b7606b078da77365",
   "version": 5
 }

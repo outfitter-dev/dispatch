@@ -10,12 +10,15 @@ const sessionSchema = z.object({
 });
 const inventorySchema = z.object({ sessions: z.array(sessionSchema) });
 const createdSessionSchema = z.object({
-  initial_windows: z.tuple([
-    z.object({
-      block_ids: z.tuple([z.string().regex(/^block:.+/)]),
-      window_id: z.string().regex(/^window:.+/),
-    }),
-  ]),
+  initial_windows: z
+    .array(
+      z.object({
+        block_ids: z.tuple([z.string().regex(/^block:.+/)]),
+        window_id: z.string().regex(/^window:.+/),
+      })
+    )
+    .max(1)
+    .default([]),
   session_id: sessionSchema.shape.session_id,
 });
 
@@ -25,6 +28,9 @@ const createWorkspaceScript = `
   local server = rex.call("server.status")
   if server.instance_id ~= rex.args.instance_id then
     return { skipped = true }
+  end
+  if rex.args.windowless then
+    return rex.call("session.create", { label = rex.args.label })
   end
   local cmd = rex.args.starter_command
   if type(cmd) ~= "table" or #cmd == 0 then
@@ -85,6 +91,8 @@ export const createRexInvoker = (
 export type RexWorkspaceClientOptions = Readonly<{
   invoke?: (args: string[]) => unknown;
   starterCommand?: readonly string[];
+  /** Creates the session without any window, so `starterCommand` is unused. */
+  windowless?: boolean;
 }>;
 
 const normalizeStarterCommand = (
@@ -109,6 +117,7 @@ export const createRexWorkspaceClient = (
   options: RexWorkspaceClientOptions = {}
 ): RexWorkspaceClient => {
   const starterCommand = normalizeStarterCommand(options.starterCommand);
+  const windowless = options.windowless ?? false;
   const invoke = options.invoke ?? createRexInvoker(server);
   return {
     create: (label, expectedInstance) => {
@@ -121,6 +130,7 @@ export const createRexWorkspaceClient = (
           instance_id: expectedInstance,
           label,
           starter_command: starterCommand,
+          windowless,
         }),
         '--json',
       ]);
@@ -129,6 +139,16 @@ export const createRexWorkspaceClient = (
       }
       const session = createdSessionSchema.parse(receipt);
       const [starter] = session.initial_windows;
+      if (starter === undefined) {
+        if (!windowless) {
+          throw new Error('Rex created the session without its starter window');
+        }
+        return {
+          id: session.session_id,
+          starterBlockId: null,
+          starterWindowId: null,
+        };
+      }
       return {
         id: session.session_id,
         starterBlockId: starter.block_ids[0],

@@ -10,7 +10,7 @@ import {
   createDashboardDataSource,
   resolveDispatchDbPath,
 } from '../src/tui/data-source.js';
-import { toggleFloatingDashboard } from '../src/tui/floating-dashboard.js';
+import { openDashboard } from '../src/tui/open-dashboard.js';
 import { runDashboardTui } from '../src/tui/runner.js';
 
 interface ParsedFlags {
@@ -144,6 +144,8 @@ const printUsage = (): void => {
     [
       'Usage:',
       '  bun bin/tui.ts [--server <unix://...>] [--host-id <id>] [--operator-actor-id <id>] [--db <path>] [--poll-ms <ms>] [--view <overview|attention>]',
+      '  dispatch tui --tab    Open the TUI as the labeled tab of the Dispatch Rex session',
+      '  dispatch tui --here   Run the TUI in this terminal, even inside that session',
       '  bun bin/tui.ts toggle-dashboard --server <unix://...> --session-id <session:...> [--window-id <window:...>] [--host-id <id>] [--db <path>] [--label <label>] [--view <overview|attention>] [--json]',
       '  bun bin/tui.ts enqueue-attention --agent-id <conversation-id> --kind <approval|question|completion> --summary <text> [--context <text>] [--choice <label> ...] [--impact <n>] [--block-id <id>] [--host-id <id>] [--db <path>] [--json]',
       '',
@@ -226,7 +228,7 @@ if (subcommand === 'toggle-dashboard') {
     printUsage();
     process.exit(flags.help ? 0 : 1);
   }
-  const result = toggleFloatingDashboard({
+  const result = openDashboard({
     dbPath: flags.dbPath,
     hostId: flags.hostId,
     label: flags.label,
@@ -241,6 +243,10 @@ if (subcommand === 'toggle-dashboard') {
   }
   if (flags.json) {
     process.stdout.write(`${JSON.stringify(result.value)}\n`);
+  } else if (result.value.layerId === null) {
+    process.stdout.write(
+      `Dashboard ${result.value.action} (tab, window=${result.value.windowId}, block=${result.value.blockId})\n`
+    );
   } else {
     process.stdout.write(
       `Dashboard ${result.value.action} (${result.value.layerId}, state=${result.value.layerState}, block=${result.value.blockId})\n`

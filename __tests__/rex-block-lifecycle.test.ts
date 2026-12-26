@@ -371,7 +371,7 @@ describe('Detached and floating Rex block lifecycle', () => {
         // 2. Attach detached block into a floating layer in one action.
         const floated = lifecycle
           .attach({
-            anchorBlockId: workspace.starterBlockId,
+            anchorBlockId: workspace.starterBlockId ?? undefined,
             blockId: detached.block_id,
             expectedInstanceId: workspace.instanceId,
             mode: 'float',
@@ -421,7 +421,7 @@ describe('Detached and floating Rex block lifecycle', () => {
         // 5. Split-place the block next to the starter block, then detach while keeping process alive.
         const split = lifecycle
           .attach({
-            anchorBlockId: workspace.starterBlockId,
+            anchorBlockId: workspace.starterBlockId ?? undefined,
             blockId: detached.block_id,
             direction: 'horizontal',
             expectedInstanceId: workspace.instanceId,

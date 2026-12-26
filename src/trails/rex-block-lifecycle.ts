@@ -106,7 +106,7 @@ const attachInput = z.object({
 });
 
 const attachOutput = z.object({
-  action: z.enum(['floated', 'minimized', 'split', 'transferred']),
+  action: z.enum(['floated', 'minimized', 'opened', 'split', 'transferred']),
   blockId: rexBlockIdSchema,
   layerId: rexLayerIdSchema.nullable(),
   layerState: z.enum(['minimized', 'normal']).nullable(),

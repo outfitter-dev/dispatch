@@ -4,13 +4,22 @@
 
 ## Overview TUI tab
 
-Run the TUI directly or launch it as the starter pane of a Dispatch-owned Rex workspace:
+Run the TUI in the current terminal:
 
 ```sh
 bun bin/tui.ts --server unix:///absolute/path/to/rex.sock --station-id "$station_id"
 ```
 
-`createRexWorkspaceClient(server, { starterCommand })` in `src/runtime/rex-client.ts` retains `/usr/bin/true` as the default starter command for non-interactive workspaces and tests, while allowing callers to launch `bin/tui.ts` directly inside the `dispatch` session starter pane.
+### The Dispatch tab
+
+The Dispatch-owned Rex session starts without a window. The TUI can have a tab of its own there, labeled `Dispatch` ([DIS-174](https://linear.app/outfitter/issue/DIS-174)):
+
+- `dispatch tui --tab` opens it from any terminal, creating the session if needed.
+- `dispatch tui` typed inside the Dispatch session does the same. Everywhere else it runs in the current terminal.
+- `dispatch tui --here` always runs in the current terminal.
+- [`workspace.tuiTab`](rex-workspace.md#workspace-settings) set to `always` opens it whenever Dispatch ensures the workspace. `never` turns off the behavior inside the session.
+
+There is one such tab. A second request brings the open one forward, even if you renamed the tab. Quitting the TUI closes it, and the session stays.
 
 ### Priority groups and seen/unseen completion semantics
 
@@ -30,7 +39,7 @@ The `tui` view adapts across three widths (`wide >= 100`, `medium 72–99`, `com
 - `j` / `k` / `↑` / `↓` — move selection in the focused roster or scroll the detail viewport (passive).
 - `!` / `t` — toggle/open the **Attention Queue** triage view for waiting approvals, questions, and agent-proposed completions.
 - `Enter` / `f` — surface the selected agent's live Rex block in a floating layer (`createRexBlockLifecycleClient().attach({ mode: 'float', layerState: 'toggle' })`) and mark `completionSeq` seen.
-- `s` — place the selected agent's live Rex block in a split beside the starter/anchor pane and mark `completionSeq` seen.
+- `s` — place the selected agent's live Rex block in a split beside the starter/anchor pane, or in its own window when the session has none, and mark `completionSeq` seen.
 - `Tab` — toggle the detail pane between bounded **Logs** (events + inbox snippets) and **Artifacts**.
 - `d` / `Esc` — in compact (`< 72` cols) single-pane mode, drill into detail and return to the roster.
 - `r` — refresh immediately (passive).
@@ -91,6 +100,8 @@ bun bin/tui.ts toggle-dashboard \
 ```
 
 If no `dispatch-dashboard` floating layer exists in the target session, `toggleFloatingDashboard` creates one (`{ x: 0.03, y: 0.03, w: 0.94, h: 0.94 }`) running `bin/tui.ts`. Repeating the command toggles the existing layer between `minimized` and `normal` without restarting the TUI process.
+
+The Dispatch session starts without a window, so it has nothing to float a layer over. There the same command opens or focuses the labeled Dispatch tab instead, and the receipt has `"action": "opened"` with a null `layerId`. Any other session without a window is refused.
 
 ### Optional Rex `init.lua` hotkey example
 
@@ -166,7 +177,7 @@ Validate with `rex config check` and apply with `rex config reload`.
 We evaluated whether the Dispatch worker daemon should maintain a persistent custom Rex client connection that advertises custom actions and answers `client_perform_requested` events via `client.reply`.
 
 | Dimension | Custom `client.reply` daemon | Phase 1 Lua `init.lua` + CLI/MCP (Chosen) |
-|---|---|---|
+| --- | --- | --- |
 | **Command plane** | Any Rex client (Mac/iOS) can invoke Dispatch actions via `client.perform` without local CLI execution | Named `rex.action` entries in `init.lua` run on the Rex server host via `rex.exec.session` / `rex.exec` |
 | **Lifecycle & reconnect** | Requires maintaining a separate persistent custom-client session, heartbeat/reconnect state, and action-catalog registration alongside the `rex events` stream | Zero extra persistent client connection; Rex server already owns `init.lua` action routing and `rex.ui` multi-device broadcast |
 | **Trust & failure modes** | `client.perform` timeouts can still complete asynchronously (`retried: false`), and advertising write actions on a shared Rex server expands the client-facing mutation surface | Dispatch keeps write authority behind explicit operator CLI/MCP trails and workspace ownership checks; `init.lua` is explicitly opt-in |

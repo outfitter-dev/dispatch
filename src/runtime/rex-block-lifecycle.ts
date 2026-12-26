@@ -139,6 +139,46 @@ const attachScript = `${luaHelpers}
     }
   end
 
+  -- A windowless session has nothing to place the block beside. Rex moves a
+  -- block only next to a placed one, so open a window with a short-lived holder.
+  if not args.anchor_block_id and not placed_anchor and not target_block.window_id then
+    if args.mode == "float" and args.layer_state == "minimized" then
+      return { error = "no_host_window" }
+    end
+    local opened = must("session.new_window", {
+      focus = args.focus == true,
+      layout = { block = {
+        flavor = "com.superlogical.terminal.shell",
+        options = {
+          command = { "/bin/cat" },
+          exit = { on_completion = true, quick_exit_threshold_ms = 0 },
+          login = false,
+          shell = "none",
+        },
+      }},
+      session_id = sid,
+      window_label = target_block.label,
+    })
+    local _, move_err = rex.call("session.move_block", {
+      anchor_block_id = opened.block_ids[1],
+      block_id = args.block_id,
+      session_id = sid,
+    })
+    must("block.close", { block_id = opened.block_ids[1], session_id = sid })
+    if move_err then error("session.move_block: " .. tostring(move_err)) end
+    if args.focus ~= false then
+      must("session.focus_block", { session_id = sid, block_id = args.block_id })
+    end
+    return {
+      action = "opened",
+      block_id = args.block_id,
+      layer_id = nil,
+      layer_state = nil,
+      session_id = sid,
+      window_id = opened.window_id,
+    }
+  end
+
   if args.mode == "split" then
     if not placed_anchor then
       return { error = "anchor_not_placed" }
@@ -433,7 +473,7 @@ const errorResultSchema = z.object({
 });
 
 const attachSuccessSchema = z.object({
-  action: z.enum(['floated', 'minimized', 'split', 'transferred']),
+  action: z.enum(['floated', 'minimized', 'opened', 'split', 'transferred']),
   block_id: rexBlockIdSchema,
   layer_id: rexLayerIdSchema.nullish(),
   layer_state: z.enum(['minimized', 'normal']).nullish(),
@@ -490,7 +530,8 @@ export type AttachBlockInput = Readonly<{
 }>;
 
 export type AttachBlockReceipt = Readonly<{
-  action: 'floated' | 'minimized' | 'split' | 'transferred';
+  /** `opened` means the session had no window, so the block got its own. */
+  action: 'floated' | 'minimized' | 'opened' | 'split' | 'transferred';
   blockId: string;
   layerId: string | null;
   layerState: 'minimized' | 'normal' | null;
@@ -573,11 +614,17 @@ export type RexBlockLifecycleClient = Readonly<{
   ) => ClientSurfaceReceipt;
 }>;
 
+const ANCHOR_NOT_PLACED = 'anchor block is missing or not placed in a window';
+
+/** True when an attach failed only because its anchor is not in a window. */
+export const isAnchorNotPlaced = (error: Trails.TrailsError): boolean =>
+  error.message.includes(ANCHOR_NOT_PLACED);
+
 const mapLuaError = (code: string, blockId: string): Trails.TrailsError => {
   switch (code) {
     case 'anchor_not_placed': {
       return new Trails.ConflictError(
-        `Cannot place ${blockId}: anchor block is missing or not placed in a window`
+        `Cannot place ${blockId}: ${ANCHOR_NOT_PLACED}`
       );
     }
     case 'block_detached': {
@@ -601,6 +648,11 @@ const mapLuaError = (code: string, blockId: string): Trails.TrailsError => {
     case 'instance_mismatch': {
       return new Trails.ConflictError(
         'The Rex server instance changed before block mutation'
+      );
+    }
+    case 'no_host_window': {
+      return new Trails.ConflictError(
+        `Cannot minimize ${blockId}: its session has no window to hold a minimized layer`
       );
     }
     case 'not_floating': {
