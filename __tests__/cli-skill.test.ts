@@ -9,7 +9,10 @@ import { app, trailsOverlays } from '../src/app.js';
 import { OPERATOR_COMMANDS, readDispatchVersion } from '../src/cli/help.js';
 import { renderSkill } from '../src/cli/skill.js';
 import { ACTOR_MCP_TRAIL_IDS } from '../src/mcp-actor.js';
-import { operatorHttpMcpAllowlist } from '../src/mcp-boundary.js';
+import {
+  mcpTrailAllowlist,
+  operatorHttpMcpAllowlist,
+} from '../src/mcp-boundary.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 
@@ -78,8 +81,17 @@ describe('dispatch skill', () => {
         expect(guide).toContain(`\`${path.join(' ')}\``);
       }
     }
-    for (const id of [...operatorHttpMcpAllowlist, ...ACTOR_MCP_TRAIL_IDS]) {
-      expect(guide).toContain(`\`dispatch_next_${id.replaceAll('.', '_')}\``);
+    const sections: readonly (readonly [string, readonly string[]])[] = [
+      ['Your tools are ', ACTOR_MCP_TRAIL_IDS],
+      ['The server started with ', operatorHttpMcpAllowlist],
+      ['`dispatch mcp` runs ', mcpTrailAllowlist],
+    ];
+    for (const [start, ids] of sections) {
+      const line = guide.split('\n').find((text) => text.startsWith(start));
+      const tools = line?.match(/dispatch_next_\w+/gu)?.toSorted();
+      expect(tools).toEqual(
+        ids.map((id) => `dispatch_next_${id.replaceAll('.', '_')}`).toSorted()
+      );
     }
     expect(guide).not.toContain('`--input-json`');
     // `tail` needs a different target in each mode, so no option of it is

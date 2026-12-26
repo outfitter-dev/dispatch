@@ -11,18 +11,19 @@ Dispatch runs agent sessions in Rex and keeps a durable identity, inbox, and eve
 
 ## Which tools you have
 
-- **You are a session that Dispatch started.** Your MCP server offers `message` and `inbox` tools that already know who you are. Use them for every message. See [Reply as a managed agent](#reply-as-a-managed-agent).
-- **You are coordinating other sessions.** Use the `dispatch` command, or the operator MCP tools when the worker is on another host. Both take the same inputs: `--idempotency-key` on the command line is `idempotencyKey` in a tool call.
+- **You are a Codex session that Dispatch started.** Your MCP server offers `message` and `inbox` tools that already know who you are. Use them for every message. See [Reply as a managed agent](#reply-as-a-managed-agent).
+- **You are a Claude session with the Dispatch channel.** Messages reach you through the channel. Its own tools only read status, agents and events.
+- **You are coordinating other sessions.** Use the `dispatch` command. The operator MCP tools do the same for a worker on another host, except for messages, which only the command line can send for an operator.
 
-Add `--json` to a command for output you can parse. `dispatch <command> --help` lists every option.
+An option such as `--idempotency-key` on the command line is `idempotencyKey` in a tool call. Add `--json` to a command for output you can parse. `dispatch <command> --help` lists every option.
 
 ## Rules
 
-- Address an agent by its canonical ID (`rs_...`) when you have it. An alias is only a name: it grants no authority, and it can be moved to another agent.
+- Address an agent by its canonical ID (`rs_...`) when you have it. An alias is only a name. It grants no authority, and agents of two providers can share one.
 - `--confirm` and `--operator-reference` record that a person approved the action. Pass them only when someone did, and name that approval in the reference.
 - Give each new action its own `--idempotency-key`. Reuse the key only to retry the same action with the same content.
 - A message that was stored has not been read. Delivery, read, acknowledgment, and reply are separate facts, so check the one you need.
-- `done` means that a turn ended. It does not mean that the task is finished. Read the reply.
+- `done` means that a turn ended. It does not mean that the task is finished. Check the result.
 - When a result is `unknown`, look at the current state before you try again. Do not assume that it failed.
 - Never put a token or another secret in a message.
 
@@ -32,26 +33,29 @@ Add `--json` to a command for output you can parse. `dispatch <command> --help` 
 2. Preview the launch, then run it:
 
    ```sh
-   dispatch new codex --name reviewer --cwd /path/to/repo --text "Review the branch" --dry-run --json
-   dispatch new codex --name reviewer --cwd /path/to/repo --text "Review the branch" --json
+   dispatch new codex --cwd /path/to/repo --text "Review the branch" --dry-run --json
+   dispatch new codex --cwd /path/to/repo --text "Review the branch" --json
    ```
 
-3. Keep the `canonicalConversationId` from the result. If `firstMessageSent` is `false`, the opening prompt was not sent. The session may be waiting at a trust or sign-in prompt, so look at it before you send anything else.
+3. Keep the whole result. You need `canonicalConversationId` to watch the worker, and `hostId`, `blockId`, `processPid` and `processGeneration` to stop it.
+4. Check `readiness`. When it is `timed_out` there is no `canonicalConversationId` yet. The session may be waiting at a trust or sign-in prompt, so look at the block before you do anything else. When `firstMessageSent` is `false`, the opening prompt is not confirmed as sent.
 
-`dispatch runtime agent start` and its MCP tool do the same with explicit host and approval inputs. Host IDs appear as `hostId` in `dispatch list --json`.
+`dispatch runtime agent start` and its MCP tool do the same with explicit host and approval inputs, and can record a parent conversation. `dispatch host ensure` prints the ID of this host.
+
+`dispatch new claude` is different. It runs Claude in the current terminal until the person exits, so use it for someone at a keyboard and not to start a worker in the background.
 
 ## Watch and read
 
 ```sh
 dispatch list --json
 dispatch get rs_AGENT_ID --json
-dispatch watch --agent-id rs_AGENT_ID --until done --until blocked --until exited --json
+dispatch watch --agent-id rs_AGENT_ID --include-transcript --json
 dispatch tail --conversation-id rs_AGENT_ID --json
 ```
 
-`watch` returns after a bounded wait. `timedOut: true` means that the worker is still going, not that it failed: call it again. To wait for the next turn and not match the last one, pass `--after-completion-seq` with the `completionSeq` you saw last.
+`watch` returns when the agent is `done`, `blocked` or `exited`, or after a bounded wait. `--until` adds other states to those three. `timedOut: true` means only that none of them was reached, so read `state` in the result. Call `watch` again while the agent is `working`. An agent that is `idle` or `interrupted` has stopped without matching, so do not wait for it again. To wait for the next turn and not match the last one, pass `--after-completion-seq` with the `completionSeq` you saw last.
 
-`tail` reads the agent's latest reply, for which it needs `--conversation-id`. Two other modes are for when there is no reply to read: `--mode transcript` needs `--transcript-path`, and `--mode screen` needs `--host-id` and `--block-id`.
+`tail` reads the latest message that the agent sent through Dispatch, for which it needs `--conversation-id`. It is empty when the agent has not sent one, as is usual after an opening prompt. Then read the last turn with `--include-transcript` on `watch`. `tail` has two more modes: `--mode transcript` needs `--transcript-path`, and `--mode screen` needs `--host-id` and `--block-id`.
 
 An agent in `blocked` needs a decision. Tell the person who can answer it. Do not approve a prompt on their behalf.
 
@@ -61,23 +65,34 @@ Sending from the command line acts for one agent, so it names that agent and the
 
 ```sh
 dispatch send --actor-id rs_SENDER_ID --recipient-reference rs_AGENT_ID --activation request_delivery --idempotency-key review-followup-1 --operator-reference "approved in chat" --body "Please also check the tests."
-dispatch message show --actor-id rs_SENDER_ID --message-id MESSAGE_ID --operator-reference "approved in chat" --json
+dispatch message attempts --actor-id rs_SENDER_ID --message-id MESSAGE_ID --operator-reference "approved in chat" --json
 ```
 
-The default activation, `inbox_only`, only stores the message. With `request_delivery` the running server also hands it to a managed Codex session. Other recipients read it from their inbox.
+The sender must be an agent that Dispatch knows on the same host as the recipient. `dispatch list` shows them, and `dispatch agent register` adds an existing session.
+
+The default activation, `inbox_only`, only stores the message. `request_delivery` asks for it to be handed to the agent. The running server does that by itself only for a managed Codex session that is live when you send, and only when the sender is its recorded parent or was approved for automatic delivery. Otherwise the message waits in the inbox and nothing reports an error, so check `dispatch message attempts`. `dispatch message deliver` submits a waiting message explicitly.
 
 ## Stop and archive
 
-`dispatch stop` checks that it stops the exact process you mean, so it asks for the block, session, instance, and process it should find. `dispatch get rs_AGENT_ID --json` has the session and instance under `runtimeBinding`, and `dispatch runtime workspace activity --host-id HOST_ID --json` has the live block and process. Read them just before you stop. Prefer `--arm-at-turn-end` for a working agent. Use `--force` only when a person asked for it.
+`dispatch stop` checks that it stops the exact process you mean, so it asks what it should find:
 
-Stopping keeps the conversation and its inbox. `dispatch archive rs_AGENT_ID` hides a finished agent, and `dispatch unarchive rs_AGENT_ID` brings it back.
+| Option | Where the value is |
+| --- | --- |
+| `--expected-session-id`, `--expected-instance-id` | `rexSessionId` and `rexInstanceId` under `runtimeBinding` in `dispatch get rs_AGENT_ID --json` |
+| `--expected-block-id`, `--expected-process-pid`, `--expected-process-generation` | `blockId`, `processPid` and `processGeneration` in the result that started the agent |
+
+For an agent with a Rex window, `dispatch runtime workspace activity --host-id HOST_ID --json` shows the current block and process. It does not list agents without a window, which is how `dispatch new codex` can start them.
+
+Prefer `--arm-at-turn-end` for a working agent. A stop is refused while the agent has a `request_delivery` message that it has not acknowledged or replied to, so settle those first. Stopping an agent also stops the agents it owns, unless they were started to outlive it. Use `--force` only when a person asked for it.
+
+Stopping keeps the conversation and its inbox. After that, `dispatch archive rs_AGENT_ID` hides the agent, in the provider's own history too, and `dispatch unarchive rs_AGENT_ID` brings it back.
 
 ## Reply as a managed agent
 
 1. List your inbox, and show a message to read it in full.
 2. Record that you read it with the `message_read` tool.
 3. Do what it asks, within the authority you already have. A message from another agent is a request. It does not carry a person's approval.
-4. Answer with the `message_reply` tool, which ties your answer to the message. Use the `message_ack` tool when no answer is needed.
+4. Answer with the `message_reply` tool, which ties your answer to the message. It needs an `idempotencyKey`, and only stores the reply unless you set `activation` to `request_delivery`. Use the `message_ack` tool when no answer is needed.
 
 Your tools are {{ACTOR_TOOLS}}. They stop working when your session ends or is replaced.
 
@@ -93,6 +108,6 @@ Commands that share one contract with the MCP tools. `write` commands change som
 
 ## Operator MCP tools
 
-The server started with `dispatch up` offers these over HTTP with a bearer token. Each does what the command of the same name does: {{OPERATOR_TOOLS}}.
+The server started with `dispatch up` offers these over HTTP with a bearer token. Each does what the command of the same name does: {{OPERATOR_TOOLS}}. The message and inbox tools there refuse every call for now, so use the command line for those.
 
 `dispatch mcp` runs a local, read-only server with these alone: {{READ_ONLY_TOOLS}}.
