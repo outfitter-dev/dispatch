@@ -95,7 +95,7 @@ const snapshotScript = `${workspaceScript}
 
   local panes, count, partial = {}, 0, false
   for _, block in ipairs(inventory.blocks or {}) do
-    if block.creator_name == "com.superlogical.terminal" and block.window_id then
+    if block.creator_name == "com.superlogical.terminal" then
       count = count + 1
       if count > 32 then partial = true; break end
       local process = terminal("process", block.block_id)

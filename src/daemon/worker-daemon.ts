@@ -56,6 +56,10 @@ import { createLaunchInventory } from './launch-inventory.js';
 import type { LaunchInventory } from './launch-inventory.js';
 import { createNoticeRetry } from './notice-retry.js';
 import {
+  hasHostedCorrespondence,
+  isApprovedAutoDeliverySender,
+} from './automatic-delivery.js';
+import {
   pendingDeliveryByIdSql,
   pendingDeliveryPageSql,
 } from './pending-delivery.js';
@@ -306,32 +310,6 @@ export const startWorkerDaemon = (
   migrateWorkerOwnership(database);
   const approvedSenders = options.approvedSenderActorIds ?? new Set<string>();
 
-  const isApprovedAutoDeliverySender = (
-    senderActorId: string,
-    recipientActorId: string
-  ): boolean => {
-    if (approvedSenders.has(senderActorId)) {
-      return true;
-    }
-    const operatorKey = database
-      .query<{ present: number }, [string]>(
-        `SELECT 1 AS present FROM native_keys
-         WHERE conversation_id = ? AND profile_key = 'dispatch-operator'
-         LIMIT 1`
-      )
-      .get(senderActorId);
-    if (operatorKey !== null) {
-      return true;
-    }
-    const parentLink = database
-      .query<{ present: number }, [string, string]>(
-        `SELECT 1 AS present FROM managed_worker_ownership
-         WHERE parent_conversation_id = ? AND child_conversation_id = ?
-         LIMIT 1`
-      )
-      .get(senderActorId, recipientActorId);
-    return parentLink !== null;
-  };
   const observeOnly = options.observeOnly === true;
 
   const ensureCursorTable = (): void => {
@@ -442,12 +420,7 @@ export const startWorkerDaemon = (
       }
     },
     stillPending: (row) => {
-      const hostedOwned =
-        database
-          .query(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_local_correspondence'"
-          )
-          .get() !== null;
+      const hostedOwned = hasHostedCorrespondence(database);
       return database
         .query<PendingDeliveryRow, [string, string]>(
           pendingDeliveryByIdSql({ excludeHostedOwned: hostedOwned })
@@ -801,12 +774,7 @@ export const startWorkerDaemon = (
     probeFailures: number;
   }> => {
     // Hosted work has a separate grant check and recovery owner, including after a rejected attempt.
-    const hostedOwned =
-      database
-        .query(
-          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_local_correspondence'"
-        )
-        .get() !== null;
+    const hostedOwned = hasHostedCorrespondence(database);
     const pendingPage = database.query<
       PendingDeliveryRow,
       [string, string, string]
@@ -841,6 +809,8 @@ export const startWorkerDaemon = (
         if (
           isCodexQueueThreadId(row.recipient_native_conversation_id) &&
           isApprovedAutoDeliverySender(
+            database,
+            approvedSenders,
             row.sender_actor_id,
             row.recipient_actor_id
           )

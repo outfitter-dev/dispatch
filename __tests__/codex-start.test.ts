@@ -211,6 +211,86 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
     }
   });
 
+  test('gives the worker the requested name, and refuses one that is taken before it starts anything', async () => {
+    const { identity, workspace } = setupWorkspace();
+    try {
+      let started = 0;
+      const start = async (
+        idempotencyKey: string,
+        alias?: string,
+        beforeReady?: () => void
+      ) =>
+        await startColdCodexAgent(
+          identity,
+          {
+            ...(alias === undefined ? {} : { alias }),
+            confirm: true,
+            cwd: '/tmp/disposable',
+            hostId: workspace.hostId,
+            idempotencyKey,
+            operatorReference: 'test:alias',
+            workspace,
+          },
+          {
+            spawnColdCodex: () => {
+              started += 1;
+              return {
+                blockId: `block:named-${started}`,
+                layerId: null,
+                placement: 'detached',
+                processGeneration: `gen-${started}`,
+                processPid: 3200 + started,
+                windowId: null,
+              };
+            },
+            waitForReadiness: () => {
+              beforeReady?.();
+              return Promise.resolve({
+                nativeSessionId: `018f1f04-95d1-7b31-b90f-fdfb913ad8a${started}`,
+                source: 'hook_session_start',
+              });
+            },
+          }
+        );
+      const named = await start('named', '@Reviewer');
+      const first = named.unwrap();
+      expect(first.alias).toBe('Reviewer');
+      expect(
+        identity
+          .resolveConversation({
+            hostId: workspace.hostId,
+            reference: 'reviewer',
+          })
+          .unwrap().id
+      ).toBe(first.canonicalConversationId ?? '');
+      const replayed = await start('named', '@Reviewer');
+      expect(replayed.unwrap()).toMatchObject({
+        alias: 'Reviewer',
+        created: false,
+      });
+
+      const taken = await start('taken', 'reviewer');
+      expect(taken.isErr() && taken.error.name).toBe('AlreadyExistsError');
+      expect(started).toBe(1);
+      const renamed = await start('taken', 'other');
+      expect(renamed.unwrap().alias).toBe('other');
+
+      const raced = await start('raced', 'late', () => {
+        identity
+          .assignAlias({
+            alias: 'late',
+            conversationId: first.canonicalConversationId ?? '',
+          })
+          .unwrap();
+      });
+      expect(raced.unwrap()).toMatchObject({ alias: null, readiness: 'ready' });
+      const unnamed = await start('unnamed');
+      expect(unnamed.unwrap().alias).toBeNull();
+    } finally {
+      identity.close();
+    }
+  });
+
   test('readiness gate timeout leaves screen untouched and returns firstMessageSent: false', async () => {
     const { identity, workspace } = setupWorkspace();
     try {

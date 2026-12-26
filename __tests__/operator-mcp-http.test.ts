@@ -19,7 +19,6 @@ import { ObservationStore } from '../src/store/observations/store.js';
 
 const TEST_BEARER_TOKEN = 'dispatch-test-bearer-token-0123456789abcdef';
 const WORKER_UUID = '018f1f04-95d1-7b31-b90f-fdfb913ad951';
-const OPERATOR_UUID = '018f1f04-95d1-7b31-b90f-fdfb913ad952';
 
 const parseMcpResponseBody = async (
   response: Response
@@ -160,7 +159,7 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
     ).toContain('--transport');
   });
 
-  test('serves full CLI/MCP parity over Streamable HTTP for both Codex CLI and Claude Code bearer clients', async () => {
+  test('serves the operator tools over Streamable HTTP for both Codex CLI and Claude Code bearer clients', async () => {
     const identity = openIdentityStore(':memory:').unwrap();
     const observations = new ObservationStore(identity);
     const host = identity.ensureHost({ name: 'local' }).unwrap();
@@ -168,12 +167,6 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
       hostId: host.id,
       nativeSessionId: WORKER_UUID,
       profileKey: 'default',
-      provider: 'codex',
-    }).unwrap();
-    const operator = registerAgent(identity, {
-      hostId: host.id,
-      nativeSessionId: OPERATOR_UUID,
-      profileKey: 'dispatch-operator',
       provider: 'codex',
     }).unwrap();
 
@@ -264,7 +257,6 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
         tools: { name: string }[];
       };
       const toolNames = new Set(resultObj.tools.map((t) => t.name));
-      // Verify full CLI/MCP parity across all 16 operator trails!
       for (const expectedTrail of operatorHttpMcpAllowlist) {
         const expectedToolName = deriveMcpToolName(
           'dispatch-next',
@@ -272,8 +264,14 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
         );
         expect(toolNames.has(expectedToolName)).toBe(true);
       }
+      // Operator messaging speaks for an agent and is CLI-only, so it is not offered.
+      for (const refused of ['inbox.list', 'message.show', 'message.send']) {
+        expect(toolNames.has(deriveMcpToolName('dispatch-next', refused))).toBe(
+          false
+        );
+      }
 
-      // 3. Claude Code-style HTTP MCP client calling message.send + event.wait + runtime.agent.output.
+      // 3. Claude Code-style HTTP MCP client calling event.wait + runtime.agent.output.
       const claudeInit = await postMcpJsonRpc(
         server.mcpUrl,
         {
@@ -290,30 +288,6 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
       );
       expect(claudeInit.status).toBe(200);
       const claudeSid = claudeInit.sessionId ?? undefined;
-
-      const sendToolName = deriveMcpToolName('dispatch-next', 'message.send');
-      const sentCall = await postMcpJsonRpc(
-        server.mcpUrl,
-        {
-          id: 11,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: {
-            arguments: {
-              activation: 'inbox_only',
-              actorId: operator.canonicalConversationId,
-              body: 'Remote check-in from Claude Code HTTP MCP',
-              hostId: host.id,
-              idempotencyKey: 'http-mcp-send-1',
-              recipientReference: worker.canonicalConversationId,
-            },
-            name: sendToolName,
-          },
-        },
-        { bearerToken: TEST_BEARER_TOKEN, sessionId: claudeSid }
-      );
-      expect(sentCall.status).toBe(200);
-      expect(sentCall.body.error).toBeUndefined();
 
       const waitToolName = deriveMcpToolName('dispatch-next', 'event.wait');
       const waitCall = await postMcpJsonRpc(

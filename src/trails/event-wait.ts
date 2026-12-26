@@ -122,9 +122,9 @@ const eventWaitInput = z.object({
   until: z
     .array(lifecycleStateSchema)
     .min(1)
-    .default(['done', 'blocked', 'exited'])
+    .optional()
     .describe(
-      'Exact target lifecycle states to match (never matches unknown unless explicitly included)'
+      'Exact target lifecycle states to match, in place of done, blocked and exited (never matches unknown unless explicitly included)'
     ),
 });
 
@@ -164,7 +164,7 @@ export const eventWait = trail('event.wait', {
     }
     const waited = await waitForAgentLifecycle(
       identityStoreResource.from(context),
-      input,
+      { ...input, until: input.until ?? ['done', 'blocked', 'exited'] },
       observations.value
     );
     return waited.isErr() ? Result.err(waited.error) : Result.ok(waited.value);

@@ -14,6 +14,7 @@ import { setTimeout } from 'node:timers/promises';
 import { createRexActivityClient } from '../src/runtime/rex-activity-client.js';
 import {
   projectRexActivity,
+  rexActivityPane,
   projectRexResumeRecord,
 } from '../src/runtime/rex-activity.js';
 import {
@@ -176,6 +177,13 @@ describe('Multi-provider OSC 7501 activity and OSC 7577 resume projection', () =
       provider: 'claude',
       state: 'done',
     });
+  });
+
+  test('lists an agent that runs without a window', () => {
+    const { window_id: _, ...windowless } = pane;
+    expect(projectRexActivity(rexActivityPane.parse(windowless))).toMatchObject(
+      { blockId: 'block:synthetic', state: 'working', windowId: null }
+    );
   });
 
   test('gives exit precedence and never uses another process’s retained report', () => {
@@ -462,6 +470,42 @@ describe('Multi-provider OSC 7501 activity and OSC 7577 resume projection', () =
           provider: 'codex',
           state: 'working',
           windowId: created.window_id,
+        });
+
+        const windowless = invoke([
+          'do',
+          '-e',
+          `
+          rex.call("session.attach", { session_id = rex.args.sid })
+          local res, err = rex.call("session.new_block", {
+            session_id = rex.args.sid,
+            flavor = "com.superlogical.terminal.shell",
+            options = {
+              command = rex.args.cmd,
+              login = false,
+              shell = "none",
+              exit = { on_completion = true },
+            },
+          })
+          if err then error(tostring(err)) end
+          return { block_id = res.block_id }
+          `,
+          '--args',
+          JSON.stringify({
+            cmd: [process.execPath, emitterScript],
+            sid: workspace.sessionId,
+          }),
+          '--json',
+        ]) as { block_id: string };
+        const findWindowless = () =>
+          activityClient
+            .activity()
+            ?.agents.find((row) => row.blockId === windowless.block_id);
+        await waitFor(() => findWindowless()?.state === 'working', 5000);
+        expect(findWindowless()).toMatchObject({
+          processPid: expect.any(Number),
+          provider: 'codex',
+          windowId: null,
         });
       } finally {
         identity.close();
