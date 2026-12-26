@@ -1,6 +1,6 @@
 {
   "scope": {"app":"dispatch-next"},
-  "summary": {"entities":0,"resources":2,"signals":0,"trails":37},
+  "summary": {"entities":0,"resources":3,"signals":0,"trails":38},
   "topoGraph": {
     "activationGraph": {"edgeCount":0,"edges":[],"sourceCount":0,"sourceKeys":[],"trailIds":[]},
     "activationSources": {},
@@ -118,6 +118,7 @@
                 "endedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
                 "generation": {"type":"number"},
                 "hostId": {"type":"string"},
+                "launchedCliVersion": {"anyOf":[{"type":"string"},{"type":"null"}]},
                 "nativeConversationId": {"type":"string"},
                 "processPid": {"anyOf":[{"type":"number"},{"type":"null"}]},
                 "profileKey": {"type":"string"},
@@ -127,7 +128,7 @@
                 "rexServer": {"anyOf":[{"type":"string"},{"type":"null"}]},
                 "rexSessionId": {"anyOf":[{"type":"string"},{"type":"null"}]}
               },
-              "required": ["authority","boundAt","conversationId","endedAt","generation","hostId","nativeConversationId","processPid","profileKey","provider","rexBlockId","rexInstanceId","rexServer","rexSessionId"],
+              "required": ["authority","boundAt","conversationId","endedAt","generation","hostId","launchedCliVersion","nativeConversationId","processPid","profileKey","provider","rexBlockId","rexInstanceId","rexServer","rexSessionId"],
               "type": "object"
             },
             "currentAssociationProvesLiveness": {"const":false},
@@ -242,6 +243,7 @@
                           "boundAt": {"type":"string"},
                           "endedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
                           "generation": {"type":"number"},
+                          "launchedCliVersion": {"anyOf":[{"type":"string"},{"type":"null"}],"description":"CLI version recorded when Dispatch launched this session"},
                           "nativeConversationId": {"type":"string"},
                           "processPid": {"anyOf":[{"type":"number"},{"type":"null"}]},
                           "profileKey": {"type":"string"},
@@ -250,7 +252,7 @@
                           "rexServer": {"anyOf":[{"type":"string"},{"type":"null"}]},
                           "rexSessionId": {"anyOf":[{"type":"string"},{"type":"null"}]}
                         },
-                        "required": ["authority","boundAt","endedAt","generation","nativeConversationId","processPid","profileKey","rexBlockId","rexInstanceId","rexServer","rexSessionId"],
+                        "required": ["authority","boundAt","endedAt","generation","launchedCliVersion","nativeConversationId","processPid","profileKey","rexBlockId","rexInstanceId","rexServer","rexSessionId"],
                         "type": "object"
                       },
                       {"type":"null"}
@@ -429,6 +431,7 @@
                         "boundAt": {"type":"string"},
                         "endedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
                         "generation": {"type":"number"},
+                        "launchedCliVersion": {"anyOf":[{"type":"string"},{"type":"null"}],"description":"CLI version recorded when Dispatch launched this session"},
                         "nativeConversationId": {"type":"string"},
                         "processPid": {"anyOf":[{"type":"number"},{"type":"null"}]},
                         "profileKey": {"type":"string"},
@@ -437,7 +440,7 @@
                         "rexServer": {"anyOf":[{"type":"string"},{"type":"null"}]},
                         "rexSessionId": {"anyOf":[{"type":"string"},{"type":"null"}]}
                       },
-                      "required": ["authority","boundAt","endedAt","generation","nativeConversationId","processPid","profileKey","rexBlockId","rexInstanceId","rexServer","rexSessionId"],
+                      "required": ["authority","boundAt","endedAt","generation","launchedCliVersion","nativeConversationId","processPid","profileKey","rexBlockId","rexInstanceId","rexServer","rexSessionId"],
                       "type": "object"
                     },
                     {"type":"null"}
@@ -447,13 +450,24 @@
               },
               "required": ["archiveReason","archivedAt","capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
               "type": "object"
+            },
+            "cliVersion": {
+              "anyOf": [
+                {
+                  "properties": {"installedVersion":{"anyOf":[{"type":"string"},{"type":"null"}]},"launchedVersion":{"type":"string"},"outdated":{"anyOf":[{"type":"boolean"},{"type":"null"}],"description":"Whether the session runs an older CLI than the one installed; null when unknown"}},
+                  "required": ["installedVersion","launchedVersion","outdated"],
+                  "type": "object"
+                },
+                {"type":"null"}
+              ],
+              "description": "Launch-time CLI version compared with this host, for a session Dispatch launched here"
             }
           },
-          "required": ["agent"],
+          "required": ["agent","cliVersion"],
           "type": "object"
         },
         "permit": {"scopes":["dispatch:local:read"]},
-        "resources": ["store.identity"],
+        "resources": ["cli.versions","store.identity"],
         "surfaces": []
       },
       {
@@ -599,6 +613,7 @@
         "resources": ["store.identity"],
         "surfaces": []
       },
+      {"exampleCount":0,"id":"cli.versions","kind":"resource","surfaces":[]},
       {
         "cli": {"path":["event","list"],"routes":[{"kind":"canonical","path":["event","list"],"source":"derived","target":"event.list"}]},
         "description": "List a bounded fixed-snapshot event timeline for one exact local agent",
@@ -1485,7 +1500,15 @@
             "profileKey": {"type":"string"},
             "provider": {"enum":["claude","codex"],"type":"string"},
             "runtime": {
-              "properties": {"blockId":{"type":"string"},"layerId":{"anyOf":[{"type":"string"},{"type":"null"}]},"placement":{"enum":["window","detached","float"],"type":"string"},"processGeneration":{"type":"string"},"processPid":{"type":"number"},"windowId":{"anyOf":[{"type":"string"},{"type":"null"}]}},
+              "properties": {
+                "blockId": {"type":"string"},
+                "cliVersion": {"type":"string"},
+                "layerId": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                "placement": {"enum":["window","detached","float"],"type":"string"},
+                "processGeneration": {"type":"string"},
+                "processPid": {"type":"number"},
+                "windowId": {"anyOf":[{"type":"string"},{"type":"null"}]}
+              },
               "required": ["blockId","processGeneration","processPid","windowId"],
               "type": "object"
             },
@@ -2367,6 +2390,46 @@
         },
         "permit": {"scopes":["dispatch:local:read"]},
         "surfaces": []
+      },
+      {
+        "cli": {"path":["system","versions"],"routes":[{"kind":"canonical","path":["system","versions"],"source":"derived","target":"system.versions"},{"kind":"alias","path":["versions"],"source":"surface","target":"system.versions"}]},
+        "description": "Report installed and latest versions of the CLIs Dispatch manages, and current sessions launched with an older one",
+        "exampleCount": 1,
+        "examples": [{"expected":{"clis":[],"outdatedSessions":[],"outdatedSessionsTruncated":false},"input":{},"kind":"success","name":"No managed CLI on this host","provenance":{"source":"trail.examples"}}],
+        "id": "system.versions",
+        "input": {"properties":{"refresh":{"default":false,"description":"Ask the vendors now instead of using a recent cached answer","type":"boolean"}},"type":"object"},
+        "intent": "read",
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "clis": {
+              "items": {
+                "properties": {
+                  "cli": {"enum":["dispatch","rex","amber","codex","claude","agy"],"type":"string"},
+                  "installedVersion": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "latestCheckedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "latestVersion": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "path": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "provenance": {"anyOf":[{"enum":["bun","homebrew","mise","npm","source","standalone","system","unknown"],"type":"string"},{"type":"null"}]},
+                  "updateAvailable": {"anyOf":[{"type":"boolean"},{"type":"null"}]}
+                },
+                "required": ["cli","installedVersion","latestCheckedAt","latestVersion","path","provenance","updateAvailable"],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "outdatedSessions": {
+              "items": {"properties":{"agentId":{"type":"string"},"cli":{"enum":["dispatch","rex","amber","codex","claude","agy"],"type":"string"},"installedVersion":{"type":"string"},"launchedVersion":{"type":"string"}},"required":["agentId","cli","installedVersion","launchedVersion"],"type":"object"},
+              "type": "array"
+            },
+            "outdatedSessionsTruncated": {"type":"boolean"}
+          },
+          "required": ["clis","outdatedSessions","outdatedSessionsTruncated"],
+          "type": "object"
+        },
+        "permit": {"scopes":["dispatch:local:read"]},
+        "resources": ["cli.versions","store.identity"],
+        "surfaces": []
       }
     ],
     "forces": [{"acceptedAt":"2026-12-09T16:45:18.849Z","change":"removed","detail":"Trail \"station.ensure\" removed","id":"station.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"}],
@@ -2501,6 +2564,7 @@
                             "boundAt": {"type":"string"},
                             "endedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
                             "generation": {"type":"number"},
+                            "launchedCliVersion": {"anyOf":[{"type":"string"},{"type":"null"}],"description":"CLI version recorded when Dispatch launched this session"},
                             "nativeConversationId": {"type":"string"},
                             "processPid": {"anyOf":[{"type":"number"},{"type":"null"}]},
                             "profileKey": {"type":"string"},
@@ -2509,7 +2573,7 @@
                             "rexServer": {"anyOf":[{"type":"string"},{"type":"null"}]},
                             "rexSessionId": {"anyOf":[{"type":"string"},{"type":"null"}]}
                           },
-                          "required": ["authority","boundAt","endedAt","generation","nativeConversationId","processPid","profileKey","rexBlockId","rexInstanceId","rexServer","rexSessionId"],
+                          "required": ["authority","boundAt","endedAt","generation","launchedCliVersion","nativeConversationId","processPid","profileKey","rexBlockId","rexInstanceId","rexServer","rexSessionId"],
                           "type": "object"
                         },
                         {"type":"null"}
@@ -2617,6 +2681,7 @@
                           "boundAt": {"type":"string"},
                           "endedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
                           "generation": {"type":"number"},
+                          "launchedCliVersion": {"anyOf":[{"type":"string"},{"type":"null"}],"description":"CLI version recorded when Dispatch launched this session"},
                           "nativeConversationId": {"type":"string"},
                           "processPid": {"anyOf":[{"type":"number"},{"type":"null"}]},
                           "profileKey": {"type":"string"},
@@ -2625,7 +2690,7 @@
                           "rexServer": {"anyOf":[{"type":"string"},{"type":"null"}]},
                           "rexSessionId": {"anyOf":[{"type":"string"},{"type":"null"}]}
                         },
-                        "required": ["authority","boundAt","endedAt","generation","nativeConversationId","processPid","profileKey","rexBlockId","rexInstanceId","rexServer","rexSessionId"],
+                        "required": ["authority","boundAt","endedAt","generation","launchedCliVersion","nativeConversationId","processPid","profileKey","rexBlockId","rexInstanceId","rexServer","rexSessionId"],
                         "type": "object"
                       },
                       {"type":"null"}
@@ -2635,12 +2700,23 @@
                 },
                 "required": ["archiveReason","archivedAt","capabilities","createdAt","hostId","id","nativeKeys","nativeKeysTruncated","observation","observationAvailability","parentId","provider","providerArchive","runtimeBinding","runtimeBindingAvailability"],
                 "type": "object"
+              },
+              "cliVersion": {
+                "anyOf": [
+                  {
+                    "properties": {"installedVersion":{"anyOf":[{"type":"string"},{"type":"null"}]},"launchedVersion":{"type":"string"},"outdated":{"anyOf":[{"type":"boolean"},{"type":"null"}],"description":"Whether the session runs an older CLI than the one installed; null when unknown"}},
+                    "required": ["installedVersion","launchedVersion","outdated"],
+                    "type": "object"
+                  },
+                  {"type":"null"}
+                ],
+                "description": "Launch-time CLI version compared with this host, for a session Dispatch launched here"
               }
             },
-            "required": ["agent"],
+            "required": ["agent","cliVersion"],
             "type": "object"
           },
-          "resources": ["store.identity"],
+          "resources": ["cli.versions","store.identity"],
           "trailId": "agent.show"
         },
         {
@@ -3272,6 +3348,42 @@
           },
           "resources": [],
           "trailId": "system.status"
+        },
+        {
+          "description": "Report installed and latest versions of the CLIs Dispatch manages, and current sessions launched with an older one",
+          "exportName": "systemVersions",
+          "input": {"properties":{"refresh":{"default":false,"description":"Ask the vendors now instead of using a recent cached answer","type":"boolean"}},"type":"object"},
+          "intent": "read",
+          "nameSource": "derived",
+          "output": {
+            "properties": {
+              "clis": {
+                "items": {
+                  "properties": {
+                    "cli": {"enum":["dispatch","rex","amber","codex","claude","agy"],"type":"string"},
+                    "installedVersion": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                    "latestCheckedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                    "latestVersion": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                    "path": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                    "provenance": {"anyOf":[{"enum":["bun","homebrew","mise","npm","source","standalone","system","unknown"],"type":"string"},{"type":"null"}]},
+                    "updateAvailable": {"anyOf":[{"type":"boolean"},{"type":"null"}]}
+                  },
+                  "required": ["cli","installedVersion","latestCheckedAt","latestVersion","path","provenance","updateAvailable"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "outdatedSessions": {
+                "items": {"properties":{"agentId":{"type":"string"},"cli":{"enum":["dispatch","rex","amber","codex","claude","agy"],"type":"string"},"installedVersion":{"type":"string"},"launchedVersion":{"type":"string"}},"required":["agentId","cli","installedVersion","launchedVersion"],"type":"object"},
+                "type": "array"
+              },
+              "outdatedSessionsTruncated": {"type":"boolean"}
+            },
+            "required": ["clis","outdatedSessions","outdatedSessionsTruncated"],
+            "type": "object"
+          },
+          "resources": ["cli.versions","store.identity"],
+          "trailId": "system.versions"
         }
       ]
     },
@@ -3289,6 +3401,7 @@
           "stop": "runtime.agent.stop",
           "tail": "runtime.agent.output",
           "unarchive": "agent.unarchive",
+          "versions": "system.versions",
           "watch": "event.wait"
         }
       }
@@ -3296,6 +3409,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "064551265c87c7a0bfb40f0448cd26a6615e40f2de2126a7b7606b078da77365",
+  "topoGraphHash": "aac7e0bd4fff188cc78f05eecdc546c2f23fc5abac611b452440ae1df0e5a34b",
   "version": 5
 }

@@ -20,7 +20,7 @@
     "format:fix": "bunx ultracite fix src bin scripts __tests__ fixtures .github package.json tsconfig.json tsconfig.tests.json oxlint.config.ts .oxfmtrc.jsonc",
     "lint": "oxlint ./src ./bin ./scripts ./__tests__ ./fixtures",
     "release:archive": "bun scripts/build-release-archive.ts",
-    "test": "bun test",
+    "test": "DISPATCH_NO_UPDATE_CHECK=1 bun test",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json",
     "validate": "trails validate",
     "verify": "bun run typecheck && bun run lint && bun run format:check && bun run validate && bun run build && bun run test && bun run warden",

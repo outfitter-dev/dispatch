@@ -59,6 +59,7 @@ interface LaunchRow {
 
 const windowSchema = z.strictObject({
   blockId: z.string().regex(/^block:.+/),
+  cliVersion: z.string().optional(),
   layerId: z
     .string()
     .regex(/^layer:.+/)

@@ -88,12 +88,27 @@ const bindingInput = (
   // An ended generation's Rex block and process are gone; only a live
   // generation lends its association to a request that omits it.
   const live = current !== null && current.endedAt === null ? current : null;
+  const associations = [
+    'processPid',
+    'rexBlockId',
+    'rexInstanceId',
+    'rexServer',
+    'rexSessionId',
+  ] as const;
+  const sameProcess = associations.every(
+    (key) => input[key] === undefined || input[key] === live?.[key]
+  );
   return {
     [managedLaunchReservation]: input[managedLaunchReservation],
     authority: 'manage',
     conversationId: input.canonicalConversationId,
     expectedGeneration: input.expectedGeneration,
     hostId: input.hostId,
+    // The recorded version describes one process, so another one drops it.
+    launchedCliVersion: optionalAssociationValue(
+      input.launchedCliVersion,
+      sameProcess ? live?.launchedCliVersion : null
+    ),
     nativeConversationId: input.nativeSessionId,
     processPid: input.processPid ?? live?.processPid ?? undefined,
     profileKey: input.profileKey,

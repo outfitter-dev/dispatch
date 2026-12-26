@@ -8,6 +8,7 @@ import type {
   RexLaunchWindow,
 } from './managed-launch.js';
 import { createRexInvoker } from './rex-client.js';
+import { readCliVersionSync } from '../versions/probe.js';
 
 const verifyWorkspace = `
   local expected = rex.args
@@ -256,6 +257,7 @@ export const createRexManagedLaunchClient = (
       if (executable === null) {
         return null;
       }
+      const cliVersion = readCliVersionSync(target.provider, executable);
       const placement = target.placement ?? 'window';
       const command = [executable, ...resumeArguments(target)];
       const windowLabel = `dispatch-${target.provider}`;
@@ -317,7 +319,11 @@ export const createRexManagedLaunchClient = (
       if (process === null) {
         throw new Error(`Could not verify the process in ${ids.blockId}`);
       }
-      return { ...ids, ...process };
+      return {
+        ...ids,
+        ...process,
+        ...(cliVersion === null ? {} : { cliVersion }),
+      };
     },
     verify: (target, receipt) => {
       if (target.workspace.server !== server) {

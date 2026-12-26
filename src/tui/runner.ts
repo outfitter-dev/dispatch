@@ -73,6 +73,8 @@ export type RunDashboardTuiOptions = Readonly<{
   ) => ResolveAttentionOutcome;
   resumeArgv?: readonly string[];
   server?: string;
+  /** Resolves to a one-line update notice, or null when there is none. */
+  updateNotice?: Promise<string | null>;
 }>;
 
 export interface DashboardRuntime {
@@ -151,6 +153,8 @@ export const createDashboardSession = (
   callbacks: DashboardViewCallbacks;
   emitShutdownOsc: () => void;
   emitStartupOsc: () => void;
+  /** Shows a notice unless something more important is on the status line. */
+  notify: (message: string) => void;
   refresh: () => void;
   resolveSelectedAttention: (
     action: AttentionResolutionAction
@@ -575,10 +579,18 @@ export const createDashboardSession = (
     },
   };
 
+  const notify = (message: string): void => {
+    if (currentState.statusMessage === null) {
+      currentState = setDashboardStatusMessage(currentState, message);
+      onStateChange?.();
+    }
+  };
+
   return {
     callbacks,
     emitShutdownOsc,
     emitStartupOsc,
+    notify,
     refresh,
     resolveSelectedAttention,
     state: () => currentState,
@@ -640,6 +652,14 @@ export const runDashboardTui = (
   timer = setInterval(() => {
     session.refresh();
   }, pollIntervalMs);
+
+  const showUpdateNotice = async (): Promise<void> => {
+    const notice = await options.updateNotice;
+    if (notice && !cleanedUp) {
+      session.notify(notice);
+    }
+  };
+  void showUpdateNotice();
 
   return {
     callbacks: boundCallbacks,

@@ -31,6 +31,7 @@ import {
 } from './config.js';
 import type { ServerState } from './config.js';
 import { ensureLocalWorkspace } from './workspace.js';
+import { readUpdateNotice } from '../versions/inventory.js';
 
 export interface ServerStartOptions {
   bind?: string;
@@ -347,6 +348,12 @@ const startDetachedServer = async (
     process.stdout.write(
       `Started Dispatch server in background (pid=${child.pid}, log=${logPath}).\n`
     );
+    // The detached server refreshes the cache, so this command does not wait
+    // for the network.
+    const notice = await readUpdateNotice(env, 'cached');
+    if (notice !== null) {
+      process.stderr.write(`${notice}\n`);
+    }
   } else {
     process.stderr.write(
       outcome === 'exited'
@@ -461,8 +468,23 @@ const openConfiguredTuiTab = async (
     process.stderr.write(
       `Could not open the Dispatch tab in Rex: ${ensured.error.message}\n`
     );
-  } else if (ensured.value?.dispatchTab === 'unavailable') {
+  } else if (ensured.value === null) {
+    process.stderr.write(
+      'Could not open the Dispatch tab in Rex: it needs a local Rex server at a unix:/// address.\n'
+    );
+  } else if (ensured.value.dispatchTab === 'unavailable') {
     process.stderr.write('Could not open the Dispatch tab in Rex.\n');
+  }
+};
+
+/** Refreshes the version cache, and tells an operator at a terminal. */
+const noticeUpdates = async (
+  options: ServerStartOptions,
+  env: NodeJS.ProcessEnv
+): Promise<void> => {
+  const notice = await readUpdateNotice(env);
+  if (notice !== null && options.json !== true && process.stderr.isTTY) {
+    process.stderr.write(`${notice}\n`);
   }
 };
 
@@ -564,6 +586,8 @@ const startForegroundServer = async (
       pid: process.pid,
       ...(options.printToken === true ? { bearerToken: cfg.bearerToken } : {}),
     });
+
+    void noticeUpdates(options, env);
 
     const shutdown = Promise.withResolvers<null>();
     const onSignal = (): void => shutdown.resolve(null);

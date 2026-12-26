@@ -1,16 +1,22 @@
 import { Result, trail } from '@ontrails/core';
 import { z } from 'zod';
 
+import { comparableLaunch } from '../inspection/cli-versions.js';
 import { boundedCursorSchema } from '../inspection/cursor.js';
 import { InspectionReader } from '../inspection/reader.js';
 import {
   agentListOutputSchema,
   agentShowOutputSchema,
 } from '../inspection/schemas.js';
-import type { AgentListOutput, AgentReadModel } from '../inspection/schemas.js';
+import type {
+  AgentListOutput,
+  AgentShowOutput,
+} from '../inspection/schemas.js';
 import { identityStoreResource } from '../services/identity.js';
 import { observationStoreFrom } from '../services/observations.js';
 import { dispatchScopes } from '../permits.js';
+import { cliVersionsResource } from '../versions/inventory.js';
+import { isOlderVersion } from '../versions/report.js';
 
 const cursorInput = boundedCursorSchema
   .optional()
@@ -80,18 +86,38 @@ export const agentShow = trail('agent.show', {
       name: 'Unknown agent',
     },
   ],
-  implementation: (
+  implementation: async (
     input,
     context
-  ): Result<{ agent: AgentReadModel }, Error> => {
+  ): Promise<Result<AgentShowOutput, Error>> => {
     const reader = readerFrom(context);
     if (reader.isErr()) {
       return Result.err(reader.error);
     }
     const shown = reader.value.showAgent(input.id);
-    return shown.isErr()
-      ? Result.err(shown.error)
-      : Result.ok({ agent: shown.value });
+    if (shown.isErr()) {
+      return Result.err(shown.error);
+    }
+    const agent = shown.value;
+    const launch = comparableLaunch(
+      identityStoreResource.from(context).databaseConnection(),
+      context.env ?? {},
+      agent
+    );
+    if (launch === null) {
+      return Result.ok({ agent, cliVersion: null });
+    }
+    const installed = await cliVersionsResource
+      .from(context)
+      .installed(launch.cli);
+    return Result.ok({
+      agent,
+      cliVersion: {
+        installedVersion: installed.version,
+        launchedVersion: launch.launchedVersion,
+        outdated: isOlderVersion(launch.launchedVersion, installed.version),
+      },
+    });
   },
   input: z.object({
     id: z
@@ -102,5 +128,5 @@ export const agentShow = trail('agent.show', {
   intent: 'read',
   output: agentShowOutputSchema,
   permit: { scopes: [dispatchScopes.read] },
-  resources: [identityStoreResource],
+  resources: [identityStoreResource, cliVersionsResource],
 });

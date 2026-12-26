@@ -28,7 +28,7 @@ Set these under `workspace` in `~/.config/dispatch/config.json`. `dispatch docto
 | --- | --- | --- |
 | `sessionLabel` | `dispatch` | The Rex session that Dispatch creates and owns. A host that already owns a live session keeps it: close that session before changing the label. |
 | `windowless` | `true` | Creates the session without a window, and makes `dispatch new codex` launch detached. With `false`, the session opens with a starter window and each new worker gets its own tab. `--window` and `--detached` override it for one launch. |
-| `tuiTab` | `auto` | `always` opens the [labeled Dispatch tab](rex-tui.md#the-dispatch-tab) whenever Dispatch ensures the workspace, including at `dispatch server start`. `auto` opens it when you run `dispatch tui` inside the Dispatch session. `never` leaves `dispatch tui` in the terminal you ran it in. |
+| `tuiTab` | `auto` | `always` opens the [labeled Dispatch tab](rex-tui.md#the-dispatch-tab) whenever Dispatch ensures the workspace, including at `dispatch server start`, which says so when it finds no local Rex server to open it in. `auto` opens it when you run `dispatch tui` inside the Dispatch session. `never` leaves `dispatch tui` in the terminal you ran it in. |
 
 `runtime workspace ensure` takes `--session-label`, `--windowless` and `--tui-tab` to override them for one call. `windowless` applies only when a session is created.
 

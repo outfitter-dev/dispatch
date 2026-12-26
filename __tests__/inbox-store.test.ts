@@ -170,7 +170,7 @@ describe('inbox store', () => {
       )
       .all()
       .map((row) => row.version);
-    expect(versions).toEqual([1, 3, 4, 6, 7, 9, 10, 11]);
+    expect(versions).toEqual([1, 3, 4, 6, 7, 9, 10, 11, 12]);
     identity.close();
   });
 

@@ -28,6 +28,7 @@ export const formatRootHelp = (): string =>
     '  setup <target>        Opt-in setup helpers (codex|claude|rex|service)',
     '  channel               Run the Claude Code stdio lifecycle channel',
     '  mcp                   Run the stdio operator MCP server',
+    '  versions [--refresh]  Show installed and latest CLI versions and outdated sessions (alias: system versions)',
     '  doctor                Verify Bun, Rex, Codex/Claude, hooks, config, DB, and server',
     '',
     'Flat agent verbs (Trails CLI overlays):',

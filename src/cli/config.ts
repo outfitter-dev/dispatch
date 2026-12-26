@@ -156,7 +156,8 @@ const assertNotSymlink = (filePath: string): void => {
   }
 };
 
-const writePrivateJson = (filePath: string, value: unknown): void => {
+/** Atomically writes owner-only JSON, and refuses to follow a symlink. */
+export const writePrivateJson = (filePath: string, value: unknown): void => {
   ensurePrivateDir(dirname(filePath));
   assertNotSymlink(filePath);
   const tmpPath = `${filePath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;

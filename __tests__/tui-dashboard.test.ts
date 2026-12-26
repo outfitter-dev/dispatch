@@ -572,6 +572,11 @@ describe('Vercel tui SDK dashboard view and keyboard/layout behavior', () => {
 
     const initialScreen = app.screen().join('\n');
     expect(initialScreen).toContain('Dispatch Overview');
+
+    session.notify('Updates available: rex 1.0.0 → 1.0.1.');
+    expect(session.state().statusMessage).toContain('Updates available: rex');
+    session.notify('Later notice');
+    expect(session.state().statusMessage).toContain('Updates available: rex');
     expect(initialScreen).toContain('Needs you (1)');
     expect(initialScreen).toContain('Working (1)');
     expect(initialScreen).toContain('Done (1)');
