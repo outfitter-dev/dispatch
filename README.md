@@ -114,6 +114,10 @@ dispatch doctor
 
 Run `dispatch --help` or `dispatch <command> --help` for full options.
 
+### Teach an agent to use Dispatch
+
+`dispatch skill` (or `dispatch --skill`) prints a usage guide for agents that matches the installed version: how to start, watch, message and stop other sessions, how to answer as a managed session, and every command and MCP tool. The command and tool lists come from the same contract that the CLI and MCP servers use. Save the output as a skill file, or have the agent run the command when it needs the guide.
+
 ### Check versions
 
 `dispatch versions` reports the installed version, path and install source of `codex`, `claude`, `agy`, `rex`, `amber` and `dispatch`, the latest published version of each, and whether an update is available. It reads the copy that Dispatch launches: the one on `PATH`, or `DISPATCH_AGY_PATH` for `agy`. It also lists live agents whose CLI has been updated since Dispatch launched them, which `dispatch get <agent-id>` shows as `cliVersion.outdated`. A version that cannot be read is `null`.

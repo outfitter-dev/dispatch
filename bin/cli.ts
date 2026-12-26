@@ -13,6 +13,7 @@ import { formatRootHelp, readDispatchVersion } from '../src/cli/help.js';
 import { runNewCommand } from '../src/cli/new.js';
 import { runServerCommand } from '../src/cli/server.js';
 import { runSetupCommand } from '../src/cli/setup.js';
+import { renderSkill } from '../src/cli/skill.js';
 import { planTuiCommand } from '../src/cli/tui.js';
 
 const runSiblingScript = (
@@ -90,6 +91,22 @@ if (command === 'doctor') {
 
 const { app } = appModule;
 const overlays = resolveTrailsOverlays(appModule, '../src/app.js');
+
+if (command === '--skill' || command === 'skill') {
+  if (rest.length > 0) {
+    const asked = rest[0] === '-h' || rest[0] === '--help';
+    const usage = 'Usage: dispatch skill\n';
+    (asked ? process.stdout : process.stderr).write(usage);
+    process.exit(asked ? 0 : 1);
+  }
+  const skill = renderSkill({ overlays, version: readDispatchVersion() });
+  if (skill.isErr()) {
+    process.stderr.write(`${skill.error.message}\n`);
+    process.exit(1);
+  }
+  await Bun.write(Bun.stdout, skill.value);
+  process.exit(0);
+}
 
 // `--quiet` only affects the framework's own `trails run`.
 const outputFlags = outputModePreset().filter((flag) => flag.name !== 'quiet');
