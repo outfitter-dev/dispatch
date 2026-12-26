@@ -37,7 +37,7 @@ An option such as `--idempotency-key` on the command line is `idempotencyKey` in
    dispatch new codex --cwd /path/to/repo --text "Review the branch" --json
    ```
 
-3. Add `--name branch-review` to give the worker an alias. An agent keeps its alias for good, also when it is archived, so choose a new one for each worker. The start is refused when the name is taken. Keep the whole result. You need `canonicalConversationId` to watch the worker, and `hostId`, `blockId`, `processPid` and `processGeneration` to stop it.
+3. Add `--name branch-review` to give the worker an alias. An agent keeps its alias for good, also when it is archived, so choose a new one for each worker. The start is refused when the name is taken. Keep the whole result. You need `canonicalConversationId` to watch the worker, and `hostId`, `blockId`, `processPid` and `processGeneration` to stop it. Add `--template reviewer` to start the worker in a role that the host describes in `~/.config/dispatch/templates/reviewer.md`. Its instructions come before your prompt. A role that does not exist is refused with the names of those that do.
 4. Check `readiness`. When it is `timed_out` there is no `canonicalConversationId` yet, and the worker did not get its alias. The session may be waiting at a trust or sign-in prompt, so look at the block before you do anything else. When `firstMessageSent` is `false`, the opening prompt is not confirmed as sent.
 
 `dispatch runtime agent start` and its MCP tool do the same with explicit host and approval inputs, and can record a parent conversation. `dispatch host ensure` prints the ID of the host named `local`. If your setup uses another host name, pass it with `--name`, because an unknown name adds a new host.

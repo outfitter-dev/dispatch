@@ -22,6 +22,10 @@ import {
 import type { TieredOutputResult } from '../runtime/output-visibility.js';
 import { discoverRexCapabilities } from '../runtime/rex-capabilities.js';
 import { createRexCodexStartClient } from '../runtime/rex-codex-start.js';
+import {
+  applyRoleTemplate,
+  roleNameSchema,
+} from '../runtime/role-templates.js';
 import { getOwnedRexWorkspace } from '../runtime/rex-workspace.js';
 import { identityStoreResource } from '../services/identity.js';
 import { observationStoreFrom } from '../services/observations.js';
@@ -76,9 +80,9 @@ const startInput = z.object({
     ),
   mode: z
     .enum(['interactive', 'oneshot'])
-    .default('interactive')
+    .optional()
     .describe(
-      'Worker mode: interactive (stays open) or oneshot (persists markdown artifact and auto-closes)'
+      'Worker mode: interactive (stays open, the default) or oneshot (persists markdown artifact and auto-closes)'
     ),
   oneshotWaitMs: z
     .number()
@@ -106,18 +110,23 @@ const startInput = z.object({
     ),
   placement: z
     .enum(['detached', 'float', 'window'])
-    .default('detached')
+    .optional()
     .describe(
-      'Initial Rex placement: detached (headless block), float (minimized floating layer), or window'
+      'Initial Rex placement: detached (headless block, the default), float (minimized floating layer), or window'
     ),
   readinessTimeoutMs: z
     .number()
     .int()
     .min(100)
     .max(120_000)
-    .default(DEFAULT_READINESS_TIMEOUT_MS)
+    .optional()
     .describe(
-      'Readiness gate deadline waiting for SessionStart / OSC 7501 before returning firstMessageSent: false'
+      `Readiness gate deadline waiting for SessionStart / OSC 7501 before returning firstMessageSent: false. The default is ${DEFAULT_READINESS_TIMEOUT_MS}`
+    ),
+  template: roleNameSchema
+    .optional()
+    .describe(
+      "Role of the worker: the name of a Markdown file in the templates directory of the host's Dispatch configuration. Its instructions come before initialPrompt, and its settings apply where this call sets none. Leave the file as it is when you retry with the same idempotencyKey"
     ),
 });
 
@@ -243,6 +252,11 @@ const runStart = async (
   context: Trails.TrailContext
 ): Promise<Trails.Result<CodexStartReceipt, Trails.TrailsError>> => {
   try {
+    const { template, ...asked } = request;
+    const start = applyRoleTemplate(asked, template, context.env);
+    if (start.isErr()) {
+      return start;
+    }
     const identity = identityStoreResource.from(context);
     const workspace = getOwnedRexWorkspace(identity, request.hostId);
     if (workspace.isErr()) {
@@ -256,7 +270,7 @@ const runStart = async (
     });
     return await startColdCodexAgent(
       identity,
-      { ...request, workspace: workspace.value },
+      { ...start.value, workspace: workspace.value },
       client,
       context.env
     );

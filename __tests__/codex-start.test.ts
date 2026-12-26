@@ -24,7 +24,10 @@ import {
   createRexInvoker,
   createRexWorkspaceClient,
 } from '../src/runtime/rex-client.js';
-import { buildActorMcpCodexArgs } from '../src/runtime/rex-codex-start.js';
+import {
+  buildActorMcpCodexArgs,
+  buildCodexCommand,
+} from '../src/runtime/rex-codex-start.js';
 import { ensureRexWorkspace } from '../src/runtime/rex-workspace.js';
 import {
   listChildWorkers,
@@ -416,6 +419,41 @@ describe('Codex cold-start launch, readiness gate, actor wiring, and parent owne
       identity.close();
       rmSync(artifactDir, { force: true, recursive: true });
     }
+  });
+
+  test("passes a role's Codex options to the launch, before the ones Dispatch adds", async () => {
+    const { identity, workspace } = setupWorkspace();
+    const codexArgs = ['--model', 'gpt-5'];
+    const launched: (readonly string[] | undefined)[] = [];
+    try {
+      await startColdCodexAgent(
+        identity,
+        {
+          codexArgs,
+          confirm: true,
+          cwd: '/tmp/disposable',
+          hostId: workspace.hostId,
+          idempotencyKey: 'cold-start-role',
+          operatorReference: 'test:cold-start',
+          readinessTimeoutMs: 100,
+          workspace,
+        },
+        {
+          deliverPrompt: () => Promise.resolve(true),
+          spawnColdCodex: (input) => {
+            launched.push(input.codexArgs);
+            return null;
+          },
+          waitForReadiness: () => Promise.resolve(null),
+        }
+      );
+      expect(launched).toEqual([codexArgs]);
+    } finally {
+      identity.close();
+    }
+    const command = buildCodexCommand('/bin/codex', codexArgs, '/mcp.ts');
+    expect(command.slice(0, 3)).toEqual(['/bin/codex', ...codexArgs]);
+    expect(command.slice(3)).toEqual(buildActorMcpCodexArgs('/mcp.ts'));
   });
 
   test('builds Codex actor MCP CLI config arguments cleanly', () => {

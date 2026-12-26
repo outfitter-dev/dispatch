@@ -93,7 +93,24 @@ dispatch new claude --observe-only
 # Cold-start a managed Codex worker
 # A name stays with its worker, so give each one its own
 dispatch new codex --name branch-review --cwd /path/to/repo --text "Review the branch"
+
+# Start it in a role from ~/.config/dispatch/templates/reviewer.md
+dispatch new codex --template reviewer --cwd /path/to/repo --text "Review the branch"
 ```
+
+A role template is a Markdown file on the host. The text is what the worker is told first, and your prompt follows it. Settings between `---` lines are optional:
+
+```markdown
+---
+description: Reads a branch and reports findings
+args: [--model, gpt-5, --sandbox, read-only]
+mode: oneshot
+---
+
+You review code. Change nothing, and report each finding with its file and line.
+```
+
+`args` are options for the `codex` command and their values, at most 4,096 characters together. A prompt or a subcommand is refused, and so are `--cd`, `--worktree`, `--remote`, `--cloud` and `--env`, because the call that starts the worker decides where it runs, and `--no-alt-screen`, which Dispatch sets. Write the value of an option that Dispatch does not know as `--option=value`. `mode` (`interactive` or `oneshot`), `placement` (`detached`, `float` or `window`) and `readinessTimeoutMs` apply when the call that starts the worker does not set them, and come before your configuration's `windowless`. Any other setting is refused. File names use lowercase letters, digits and hyphens. `dispatch runtime agent start` and its MCP tool take the same role as `template`.
 
 ### 4. Flat operator commands & structured Trails groups
 
