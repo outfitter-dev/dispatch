@@ -231,15 +231,17 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
         ? readFileSync(counterPath, 'utf-8').split('call').length - 1
         : 0,
     adapter: create(),
-    addRecipient() {
-      const other = register('01a17a2d-2548-76f1-911b-2e25786bd7c0');
+    addRecipient(
+      nativeConversationId = '01a17a2d-2548-76f1-911b-2e25786bd7c0'
+    ) {
+      const other = register(nativeConversationId);
       identity
         .bindRuntime({
           authority: 'manage',
           conversationId: other.id,
           expectedGeneration: 0,
           hostId: host.hostId,
-          nativeConversationId: '01a17a2d-2548-76f1-911b-2e25786bd7c0',
+          nativeConversationId,
           profileKey: 'default',
           provider: 'codex',
         })
@@ -282,7 +284,8 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       label: 'A' | 'B',
       body = `payload-${label}`,
       targetId = recipient.id,
-      operationKey = `operation-${label}`
+      operationKey = `operation-${label}`,
+      frozen: Partial<typeof target> = {}
     ): HostedCorrespondenceEnvelope {
       const caller = {
         actorId: `actor-${label}`,
@@ -290,12 +293,19 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
         sessionMarker: `source-${label}`,
         tenantId: host.tenantId,
       };
+      const enrolled = targets.get(targetId);
+      if (enrolled) {
+        targets.set(targetId, { ...enrolled, ...frozen });
+      }
       const receipt = remote.admit(caller, 'cap', {
         body,
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
         operationKey,
         targetId,
       });
+      if (enrolled) {
+        targets.set(targetId, enrolled);
+      }
       callers.set(receipt.id, caller);
       const envelope = remote
         .pending(host, 100)
@@ -390,6 +400,49 @@ test('local grant denial rejects before reservation and revocation prevents nati
     expect(context.inspect(queued.receipt.id).providerReceipt?.state).toBe(
       'rejected'
     );
+  } finally {
+    context.close();
+  }
+});
+
+test('a request for another contract version ends before reservation while current work proceeds', async () => {
+  const context = setup();
+  try {
+    const stale = context.request('A', 'payload-A', undefined, undefined, {
+      contractHash: 'c'.repeat(64),
+    });
+    const refused = await context.adapter.admit(stale);
+    expect(refused.state).toBe('rejected');
+    expect(context.inspect(stale.receipt.id)).toMatchObject({
+      rejection: { reason: 'contract_mismatch' },
+      reservedAt: null,
+    });
+    expect(context.inbox.listInbox(context.recipient.id).unwrap()).toHaveLength(
+      0
+    );
+    const current = await context.adapter.admit(context.request('B'));
+    expect(current.state).toBe('admitted');
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+  } finally {
+    context.close();
+  }
+});
+
+test('a thread this host has no provider route for ends before reservation', async () => {
+  const context = setup();
+  try {
+    const unroutable = context.addRecipient('not-a-codex-thread');
+    const envelope = context.request('A', 'payload-A', unroutable.id);
+    const refused = await context.adapter.admit(envelope);
+    expect(refused.state).toBe('rejected');
+    expect(context.inspect(envelope.receipt.id)).toMatchObject({
+      rejection: { reason: 'provider_unavailable' },
+      reservedAt: null,
+    });
+    expect(context.inbox.listInbox(unroutable.id).unwrap()).toHaveLength(0);
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(0);
   } finally {
     context.close();
   }

@@ -16,6 +16,18 @@ Admission commits before returning. Its idempotency key is scoped to tenant, gra
 
 `reject` records a typed final local denial before reservation, without inventing a local inbox message ID. A rejected operation leaves the pending queue and remains inspectable. Once reserved, the host must reconcile its local admission and attempts instead of reporting a pre-admission rejection. The one reason accepted later is `reply_too_large`, described below.
 
+Before reservation, the host ends a request with the first reason that applies:
+
+| Reason | The host found |
+| -- | -- |
+| `authority_denied` | The envelope names another tenant, host or host incarnation, or its sender no longer has a local grant and mailbox |
+| `expired` | The request's expiry has passed |
+| `contract_mismatch` | The request was admitted under a different contract hash than the one this host runs |
+| `target_changed` | The enrolled thread is gone, archived, unmanaged, or bound to another generation or native thread |
+| `provider_unavailable` | The host has no provider route for the thread, or the text holds a NUL character no provider accepts |
+
+None of these creates a local inbox message or provider attempt. If one of them first appears after reservation but before the local inbox commit, the host holds the operation instead.
+
 The host validates the envelope's current contract and target binding, rechecks grant authority and expiry, then calls `reserve` with the locally resolved target. A changed generation fails. Reservation by itself does not authorize another provider submission. The host must atomically map the operation ID to an existing durable local inbox admission using its local idempotency key before provider I/O. After a lost response, reconcile that local mapping and delivery attempt. Do not submit the provider turn again merely because a gateway receipt is missing.
 
 `recordReceipt` commits the local inbox message ID and provider outcome independently. Repeating an identical receipt returns it. Changed receipts fail, and one local message cannot be attached to multiple operations in the same host incarnation. An unknown outcome remains held for explicit reconciliation. The service does not retry provider work.
