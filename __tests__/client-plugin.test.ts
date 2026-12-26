@@ -7,7 +7,6 @@ import {
   readdirSync,
   rmSync,
   symlinkSync,
-  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -23,6 +22,7 @@ import {
   registeredHookEvents,
 } from '../src/hooks/installation-config.js';
 import type { HookProvider } from '../src/hooks/installation-config.js';
+import { installHookCapture } from '../src/hooks/installation.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const pluginRoot = join(repoRoot, 'plugins', 'dispatch');
@@ -89,7 +89,7 @@ describe('client plugin packages', () => {
             hooks: [
               {
                 ...handler,
-                command: `/bin/sh "\${${root}}/hooks/capture.sh" ${provider}`,
+                command: `/bin/sh "\${${root}}/hooks/capture.sh" ${provider} >/dev/null 2>&1 || :`,
               },
             ],
           },
@@ -158,10 +158,15 @@ describe('the plugin hook', () => {
     return bin;
   };
 
-  const fire = (provider: string, bin?: string) => {
+  const fire = (
+    provider: string,
+    bin?: string,
+    env: Readonly<Record<string, string>> = {}
+  ) => {
     const state = join(home, 'state');
     const ran = Bun.spawnSync(['/bin/sh', captureScript, provider], {
       env: {
+        ...env,
         DISPATCH_HOOK_STATE_DIR: state,
         HOME: home,
         PATH: [
@@ -199,28 +204,41 @@ describe('the plugin hook', () => {
     });
   });
 
-  test('stays out of the way when setup registered the same events', () => {
+  const installHooks = () => {
+    const bytes = new TextEncoder().encode('installed');
+    installHookCapture({
+      artifacts: { bundle: bytes, runtimeConfig: bytes, wrapper: bytes },
+      homeDirectory: home,
+      installedAt: new Date(),
+      runtimePath: '/bin/sh',
+      sourceRevision: 'abc123',
+      timeoutPath: '/bin/sh',
+    }).unwrap();
+  };
+
+  test.each(['claude', 'codex'])(
+    'leaves capture for %s to the hooks that setup installed',
+    (provider) => {
+      const bin = linkDispatch();
+      mkdirSync(join(home, '.claude'));
+      mkdirSync(join(home, '.codex'));
+      installHooks();
+      expect(fire(provider, bin)).toBe('');
+
+      // A client with its own configuration folder does not read those hooks.
+      const elsewhere = join(home, 'elsewhere');
+      const own = { CLAUDE_CONFIG_DIR: elsewhere, CODEX_HOME: elsewhere };
+      expect(fire(provider, bin, own)).not.toBe('');
+    }
+  );
+
+  test('captures when the installed wrapper is gone', () => {
     const bin = linkDispatch();
     mkdirSync(join(home, '.claude'));
-    writeFileSync(
-      join(home, '.claude', 'settings.json'),
-      JSON.stringify({
-        hooks: {
-          Stop: [
-            {
-              hooks: [
-                {
-                  command: `/bin/sh ${home}/.local/share/dispatch-next/hooks/hook-capture-wrapper.sh`,
-                  type: 'command',
-                },
-              ],
-            },
-          ],
-        },
-      })
-    );
-    expect(fire('claude', bin)).toBe('');
-    expect(fire('codex', bin)).not.toBe('');
+    mkdirSync(join(home, '.codex'));
+    installHooks();
+    rmSync(join(home, '.local'), { recursive: true });
+    expect(fire('claude', bin)).not.toBe('');
   });
 
   test('does nothing for an unknown client or without Dispatch', () => {

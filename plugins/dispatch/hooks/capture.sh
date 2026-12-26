@@ -4,17 +4,18 @@
 # Like that collector, it is silent and never fails the client's turn.
 source_name=$1
 
+# A client opened from a desktop may not have the login shell's PATH.
+PATH=${PATH:+$PATH:}$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin
+
 # `dispatch setup codex` registers the same events in the client's own
 # settings. Leave them to it, so that no event is captured twice.
 case "$source_name" in
-  claude) settings=$HOME/.claude/settings.json ;;
-  codex) settings=$HOME/.codex/hooks.json ;;
+  claude) settings=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json ;;
+  codex) settings=${CODEX_HOME:-$HOME/.codex}/hooks.json ;;
   *) exit 0 ;;
 esac
-grep -qsF 'dispatch-next/hooks/hook-capture-wrapper.sh' "$settings" && exit 0
-
-# A client opened from a desktop may not have the login shell's PATH.
-PATH=$PATH:$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin
+installed=.local/share/dispatch-next/hooks/hook-capture-wrapper.sh
+[ -f "$HOME/$installed" ] && grep -qsF "$installed" "$settings" && exit 0
 
 dispatch=$(command -v dispatch) || exit 0
 while [ -L "$dispatch" ]; do
