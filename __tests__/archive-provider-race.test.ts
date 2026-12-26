@@ -221,6 +221,25 @@ describe('archive and unarchive from two processes', () => {
     expect(context.provider.requests.at(-1)?.force).toBe(true);
   });
 
+  test('an archive without provider sync after an overtaken restore is reported as archived', async () => {
+    const context = setup();
+    const archiveHold = context.provider.hold('archive');
+    const restoreHold = context.provider.hold('unarchive');
+    const archiving = context.inFirst('archive');
+    await archiveHold.reached;
+    await context.inSecond('unarchive');
+    archiveHold.release();
+    await restoreHold.reached;
+
+    await context.inSecond('archive', { syncProvider: false });
+    restoreHold.release();
+    const archived = await archiving;
+
+    expect(archived.isOk()).toBe(true);
+    expect(context.stored().archivedAt).not.toBeNull();
+    expect(context.provider.actions()).toEqual(['archive', 'unarchive']);
+  });
+
   test('an unarchive without provider sync leaves the provider alone', async () => {
     const context = setup();
     const hold = context.provider.hold('archive');

@@ -150,6 +150,12 @@ const archiveAfterSync = (
   conversationId: string,
   run: ProviderSyncRun | null
 ): Trails.Result<ConversationArchive, Trails.TrailsError> => {
+  // A later archive can land after this call restored the provider, including
+  // one that skips provider sync and leaves the last action as `unarchive`.
+  const current = identity.getConversationArchive(conversationId);
+  if (!(current.isOk() && current.value.archivedAt === null)) {
+    return current;
+  }
   if (run?.action === 'unarchive') {
     const { error } = identity.describeProviderOutcome(run.outcome);
     return Trails.Result.err(
@@ -160,14 +166,9 @@ const archiveAfterSync = (
       )
     );
   }
-  const current = identity.getConversationArchive(conversationId);
-  return current.isOk() && current.value.archivedAt === null
-    ? Trails.Result.err(
-        new Trails.ConflictError(
-          'Agent was unarchived while it was being archived'
-        )
-      )
-    : current;
+  return Trails.Result.err(
+    new Trails.ConflictError('Agent was unarchived while it was being archived')
+  );
 };
 
 /**
