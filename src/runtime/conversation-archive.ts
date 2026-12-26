@@ -1,9 +1,6 @@
 import * as Trails from '@ontrails/core';
 
-import type {
-  ProviderArchiveRegistry,
-  ProviderArchiveRequest,
-} from '../providers/archive.js';
+import type { ProviderArchiveRegistry } from '../providers/archive.js';
 import { hasPendingManagedLaunch } from '../store/identity/launch-reservation.js';
 import { internalError } from '../store/identity/errors.js';
 import type { IdentityStore } from '../store/identity/store.js';
@@ -11,21 +8,19 @@ import { transactionResult } from '../store/identity/transaction.js';
 import type {
   Conversation,
   ConversationArchive,
+  ProviderSyncClaim,
 } from '../store/identity/types.js';
+import {
+  beginProviderSync,
+  handedOffOutcome,
+  runProviderSync,
+} from './provider-archive-sync.js';
+import type {
+  ConversationArchiver,
+  ProviderSyncRun,
+} from './provider-archive-sync.js';
 
-/** The environment used to tell which host this process runs on. */
-export type ArchiveEnv = Readonly<Record<string, string | undefined>>;
-
-/**
- * What an archive needs beyond the identity store. `localHostId` names the
- * host this process runs on when the caller already knows it (a server
- * started with `--host-name`); otherwise the host is resolved from `env`.
- */
-export type ConversationArchiver = Readonly<{
-  env: ArchiveEnv;
-  localHostId?: string;
-  registry: ProviderArchiveRegistry;
-}>;
+export type { ConversationArchiver } from './provider-archive-sync.js';
 
 export type ArchiveConversationResult = Readonly<{
   archive: ConversationArchive;
@@ -86,103 +81,94 @@ const guardLive = (
 };
 
 /**
- * Applies the live guard and records the archive in one transaction, so a
- * launch or bind from another process cannot land between the two.
+ * A canonical change together with its provider sync: `none` when the
+ * provider is not to be called, `handed-off` when a call already in flight
+ * applies the change, otherwise the claim to call the provider with.
+ */
+type Transition = Readonly<{
+  archive: ConversationArchive;
+  changed: boolean;
+  sync: ProviderSyncClaim | 'handed-off' | 'none';
+}>;
+
+/**
+ * Applies the live guard, records the archive and claims its provider sync in
+ * one transaction, so a launch or bind from another process cannot land in
+ * between, and a provider call in flight sees all of the change or none.
  */
 const guardAndArchive = (
   identity: IdentityStore,
+  registry: ProviderArchiveRegistry,
   conversation: Conversation,
-  input: Readonly<{ force: boolean; reason?: string }>
-): ReturnType<IdentityStore['archiveConversation']> => {
+  input: Readonly<{ force: boolean; reason?: string; syncProvider: boolean }>
+): Trails.Result<Transition, Trails.TrailsError> => {
   try {
-    return transactionResult(identity.databaseConnection(), () => {
-      // An agent already archived (perhaps forced while live) only retries
-      // provider sync, so the live guard applies to the first archive.
-      if (!input.force && !identity.isConversationArchived(conversation.id)) {
-        const live = guardLive(identity, conversation);
-        if (live.isErr()) {
-          return live;
+    return transactionResult<Transition, Trails.TrailsError>(
+      identity.databaseConnection(),
+      () => {
+        // An agent already archived (perhaps forced while live) only retries
+        // provider sync, so the live guard applies to the first archive.
+        if (!input.force && !identity.isConversationArchived(conversation.id)) {
+          const live = guardLive(identity, conversation);
+          if (live.isErr()) {
+            return live;
+          }
         }
+        const archived = identity.archiveConversation({
+          conversationId: conversation.id,
+          reason: input.reason,
+        });
+        if (archived.isErr()) {
+          return archived;
+        }
+        if (
+          !input.syncProvider ||
+          !needsProviderSync(
+            archived.value.archive,
+            registry,
+            conversation.provider
+          )
+        ) {
+          return Trails.Result.ok({ ...archived.value, sync: 'none' });
+        }
+        return beginProviderSync(
+          identity,
+          conversation.id,
+          'archive',
+          input.force
+        ).map((claim) => ({ ...archived.value, sync: claim ?? 'handed-off' }));
       }
-      return identity.archiveConversation({
-        conversationId: conversation.id,
-        reason: input.reason,
-      });
-    });
+    );
   } catch (error) {
     return Trails.Result.err(internalError('Could not archive agent', error));
   }
 };
 
-/** The request a provider adapter receives for one conversation. */
-export const providerArchiveRequest = (
-  action: ProviderArchiveRequest['action'],
+/** The archive after its sync, or why the agent is no longer archived. */
+const archiveAfterSync = (
   identity: IdentityStore,
-  conversation: Conversation,
-  env: ArchiveEnv,
-  force: boolean,
-  explicitLocalHostId?: string
-): ProviderArchiveRequest => {
-  const localHostId = identity.localHostId(env, explicitLocalHostId);
-  return {
-    action,
-    conversationId: conversation.id,
-    force,
-    hostId: conversation.hostId,
-    localHost:
-      localHostId === null ? null : localHostId === conversation.hostId,
-    nativeKeys: identity.conversationNativeKeys(conversation.id),
-    provider: conversation.provider,
-  };
-};
-
-const syncArchive = async (
-  identity: IdentityStore,
-  archiver: ConversationArchiver,
-  conversation: Conversation,
-  force: boolean
-): Promise<Trails.Result<ConversationArchive, Trails.TrailsError>> => {
-  const outcome = await archiver.registry.sync(
-    providerArchiveRequest(
-      'archive',
-      identity,
-      conversation,
-      archiver.env,
-      force,
-      archiver.localHostId
-    )
-  );
-  const recorded = identity.recordProviderArchiveSync({
-    conversationId: conversation.id,
-    outcome,
-  });
-  if (
-    recorded.isErr() &&
-    outcome.status === 'synced' &&
-    !identity.isConversationArchived(conversation.id)
-  ) {
-    await archiver.registry.sync(
-      providerArchiveRequest(
-        'unarchive',
-        identity,
-        conversation,
-        archiver.env,
-        false,
-        archiver.localHostId
+  conversationId: string,
+  run: ProviderSyncRun | null
+): Trails.Result<ConversationArchive, Trails.TrailsError> => {
+  // A later archive can land after this call restored the provider, including
+  // one that skips provider sync and leaves the last action as `unarchive`.
+  const current = identity.getConversationArchive(conversationId);
+  if (!(current.isOk() && current.value.archivedAt === null)) {
+    return current;
+  }
+  if (run?.action === 'unarchive') {
+    const { error } = identity.describeProviderOutcome(run.outcome);
+    return Trails.Result.err(
+      new Trails.ConflictError(
+        run.outcome.status === 'synced'
+          ? 'Agent was unarchived while it was being archived; its provider copy was restored'
+          : `Agent was unarchived while it was being archived, and its provider copy could not be restored (${error}); unarchive it again to retry`
       )
     );
-    if (identity.isConversationArchived(conversation.id)) {
-      identity.recordProviderArchiveSync({
-        conversationId: conversation.id,
-        outcome: {
-          reason:
-            'A provider restore finished after the agent was archived again; archive again to re-sync',
-          status: 'pending',
-        },
-      });
-    }
   }
-  return recorded;
+  return Trails.Result.err(
+    new Trails.ConflictError('Agent was unarchived while it was being archived')
+  );
 };
 
 /**
@@ -205,29 +191,128 @@ export const archiveConversation = async (
   if (conversation.isErr()) {
     return conversation;
   }
-  const archived = guardAndArchive(identity, conversation.value, input);
+  const archived = guardAndArchive(
+    identity,
+    archiver.registry,
+    conversation.value,
+    input
+  );
   if (archived.isErr()) {
     return archived;
   }
-  const before = archived.value.archive;
-  if (
-    !input.syncProvider ||
-    !needsProviderSync(before, archiver.registry, conversation.value.provider)
-  ) {
-    return Trails.Result.ok(archived.value);
+  const { archive: before, changed, sync } = archived.value;
+  if (sync === 'none') {
+    return Trails.Result.ok({ archive: before, changed });
   }
-  const synced = await syncArchive(
+  if (sync === 'handed-off') {
+    return Trails.Result.ok({
+      archive: {
+        ...before,
+        providerArchive: identity.describeProviderOutcome(handedOffOutcome),
+      },
+      changed,
+    });
+  }
+  const run = await runProviderSync(
     identity,
     archiver,
     conversation.value,
-    input.force
+    sync
   );
-  if (synced.isErr()) {
-    return synced;
+  if (run.isErr()) {
+    return run;
+  }
+  return archiveAfterSync(identity, conversation.value.id, run.value).map(
+    (archive) => ({
+      archive,
+      changed: changed || !sameProviderState(before, archive),
+    })
+  );
+};
+
+const restoreAndClaim = (
+  identity: IdentityStore,
+  conversationId: string,
+  syncProvider: boolean
+): Trails.Result<Transition, Trails.TrailsError> => {
+  try {
+    return transactionResult<Transition, Trails.TrailsError>(
+      identity.databaseConnection(),
+      () => {
+        const restored = identity.unarchiveConversation(conversationId);
+        if (restored.isErr()) {
+          return restored;
+        }
+        if (!syncProvider) {
+          return Trails.Result.ok({ ...restored.value, sync: 'none' });
+        }
+        // The provider is asked even when nothing changed here, so a retry or
+        // a session archived only in the provider is still restored.
+        return beginProviderSync(
+          identity,
+          conversationId,
+          'unarchive',
+          false
+        ).map((claim) => ({ ...restored.value, sync: claim ?? 'handed-off' }));
+      }
+    );
+  } catch (error) {
+    return Trails.Result.err(internalError('Could not unarchive agent', error));
+  }
+};
+
+/**
+ * Restores a conversation in Dispatch, then in the provider when asked. The
+ * canonical archive is the source of truth, so a provider that cannot restore
+ * its own copy does not keep the agent archived in Dispatch. An active agent
+ * stores no provider state, so the provider outcome is only returned.
+ */
+export const unarchiveConversation = async (
+  identity: IdentityStore,
+  archiver: ConversationArchiver,
+  input: Readonly<{ conversationId: string; syncProvider: boolean }>
+): Promise<Trails.Result<ArchiveConversationResult, Trails.TrailsError>> => {
+  const conversation = identity.getConversation(input.conversationId);
+  if (conversation.isErr()) {
+    return conversation;
+  }
+  const restored = restoreAndClaim(
+    identity,
+    input.conversationId,
+    input.syncProvider && archiver.registry.has(conversation.value.provider)
+  );
+  if (restored.isErr()) {
+    return restored;
+  }
+  const { archive, changed, sync } = restored.value;
+  if (sync === 'none') {
+    return Trails.Result.ok({ archive, changed });
+  }
+  let outcome = handedOffOutcome;
+  if (sync !== 'handed-off') {
+    const run = await runProviderSync(
+      identity,
+      archiver,
+      conversation.value,
+      sync
+    );
+    if (run.isErr()) {
+      return run;
+    }
+    // The agent may have been archived again meanwhile; report that archive
+    // rather than a restore that no longer holds.
+    const current = identity.getConversationArchive(input.conversationId);
+    if (current.isErr() || current.value.archivedAt !== null) {
+      return current.map((value) => ({ archive: value, changed }));
+    }
+    ({ outcome } = run.value);
   }
   return Trails.Result.ok({
-    archive: synced.value,
-    changed: archived.value.changed || !sameProviderState(before, synced.value),
+    archive: {
+      ...archive,
+      providerArchive: identity.describeProviderOutcome(outcome),
+    },
+    changed,
   });
 };
 
@@ -250,6 +335,28 @@ const stillUnsettled = (
   }
   const status = archive.value.providerArchive?.status;
   return status === 'pending' || status === 'failed';
+};
+
+/** Claims a retry, or returns `none` when the archive no longer needs it. */
+const claimRetry = (
+  identity: IdentityStore,
+  conversationId: string
+): Trails.Result<Transition['sync'], Trails.TrailsError> => {
+  try {
+    return transactionResult<Transition['sync'], Trails.TrailsError>(
+      identity.databaseConnection(),
+      () =>
+        stillUnsettled(identity, conversationId)
+          ? beginProviderSync(identity, conversationId, 'archive', false).map(
+              (claim) => claim ?? 'handed-off'
+            )
+          : Trails.Result.ok('none')
+    );
+  } catch (error) {
+    return Trails.Result.err(
+      internalError('Could not retry provider archive', error)
+    );
+  }
 };
 
 /**
@@ -281,28 +388,41 @@ export const reconcileProviderArchives = async (
   }
   for (const conversationId of identity.unsettledProviderArchives(hostId)) {
     // The list is read once and each provider call is awaited, so an
-    // unarchive can land in between. Re-check before calling the provider,
-    // so a restored agent is not hidden in the provider again.
-    if (!stillUnsettled(identity, conversationId)) {
-      continue;
-    }
+    // unarchive can land in between. Re-check while claiming the sync, so a
+    // restored agent is not hidden in the provider again.
     const conversation = identity.getConversation(conversationId);
     if (conversation.isErr()) {
       continue;
     }
+    const sync = claimRetry(identity, conversationId);
+    if (sync.isErr() || sync.value === 'none') {
+      continue;
+    }
     counts.checked += 1;
-    const synced = await syncArchive(
+    if (sync.value === 'handed-off') {
+      counts.pending += 1;
+      continue;
+    }
+    const run = await runProviderSync(
       identity,
       archiver,
       conversation.value,
-      false
+      sync.value
     );
-    if (synced.isErr()) {
+    if (run.isErr()) {
       continue;
     }
-    const status = synced.value.providerArchive?.status;
-    if (status !== undefined) {
-      counts[status] += 1;
+    const { action, outcome } = run.value;
+    if (
+      action === 'archive' &&
+      !identity.isConversationArchived(conversationId)
+    ) {
+      continue;
+    }
+    // A restore that worked leaves no archive to count; one that did not
+    // leaves the provider copy hidden, so it counts as unsettled.
+    if (action === 'archive' || outcome.status !== 'synced') {
+      counts[outcome.status] += 1;
     }
   }
   return counts;

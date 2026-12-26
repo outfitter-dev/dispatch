@@ -4,6 +4,7 @@ import { createAntigravityArchiveAdapter } from './antigravity-archive.js';
 import { createCodexArchiveAdapter } from './codex-archive.js';
 
 import type {
+  ProviderArchiveAction,
   ProviderArchiveOutcome,
   Provider,
 } from '../store/identity/types.js';
@@ -12,7 +13,7 @@ export type { ProviderArchiveOutcome } from '../store/identity/types.js';
 
 /** What a provider adapter is told about the conversation it should archive. */
 export type ProviderArchiveRequest = Readonly<{
-  action: 'archive' | 'unarchive';
+  action: ProviderArchiveAction;
   conversationId: string;
   /**
    * Whether the operator forced the archive past Dispatch's live guards.
