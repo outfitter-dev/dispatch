@@ -118,7 +118,10 @@ export const runDashboardTui = async (
     agent: options.agent,
     context: {
       cwd: options.cwd ?? process.cwd(),
-      env: { ...env, DISPATCH_NEXT_DB: resolveDispatchDbPath(options.dbPath) },
+      env: {
+        ...env,
+        DISPATCH_NEXT_DB: resolveDispatchDbPath(options.dbPath, env),
+      },
     },
     include: [runtimeAgentAttach.id],
     input: options.input,

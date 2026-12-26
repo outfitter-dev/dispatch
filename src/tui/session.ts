@@ -212,7 +212,7 @@ export const createDashboardSession = (
       ? { attach: options.attachOwnedBlock, hostId: currentWorkspace.hostId }
       : null;
 
-  const attachBlock = async (
+  const attachToClient = async (
     mode: 'float' | 'split',
     blockId: string,
     label: string,
@@ -278,6 +278,22 @@ export const createDashboardSession = (
     currentState = setDashboardStatusMessage(currentState, statusMessage);
     emitOsc7501();
     onStateChange?.();
+  };
+
+  const attachBlock = async (
+    ...request: Parameters<typeof attachToClient>
+  ): Promise<void> => {
+    try {
+      await attachToClient(...request);
+    } catch (error) {
+      // The direct client throws when Rex is missing or does not answer.
+      currentState = setDashboardStatusMessage(
+        currentState,
+        `Surface failed: ${errorMessage(error)}`
+      );
+      emitOsc7501();
+      onStateChange?.();
+    }
   };
 
   const surfaceAgent = (

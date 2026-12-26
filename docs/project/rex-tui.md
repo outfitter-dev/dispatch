@@ -10,6 +10,8 @@ Run the TUI in the current terminal:
 bun bin/tui.ts --server unix:///absolute/path/to/rex.sock --station-id "$station_id"
 ```
 
+The dashboard needs the Dispatch store to start. It creates a store that does not exist yet, so a mistyped `--db` path shows an empty dashboard. If the store cannot be opened, the command prints why and exits with 1. A store that fails later is shown as a warning while the dashboard keeps trying.
+
 ### The Dispatch tab
 
 The Dispatch-owned Rex session starts without a window. The TUI can have a tab of its own there, labeled `Dispatch` ([DIS-174](https://linear.app/outfitter/issue/DIS-174)):

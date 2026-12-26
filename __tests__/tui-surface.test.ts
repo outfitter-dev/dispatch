@@ -108,11 +108,14 @@ const snapshot: DashboardSnapshotResult = {
   },
 };
 
-const createLifecycle = () => {
+const createLifecycle = (failure?: Error) => {
   const attached: string[] = [];
   const client: RexBlockLifecycleClient = {
     attach: (input) => {
       attached.push(input.blockId);
+      if (failure !== undefined) {
+        throw failure;
+      }
       return Trails.Result.err(new Trails.InternalError('direct attach'));
     },
     detach: () => Trails.Result.err(new Trails.InternalError('unused')),
@@ -210,6 +213,22 @@ describe('Dashboard as the tui surface of the Dispatch topo', () => {
     await dashboard.running;
 
     expect(dashboard.attached[0]).toBe('block:worker');
+  });
+
+  test('stays open and says so when Rex cannot be reached', async () => {
+    const dashboard = mount({
+      lifecycleClient: createLifecycle(new Error('rex is not running')).client,
+      server: 'unix:///tmp/other.sock',
+    });
+    await until(() => dashboard.screen().includes('worker'));
+    dashboard.press('\r');
+    await until(() =>
+      dashboard.screen().includes('Surface failed: rex is not running')
+    );
+    dashboard.press('q');
+    const ran = await dashboard.running;
+
+    expect(ran.isOk()).toBe(true);
   });
 
   test('reports a store it cannot open instead of throwing', async () => {
