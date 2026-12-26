@@ -152,10 +152,12 @@ The Claude adapter
 unarchive. DIS-170 found no local archive command in Claude Code 2.1.340 and no
 documented archive field in its session files; the 2.1.358 command list has none
 either. The agent is archived in Dispatch only: it
-leaves default listings and refuses messages, while its transcript stays as it
-was and `claude --resume <session-id>` still works. The adapter never starts
-`claude`, never writes under `~/.claude/`, and `runtime workspace reconcile`
-does not retry it.
+leaves default listings and refuses messages. A local Claude transcript stays as
+it was and `claude --resume <session-id>` still works. A Claude Project cloud
+session is not a local transcript, so `claude --resume` does not open it;
+`claude --teleport <session-id>` is the local resume path. The adapter never
+starts `claude`, never writes under `~/.claude/`, and `runtime workspace
+reconcile` does not retry it.
 
 ## Pagination and recovery
 

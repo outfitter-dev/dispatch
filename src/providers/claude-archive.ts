@@ -6,16 +6,33 @@ import type {
 /** Stable code for "Claude Code has nothing for Dispatch to call". */
 export const CLAUDE_ARCHIVE_UNSUPPORTED = 'claude_no_native_local_archive_api';
 
-/** Only an ID safe to paste into a shell is named in the resume command. */
+/** Enrolled Claude Project sessions live in the cloud, not a local transcript. */
+const CLAUDE_PROJECT_PROFILE = 'claude-project';
+
+/** Only an ID safe to paste into a shell is named in the continue command. */
 const SAFE_SESSION_ID = /^[\w-]+$/;
 
-const resumeCommand = ({ nativeKeys }: ProviderArchiveRequest): string => {
+const sessionIdForCommand = ({
+  nativeKeys,
+}: ProviderArchiveRequest): string => {
   const [key, ...others] = nativeKeys;
-  const id =
-    others.length === 0 && SAFE_SESSION_ID.test(key?.nativeConversationId ?? '')
-      ? key?.nativeConversationId
-      : '<session-id>';
-  return `claude --resume ${id}`;
+  return others.length === 0 &&
+    SAFE_SESSION_ID.test(key?.nativeConversationId ?? '')
+    ? (key?.nativeConversationId ?? '<session-id>')
+    : '<session-id>';
+};
+
+const isClaudeProjectSession = ({
+  nativeKeys,
+}: ProviderArchiveRequest): boolean =>
+  nativeKeys.some((key) => key.profileKey === CLAUDE_PROJECT_PROFILE);
+
+/** How the operator can continue the conversation after a Dispatch-only archive. */
+const continueHint = (request: ProviderArchiveRequest): string => {
+  const id = sessionIdForCommand(request);
+  return isClaudeProjectSession(request)
+    ? `The cloud session is unchanged, so \`claude --teleport ${id}\` still works`
+    : `The transcript is unchanged, so \`claude --resume ${id}\` still works`;
 };
 
 /**
@@ -32,8 +49,8 @@ export const createClaudeArchiveAdapter = (): ProviderArchiveAdapter => ({
     Promise.resolve({
       reason:
         request.action === 'archive'
-          ? `Archived in Dispatch only: Claude Code has no local archive command. The transcript is unchanged, so \`${resumeCommand(request)}\` still works (${CLAUDE_ARCHIVE_UNSUPPORTED})`
-          : `Restored in Dispatch only: Claude Code has no local archive command, so its transcript was never archived (${CLAUDE_ARCHIVE_UNSUPPORTED})`,
+          ? `Archived in Dispatch only: Claude Code has no local archive command. ${continueHint(request)} (${CLAUDE_ARCHIVE_UNSUPPORTED})`
+          : `Claude Code has no local archive command, so its conversation was never archived (${CLAUDE_ARCHIVE_UNSUPPORTED})`,
       status: 'unsupported',
     }),
 });

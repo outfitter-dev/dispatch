@@ -135,6 +135,21 @@ test('restores a Claude agent and reports the same unsupported status', async ()
     providerArchive: { status: 'unsupported' },
   });
   expect(restored.providerArchive?.error).toContain(CLAUDE_ARCHIVE_UNSUPPORTED);
+  expect(restored.providerArchive?.error).not.toContain('Restored');
+  context.unchanged();
+});
+
+test('does not claim a restore when unarchive finds the agent already active', async () => {
+  const context = setup();
+  const restored = await context.call('unarchive');
+
+  expect(restored).toMatchObject({
+    archivedAt: null,
+    changed: false,
+    providerArchive: { status: 'unsupported' },
+  });
+  expect(restored.providerArchive?.error).toContain(CLAUDE_ARCHIVE_UNSUPPORTED);
+  expect(restored.providerArchive?.error).not.toContain('Restored');
   context.unchanged();
 });
 
@@ -165,4 +180,23 @@ test('names no session ID it could not safely put in a command', async () => {
 
   expect(outcome).toMatchObject({ status: 'unsupported' });
   expect(JSON.stringify(outcome)).toContain('claude --resume <session-id>');
+});
+
+test('does not offer a local resume command for a Claude Project cloud session', async () => {
+  const sessionId = 'session_abcdefghijklmnopqrstuv';
+  const outcome = await createClaudeArchiveAdapter().sync({
+    action: 'archive',
+    conversationId: 'rs_00000000000000000000000001',
+    force: false,
+    hostId: 'ho_00000000000000000000000001',
+    localHost: true,
+    nativeKeys: [
+      { nativeConversationId: sessionId, profileKey: 'claude-project' },
+    ],
+    provider: 'claude',
+  });
+
+  expect(outcome).toMatchObject({ status: 'unsupported' });
+  expect(JSON.stringify(outcome)).not.toContain('claude --resume');
+  expect(JSON.stringify(outcome)).toContain(`claude --teleport ${sessionId}`);
 });
