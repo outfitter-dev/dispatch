@@ -71,7 +71,31 @@ provider is registered. Unarchiving with `syncProvider` on always asks the
 provider to restore its copy, even when Dispatch had nothing to restore, so a
 failed restore can be retried and a session archived only in the provider can
 be brought back; the restore outcome is returned in `providerArchive` but not
-stored, because an active agent keeps no provider archive state. If another process archived the agent again while a restore was in flight, the restore marks that newer archive `pending` when it finishes, so archiving again re-syncs the provider; archive and unarchive are not serialized across processes, so a narrow window remains where a late restore lands after the newer archive records `synced`. Stored provider errors are sanitized and bounded.
+stored, because an active agent keeps no provider archive state.
+
+Provider calls are serialized per agent across processes
+([DIS-194](https://linear.app/outfitter/issue/DIS-194)). The transaction that
+changes the canonical archive also records what the provider should show in
+`provider_archive_syncs` (identity migration 11) and claims a lease on it. A
+command that finds the lease taken does not wait and does not call the
+provider: it returns `providerArchive.status: pending`, and the command that
+holds the lease applies the newest request when its own call returns, calling
+the provider again if needed. An archive reads as stored `pending` from the
+start of its call until an outcome is recorded. `syncProvider: false` changes
+only Dispatch, so a call in flight does not follow it. An archive that was
+overtaken by an unarchive returns `ConflictError`, which says whether the
+provider copy was restored; an unarchive that was overtaken by an archive
+returns that archive's state.
+
+A lease lasts 30 seconds per native session, longer than either adapter's
+deadlines. If its holder dies, commands get `pending` until it runs out, and
+then an archive or reconcile retries. A call that returns after its lease ran
+out checks the wanted state too, and repairs the provider if it undid a newer
+change. Known gaps: a restore is not stored, so when its command dies or fails
+it must be run again by hand; a provider child process that outlives a killed
+Dispatch process and the lease can still write late; and a process that runs a
+Dispatch version without leases is not serialized.
+Stored provider errors are sanitized and bounded.
 Each request says whether the agent's host is the local host: `DISPATCH_HOST_ID`,
 then the legacy `DISPATCH_STATION_ID`, then `DISPATCH_HOST_NAME` or
 `DISPATCH_STATION_NAME`, then the only registered host. Hook import resolves

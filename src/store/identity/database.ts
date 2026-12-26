@@ -8,6 +8,7 @@ import { migrateConversationArchive } from './archive-migration.js';
 import { internalError } from './errors.js';
 import { migrateStationToHost } from './host-migration.js';
 import { createIdentityId } from './ids.js';
+import { migrateProviderSync } from './provider-sync-migration.js';
 import { migrateIdentityDatabase } from './schema.js';
 import type { IdentityStoreDependencies } from './types.js';
 
@@ -120,6 +121,7 @@ export const openIdentityDatabase = (
     migrateAcpProvider(database);
     migrateStationToHost(database);
     migrateConversationArchive(database);
+    migrateProviderSync(database);
     if (!inMemory) {
       secureDatabaseFile(path, false);
       secureSidecars(path);

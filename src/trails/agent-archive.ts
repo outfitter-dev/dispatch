@@ -5,7 +5,7 @@ import { providerArchiveSchema } from '../inspection/schemas.js';
 import { providerArchiveResource } from '../providers/archive.js';
 import {
   archiveConversation,
-  providerArchiveRequest,
+  unarchiveConversation,
 } from '../runtime/conversation-archive.js';
 import { identityStoreResource } from '../services/identity.js';
 import { maxArchiveReasonLength } from '../store/identity/archive.js';
@@ -78,54 +78,17 @@ const unarchiveAgent = async (
   context: Trails.TrailContext
 ): Promise<Trails.Result<ArchiveOutput, Trails.TrailsError>> => {
   try {
-    const identity = identityStoreResource.from(context);
-    const registry = providerArchiveResource.from(context);
-    const conversation = identity.getConversation(input.id);
-    if (conversation.isErr()) {
-      return conversation;
-    }
-    const restored = identity.unarchiveConversation(input.id);
-    if (restored.isErr()) {
-      return restored;
-    }
-    const output = outputFrom(
-      input.id,
-      restored.value.archive,
-      restored.value.changed
+    const restored = await unarchiveConversation(
+      identityStoreResource.from(context),
+      {
+        env: context.env ?? {},
+        registry: providerArchiveResource.from(context),
+      },
+      { conversationId: input.id, syncProvider: input.syncProvider }
     );
-    if (!input.syncProvider || !registry.has(conversation.value.provider)) {
-      return Trails.Result.ok(output);
-    }
-    // The canonical archive is the source of truth, so a provider that cannot
-    // restore its own copy does not keep the agent archived in Dispatch. The
-    // restore runs even when nothing changed here, so a retry or a session
-    // archived only in the provider is still restored.
-    const outcome = await registry.sync(
-      providerArchiveRequest(
-        'unarchive',
-        identity,
-        conversation.value,
-        context.env ?? {},
-        false
-      )
+    return restored.map((value) =>
+      outputFrom(input.id, value.archive, value.changed)
     );
-    // Another process may have archived the agent again while this restore
-    // ran, and its archive write may have landed before this restore did.
-    // Leave that newer archive pending so archiving again re-syncs it.
-    if (identity.isConversationArchived(input.id)) {
-      identity.recordProviderArchiveSync({
-        conversationId: input.id,
-        outcome: {
-          reason:
-            'A provider restore finished after the agent was archived again; archive again to re-sync',
-          status: 'pending',
-        },
-      });
-    }
-    return Trails.Result.ok({
-      ...output,
-      providerArchive: identity.describeProviderOutcome(outcome),
-    });
   } catch (error) {
     return Trails.Result.err(internalError('Could not unarchive agent', error));
   }

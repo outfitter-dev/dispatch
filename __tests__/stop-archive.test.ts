@@ -15,7 +15,10 @@ import type {
   AgentStopClient,
   StopAgentRequest,
 } from '../src/runtime/agent-stop.js';
-import { reconcileProviderArchives } from '../src/runtime/conversation-archive.js';
+import {
+  reconcileProviderArchives,
+  unarchiveConversation,
+} from '../src/runtime/conversation-archive.js';
 import type { ConversationArchiver } from '../src/runtime/conversation-archive.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import type { IdentityStore } from '../src/store/identity/store.js';
@@ -572,12 +575,19 @@ describe('provider archive reconciliation', () => {
         registry: new ProviderArchiveRegistry([
           {
             provider: 'codex',
-            sync: (request) => {
+            sync: async (request) => {
               actions.push(request.action);
               if (request.action === 'archive') {
-                identity.unarchiveConversation(convId).unwrap();
+                const restored = await unarchiveConversation(
+                  identity,
+                  archiver,
+                  { conversationId: convId, syncProvider: true }
+                );
+                expect(restored.unwrap().archive.providerArchive?.status).toBe(
+                  'pending'
+                );
               }
-              return Promise.resolve({ status: 'synced' });
+              return { status: 'synced' };
             },
           },
         ]),

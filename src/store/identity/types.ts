@@ -105,6 +105,15 @@ export type ConversationArchive = Readonly<{
   providerArchive: ProviderArchiveState | null;
 }>;
 
+export type ProviderArchiveAction = 'archive' | 'unarchive';
+
+/** The right to make one provider archive call; see `ProviderSyncRepository`. */
+export type ProviderSyncClaim = Readonly<{
+  action: ProviderArchiveAction;
+  force: boolean;
+  token: string;
+}>;
+
 export type ProviderArchiveOutcome =
   | Readonly<{ status: 'synced' }>
   | Readonly<{ reason: string; status: 'pending' | 'unsupported' }>

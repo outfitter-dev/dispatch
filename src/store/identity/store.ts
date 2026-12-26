@@ -4,6 +4,7 @@ import * as Trails from '@ontrails/core';
 
 import { ConversationArchiveRepository } from './archive.js';
 import { RuntimeBindingRepository } from './bindings.js';
+import { ProviderSyncRepository } from './provider-sync.js';
 import { ConversationRepository } from './conversations.js';
 import { resolveLocalHostId } from './local-host.js';
 import type { LocalHostEnv } from './local-host.js';
@@ -19,6 +20,7 @@ import type {
   IdentityStoreDependencies,
   ProviderArchiveOutcome,
   ProviderArchiveState,
+  ProviderSyncClaim,
   RegisterConversationInput,
   ResolveConversationInput,
   RuntimeBinding,
@@ -33,11 +35,17 @@ export class IdentityStore {
   private readonly bindings: RuntimeBindingRepository;
   private readonly conversations: ConversationRepository;
   private readonly database: Database;
+  private readonly providerSyncs: ProviderSyncRepository;
 
   constructor(database: Database, dependencies: IdentityStoreDependencies) {
     this.database = database;
     this.conversations = new ConversationRepository(database, dependencies);
     this.archives = new ConversationArchiveRepository(database, dependencies);
+    this.providerSyncs = new ProviderSyncRepository(
+      database,
+      dependencies,
+      this.archives
+    );
     this.bindings = new RuntimeBindingRepository(
       database,
       dependencies,
@@ -174,6 +182,20 @@ export class IdentityStore {
     outcome: ProviderArchiveOutcome;
   }): Trails.Result<ConversationArchive, IdentityStoreError> {
     return this.archives.recordProviderArchiveSync(input);
+  }
+
+  /** See `ProviderSyncRepository.begin`. */
+  beginProviderSync(
+    input: Parameters<ProviderSyncRepository['begin']>[0]
+  ): Trails.Result<ProviderSyncClaim | null, IdentityStoreError> {
+    return this.providerSyncs.begin(input);
+  }
+
+  /** See `ProviderSyncRepository.finish`. */
+  finishProviderSync(
+    input: Parameters<ProviderSyncRepository['finish']>[0]
+  ): Trails.Result<ProviderSyncClaim | null, IdentityStoreError> {
+    return this.providerSyncs.finish(input);
   }
 
   bindRuntime(
