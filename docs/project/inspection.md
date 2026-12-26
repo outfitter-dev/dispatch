@@ -146,9 +146,16 @@ payload follow the behavior recorded in DIS-169 against `agy 1.5.27`; tests use
 a local Connect stand-in, and the adapter has not yet been run against a real
 Antigravity language server.
 
-Claude and Antigravity adapters land separately
-([DIS-170](https://linear.app/outfitter/issue/DIS-170),
-[DIS-169](https://linear.app/outfitter/issue/DIS-169)).
+The Claude adapter
+([DIS-170](https://linear.app/outfitter/issue/DIS-170)) always reports
+`unsupported` with `claude_no_native_local_archive_api`, for archive and
+unarchive. DIS-170 found no local archive command in Claude Code 2.1.340 and no
+documented archive field in its session files; the 2.1.358 command list has none
+either. The agent is archived in Dispatch only: it
+leaves default listings and refuses messages, while its transcript stays as it
+was and `claude --resume <session-id>` still works. The adapter never starts
+`claude`, never writes under `~/.claude/`, and `runtime workspace reconcile`
+does not retry it.
 
 ## Pagination and recovery
 

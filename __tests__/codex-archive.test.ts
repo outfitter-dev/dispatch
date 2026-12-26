@@ -373,6 +373,6 @@ describe('Codex archive adapter', () => {
   test('is registered for Codex in the default registry', () => {
     const registry = createDefaultProviderArchiveRegistry({});
     expect(registry.has('codex')).toBe(true);
-    expect(registry.has('claude')).toBe(false);
+    expect(registry.has('claude')).toBe(true);
   });
 });

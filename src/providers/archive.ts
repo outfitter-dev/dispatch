@@ -1,6 +1,7 @@
 import * as Trails from '@ontrails/core';
 
 import { createAntigravityArchiveAdapter } from './antigravity-archive.js';
+import { createClaudeArchiveAdapter } from './claude-archive.js';
 import { createCodexArchiveAdapter } from './codex-archive.js';
 
 import type {
@@ -93,6 +94,7 @@ export const createDefaultProviderArchiveRegistry = (
 ): ProviderArchiveRegistry =>
   new ProviderArchiveRegistry([
     createAntigravityArchiveAdapter({ env }),
+    createClaudeArchiveAdapter(),
     createCodexArchiveAdapter({
       codexHome: env.CODEX_HOME,
       codexPath: env.DISPATCH_CODEX_PATH,
