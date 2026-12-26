@@ -10,7 +10,7 @@ import {
   createDashboardDataSource,
   resolveDispatchDbPath,
 } from '../src/tui/data-source.js';
-import { toggleFloatingDashboard } from '../src/tui/floating-dashboard.js';
+import { openDashboard } from '../src/tui/open-dashboard.js';
 import { runDashboardTui } from '../src/tui/runner.js';
 
 interface ParsedFlags {
@@ -228,7 +228,7 @@ if (subcommand === 'toggle-dashboard') {
     printUsage();
     process.exit(flags.help ? 0 : 1);
   }
-  const result = toggleFloatingDashboard({
+  const result = openDashboard({
     dbPath: flags.dbPath,
     hostId: flags.hostId,
     label: flags.label,
@@ -243,6 +243,10 @@ if (subcommand === 'toggle-dashboard') {
   }
   if (flags.json) {
     process.stdout.write(`${JSON.stringify(result.value)}\n`);
+  } else if (result.value.layerId === null) {
+    process.stdout.write(
+      `Dashboard ${result.value.action} (tab, window=${result.value.windowId}, block=${result.value.blockId})\n`
+    );
   } else {
     process.stdout.write(
       `Dashboard ${result.value.action} (${result.value.layerId}, state=${result.value.layerState}, block=${result.value.blockId})\n`

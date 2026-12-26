@@ -671,6 +671,10 @@ export const runNewCommand = async (
     printNewUsage();
     return 0;
   }
+  if (loaded.isErr()) {
+    process.stderr.write(`${loaded.error.message}\n`);
+    return 1;
+  }
   if ('error' in parsed) {
     process.stderr.write(`${parsed.error}\n`);
     printNewUsage();

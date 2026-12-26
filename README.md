@@ -69,6 +69,8 @@ Toggle the floating Rex Dashboard from the CLI or Rex command palette (`dispatch
 dispatch dashboard --server unix:///path/to/rex.sock --session-id <session>
 ```
 
+While the Dispatch session has no window to float over, the same command opens the labeled tab.
+
 ### 3. Launch agents and wire Claude Code channels
 
 ```bash

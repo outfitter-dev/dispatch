@@ -40,6 +40,7 @@ import {
 } from '../src/runtime/rex-workspace.js';
 import type { RexWorkspaceClient } from '../src/runtime/rex-workspace.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
+import { openDashboard } from '../src/tui/open-dashboard.js';
 
 const rexExecutable = Bun.which('rex');
 const server = 'unix:///tmp/rex.sock';
@@ -268,6 +269,46 @@ interface LiveBlock {
   window_id?: string;
 }
 
+test('dispatch new reports an invalid config instead of previewing', async () => {
+  using dir = scratch();
+  writeFileSync(
+    join(dir.root, 'config.json'),
+    JSON.stringify({ workspace: { windowles: true } }),
+    { mode: 0o600 }
+  );
+  const run = async (...args: string[]) => {
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        join(import.meta.dirname, '../bin/cli.ts'),
+        'new',
+        ...args,
+      ],
+      {
+        env: { ...process.env, DISPATCH_CONFIG_DIR: dir.root, HOME: dir.root },
+        stderr: 'pipe',
+        stdout: 'pipe',
+      }
+    );
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return { exitCode, stderr, stdout };
+  };
+  const results = await Promise.all([
+    run('codex', '--dry-run'),
+    run('codex'),
+    run('--help'),
+  ]);
+  for (const refused of results.slice(0, 2)) {
+    expect(refused).toMatchObject({ exitCode: 1, stdout: '' });
+    expect(refused.stderr).toContain('Invalid Dispatch config');
+  }
+  expect(results[2]?.exitCode).toBe(0);
+}, 20_000);
+
 /** Starts a private Rex server with its own socket and state. */
 const isolatedRex = async (executable: string) => {
   const dir = scratch();
@@ -412,6 +453,19 @@ describe.skipIf(rexExecutable === null)(
       const refused = attach(worker, 'block:gone');
       expect(refused.isErr() && isAnchorNotPlaced(refused.error)).toBe(true);
 
+      // A minimized layer needs a window, so nothing visible opens for it.
+      const minimized = client.attach({
+        authorizedSessionId: sessionId,
+        blockId: worker,
+        layerState: 'minimized',
+        mode: 'float',
+      });
+      expect(minimized.isErr() && minimized.error.message).toContain(
+        'no window to hold a minimized layer'
+      );
+      expect(rex.windows(sessionId)).toEqual([]);
+      expect(rex.blocks(sessionId)).toMatchObject([{ placement: 'detached' }]);
+
       const opened = attach(worker).unwrap();
       expect(opened).toMatchObject({ action: 'opened', blockId: worker });
       expect(rex.windows(sessionId)).toHaveLength(1);
@@ -420,6 +474,72 @@ describe.skipIf(rexExecutable === null)(
         { block_id: worker, window_id: opened.windowId },
       ]);
     }, 20_000);
+
+    test('the dashboard opens as the tab without a window and floats with one', async () => {
+      await using rex = await isolatedRex(rexExecutable ?? '');
+      const { sessionId } = ensureRexWorkspace(
+        rex.identity,
+        { name: 'local', server: rex.endpoint, sessionLabel: 'radio-test' },
+        createRexWorkspaceClient(rex.endpoint, { windowless: true })
+      ).unwrap();
+      const input = {
+        command: ['/bin/cat'],
+        dbPath: join(rex.dir, 'dispatch.sqlite'),
+        server: rex.endpoint,
+        sessionId,
+      };
+      const tab = openDashboard(input).unwrap();
+      expect(tab).toMatchObject({ action: 'opened', layerId: null });
+      expect(rex.windows(sessionId)).toMatchObject([
+        { label: 'Dispatch', window_id: tab.windowId },
+      ]);
+      expect(rex.blocks(sessionId)).toMatchObject([
+        { block_id: tab.blockId, label: DISPATCH_TAB_BLOCK_LABEL },
+      ]);
+      expect(openDashboard(input).unwrap()).toMatchObject({
+        action: 'created',
+        windowId: tab.windowId,
+      });
+      expect(openDashboard(input).unwrap().action).toBe('minimized');
+
+      // A session Dispatch does not own keeps the plain refusal.
+      const client = createRexWorkspaceClient(rex.endpoint, {
+        windowless: true,
+      });
+      const other = client.create('radio-test-other', client.instance());
+      const refused = openDashboard({
+        ...input,
+        sessionId: other?.id ?? 'session:missing',
+      });
+      expect(refused.isErr() && refused.error.message).toContain(
+        'has no open window'
+      );
+    }, 20_000);
+
+    test('an explicitly named server is not swapped for the recorded one', async () => {
+      await using rex = await isolatedRex(rexExecutable ?? '');
+      await using other = await isolatedRex(rexExecutable ?? '');
+      const config = { workspace: { sessionLabel: 'radio-test' } };
+      writeFileSync(join(rex.dir, 'config.json'), JSON.stringify(config), {
+        mode: 0o600,
+      });
+      const env = { ...process.env, DISPATCH_CONFIG_DIR: rex.dir };
+      const ensure = (rexServer?: string) =>
+        ensureLocalWorkspace(rex.identity, {
+          config,
+          env,
+          hostName: 'local',
+          rexServer,
+          tuiTab: 'never',
+        });
+      const first = await ensure(rex.endpoint);
+      const recorded = await ensure();
+      expect(recorded.unwrap()?.sessionId).toBe(first.unwrap()?.sessionId);
+      const conflict = await ensure(other.endpoint);
+      expect(conflict.isErr() && conflict.error.message).toContain(
+        'no longer matches the live server'
+      );
+    }, 30_000);
 
     test('the labeled tab opens once, is recorded, and stays out of the way of a replacement', async () => {
       await using rex = await isolatedRex(rexExecutable ?? '');

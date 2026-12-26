@@ -79,18 +79,22 @@ export const ensureLocalWorkspace = async (
     config: DispatchConfig;
     env: NodeJS.ProcessEnv;
     hostName: string;
+    /** Names the server to use. A recorded session on another one is refused. */
+    rexServer?: string;
     tuiTab?: WorkspaceSettings['tuiTab'];
   }>
 ): Promise<Result<EnsuredWorkspace | null, TrailsError>> => {
-  const { config, env, hostName, tuiTab } = options;
+  const { config, env, hostName, rexServer, tuiTab } = options;
   const host = identity.ensureHost({ name: hostName });
   if (host.isErr()) {
     return host;
   }
   const owned = getOwnedRexWorkspace(identity, host.value.id);
-  const server = owned.isOk()
+  const recorded = owned.isOk()
     ? owned.value.server
     : discoverLocalRexServer(config.rexServer, env);
+  const named = isLocalUnixRexServer(rexServer) ? rexServer : undefined;
+  const server = rexServer === undefined ? recorded : named;
   if (server === undefined) {
     return Result.ok(null);
   }

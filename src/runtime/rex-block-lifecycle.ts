@@ -142,6 +142,9 @@ const attachScript = `${luaHelpers}
   -- A windowless session has nothing to place the block beside. Rex moves a
   -- block only next to a placed one, so open a window with a short-lived holder.
   if not args.anchor_block_id and not placed_anchor and not target_block.window_id then
+    if args.mode == "float" and args.layer_state == "minimized" then
+      return { error = "no_host_window" }
+    end
     local opened = must("session.new_window", {
       focus = args.focus == true,
       layout = { block = {
@@ -645,6 +648,11 @@ const mapLuaError = (code: string, blockId: string): Trails.TrailsError => {
     case 'instance_mismatch': {
       return new Trails.ConflictError(
         'The Rex server instance changed before block mutation'
+      );
+    }
+    case 'no_host_window': {
+      return new Trails.ConflictError(
+        `Cannot minimize ${blockId}: its session has no window to hold a minimized layer`
       );
     }
     case 'not_floating': {

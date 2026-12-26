@@ -452,9 +452,10 @@ const openConfiguredTuiTab = async (
     return;
   }
   const ensured = await ensureLocalWorkspace(identity, {
-    config: { ...loaded.value, ...(rexServer ? { rexServer } : {}) },
+    config: loaded.value,
     env,
     hostName,
+    ...(rexServer === undefined ? {} : { rexServer }),
   });
   if (ensured.isErr()) {
     process.stderr.write(

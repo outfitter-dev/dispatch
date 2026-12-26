@@ -210,6 +210,12 @@ export const resolveDefaultDashboardCommand = (input: {
   return command;
 };
 
+const NO_HOST_WINDOW = 'has no open window to host a floating Dashboard layer';
+
+/** True when a toggle failed only because the session has no window. */
+export const isNoHostWindow = (error: Trails.TrailsError): boolean =>
+  error.message.includes(NO_HOST_WINDOW);
+
 const mapToggleError = (
   code: string,
   sessionId: string
@@ -221,9 +227,7 @@ const mapToggleError = (
       );
     }
     case 'no_window': {
-      return new Trails.ConflictError(
-        `Session ${sessionId} has no open window to host a floating Dashboard layer`
-      );
+      return new Trails.ConflictError(`Session ${sessionId} ${NO_HOST_WINDOW}`);
     }
     case 'session_not_found': {
       return new Trails.NotFoundError(`Rex session ${sessionId} was not found`);
