@@ -182,7 +182,7 @@ test('names no session ID it could not safely put in a command', async () => {
   expect(JSON.stringify(outcome)).toContain('claude --resume <session-id>');
 });
 
-test('does not offer a local resume command for a Claude Project cloud session', async () => {
+test('offers no local command for a Claude Project cloud session', async () => {
   const sessionId = 'session_abcdefghijklmnopqrstuv';
   const outcome = await createClaudeArchiveAdapter().sync({
     action: 'archive',
@@ -198,5 +198,5 @@ test('does not offer a local resume command for a Claude Project cloud session',
 
   expect(outcome).toMatchObject({ status: 'unsupported' });
   expect(JSON.stringify(outcome)).not.toContain('claude --resume');
-  expect(JSON.stringify(outcome)).toContain(`claude --teleport ${sessionId}`);
+  expect(JSON.stringify(outcome)).toContain('The cloud session is unchanged');
 });

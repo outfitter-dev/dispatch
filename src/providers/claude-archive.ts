@@ -9,7 +9,7 @@ export const CLAUDE_ARCHIVE_UNSUPPORTED = 'claude_no_native_local_archive_api';
 /** Enrolled Claude Project sessions live in the cloud, not a local transcript. */
 const CLAUDE_PROJECT_PROFILE = 'claude-project';
 
-/** Only an ID safe to paste into a shell is named in the continue command. */
+/** Only an ID safe to paste into a shell is named in the resume command. */
 const SAFE_SESSION_ID = /^[\w-]+$/;
 
 const sessionIdForCommand = ({
@@ -29,10 +29,10 @@ const isClaudeProjectSession = ({
 
 /** How the operator can continue the conversation after a Dispatch-only archive. */
 const continueHint = (request: ProviderArchiveRequest): string => {
-  const id = sessionIdForCommand(request);
-  return isClaudeProjectSession(request)
-    ? `The cloud session is unchanged, so \`claude --teleport ${id}\` still works`
-    : `The transcript is unchanged, so \`claude --resume ${id}\` still works`;
+  if (isClaudeProjectSession(request)) {
+    return 'The cloud session is unchanged';
+  }
+  return `The transcript is unchanged, so \`claude --resume ${sessionIdForCommand(request)}\` still works`;
 };
 
 /**
