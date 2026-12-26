@@ -105,7 +105,7 @@ const attachInput = z.object({
     .describe('Destination Rex session ID when mode is transfer'),
 });
 
-const attachOutput = z.object({
+export const attachOutput = z.object({
   action: z.enum(['floated', 'minimized', 'opened', 'split', 'transferred']),
   blockId: rexBlockIdSchema,
   layerId: rexLayerIdSchema.nullable(),
@@ -300,7 +300,7 @@ const focus = (
 };
 
 export const runtimeAgentAttach = Trails.trail('runtime.agent.attach', {
-  allowedSurfaces: ['cli', 'mcp'],
+  allowedSurfaces: ['cli', 'mcp', 'tui'],
   description:
     'Attach, float-toggle, split-place, or transfer a live Rex agent block without restarting its process',
   implementation: attach,
