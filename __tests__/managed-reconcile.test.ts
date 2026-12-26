@@ -148,6 +148,32 @@ test('reconciles only exact runtime evidence and preserves durable identity', ()
   }
 });
 
+test.each(['process', 'window'])(
+  'a recorded CLI version does not hide the lifecycle of a %s receipt',
+  (kind) => {
+    const f = fixture();
+    try {
+      const { blockId, windowId } = f.runtime;
+      const receipt = kind === 'process' ? f.runtime : { blockId, windowId };
+      f.identity
+        .databaseConnection()
+        .run('UPDATE managed_rex_launches SET receipt = ?', [
+          JSON.stringify({ ...receipt, cliVersion: '0.170.0' }),
+        ]);
+      if (kind === 'process') {
+        expect(f.reconcile()).toMatchObject({ state: 'running' });
+      }
+      expect(f.reconcile({ ...f.snapshot, blocks: [] })).toMatchObject({
+        lifecycleClosed: true,
+        state: 'missing',
+      });
+      expect(f.state()).toBe('closed');
+    } finally {
+      f.identity.close();
+    }
+  }
+);
+
 test('verified complete absence closes the lifecycle with an unverified exit', () => {
   const f = fixture();
   try {

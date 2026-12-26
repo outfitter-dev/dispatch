@@ -168,6 +168,18 @@ describe('installed CLI versions (DIS-172)', () => {
   });
 });
 
+test('a CLI whose child keeps its output open cannot hold up a check', async () => {
+  const { bin, env } = makeEnv();
+  const sleep = Bun.which('sleep') ?? 'sleep';
+  const path = fakeCli(bin, 'codex', `${sleep} 20\necho 9.9.9`);
+  const started = performance.now();
+  expect(await probeInstalledCli('codex', env, 200)).toMatchObject({
+    path,
+    version: null,
+  });
+  expect(performance.now() - started).toBeLessThan(5000);
+});
+
 describe('latest CLI versions (DIS-172)', () => {
   test('caches answers for six hours in an owner-only file', async () => {
     const { cache, env } = makeEnv();
