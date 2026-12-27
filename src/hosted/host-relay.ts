@@ -38,6 +38,15 @@ const claimSchema = z.strictObject({
   operationId,
   probe: z.boolean().default(false),
 });
+/** The only answers to a claim that a host may treat as settled. */
+const claimRefusals = new Set([
+  'operation_unavailable',
+  'operation_unreserved',
+]);
+const isFinalRefusal = (method: string, error: unknown) =>
+  method !== 'claim' ||
+  error instanceof z.ZodError ||
+  (error instanceof Error && claimRefusals.has(error.message));
 const reserveSchema = z.strictObject({
   operationId,
   target: hostedCorrespondenceTargetSchema,
@@ -227,9 +236,9 @@ export const createHostRelay = (options: {
       if (request.method !== 'POST' || !path.startsWith(`${base}/`)) {
         return new Response(null, { status: 404 });
       }
+      const method = path.slice(base.length + 1);
       try {
         assertCurrent(session);
-        const method = path.slice(base.length + 1);
         const input = await readHostJson(
           request,
           method === 'directory' ? 1_048_576 : HOST_WIRE_LIMIT
@@ -307,11 +316,10 @@ export const createHostRelay = (options: {
           { result },
           { headers: { 'cache-control': 'no-store' } }
         );
-      } catch {
-        return Response.json(
-          { error: 'host_request_rejected' },
-          { status: 409 }
-        );
+      } catch (error) {
+        return isFinalRefusal(method, error)
+          ? Response.json({ error: 'host_request_rejected' }, { status: 409 })
+          : Response.json({ error: 'host_request_retryable' }, { status: 503 });
       }
     },
     notify(host: HostIdentity) {

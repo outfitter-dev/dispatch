@@ -29,6 +29,10 @@ export type {
   LocalCorrespondenceGateway,
 } from './local-correspondence-types.js';
 
+class ClaimUnansweredError extends Error {
+  override name = 'ClaimUnansweredError';
+}
+
 /** Local inbox admission commits before native work. The native adapter retains its own attempt ledger. */
 export const createLocalCorrespondenceHost = (
   options: LocalCorrespondenceOptions
@@ -213,6 +217,21 @@ export const createLocalCorrespondenceHost = (
   // Names this process at the gateway, so it can repeat a claim whose answer was
   // lost. Never store it: a copy of the ledger must not be able to claim as us.
   const claimant = randomUUID();
+  /** Null when the gateway refuses the operation for good. */
+  const askClaim = async (row: LocalCorrespondenceRow, probe: boolean) => {
+    try {
+      return await options.gateway.claimSubmission(
+        row.operation_id,
+        claimant,
+        probe
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message === 'host_request_rejected') {
+        return null;
+      }
+      throw new ClaimUnansweredError('claim_unanswered', { cause: error });
+    }
+  };
   // The gateway granted this submission before this ledger remembers asking, so
   // the ledger was restored or copied, or stopped just after its claim. Take the
   // recorded result if there is one. Otherwise hold the outcome as unknown.
@@ -251,11 +270,10 @@ export const createLocalCorrespondenceHost = (
   ) => {
     // Blocked work may never start, so it only looks and keeps its claim.
     const blocked = store.blocked(row.operation_id);
-    const claim = await options.gateway.claimSubmission(
-      row.operation_id,
-      claimant,
-      blocked
-    );
+    const claim = await askClaim(row, blocked);
+    if (!claim) {
+      throw new Error('claim_refused');
+    }
     if (!claim.claimed) {
       adoptEarlierSubmission.immediate(row, claim.providerReceipt);
     } else if (blocked) {
@@ -266,23 +284,9 @@ export const createLocalCorrespondenceHost = (
   };
   /** Settles work whose process ended after it started. */
   const settleInterrupted = async (row: LocalCorrespondenceRow) => {
-    let recorded: HostedCorrespondenceClaim['providerReceipt'] = null;
-    try {
-      // This ledger may be a copy from before the result reached the gateway.
-      const claim = await options.gateway.claimSubmission(
-        row.operation_id,
-        claimant,
-        true
-      );
-      recorded = claim.providerReceipt;
-    } catch (error) {
-      if (
-        !(error instanceof Error) ||
-        error.message !== 'host_request_rejected'
-      ) {
-        throw error;
-      }
-    }
+    // This ledger may be a copy from before the result reached the gateway.
+    const claim = await askClaim(row, true);
+    const recorded = claim?.providerReceipt;
     if (recorded) {
       adoptEarlierSubmission.immediate(row, recorded);
     } else {
@@ -399,16 +403,20 @@ export const createLocalCorrespondenceHost = (
   };
   let flushing: Promise<void> | null = null;
   let cursor = 0;
+  // Per recipient, the first work whose claim got no answer. Later work for that
+  // recipient must not overtake it.
+  const waiting = new Map<string | null, number>();
   const flush = async () => {
     let rows = store.list(cursor);
     if (rows.length === 0) {
       cursor = 0;
       rows = store.list(cursor);
     }
-    // Recipients whose earlier work is still admitted after this pass tried it.
-    const waiting = new Set<string | null>();
     for (const row of rows) {
       cursor = row.ordinal;
+      if (waiting.get(row.recipient_id) === row.ordinal) {
+        waiting.delete(row.recipient_id);
+      }
       try {
         const envelope = hostedCorrespondenceEnvelopeSchema.parse(
           JSON.parse(row.envelope)
@@ -423,13 +431,11 @@ export const createLocalCorrespondenceHost = (
           await upload(current);
         }
       } catch (error) {
-        // A refusal is final for this operation. Anything else can pass, and
-        // later work for the recipient must not overtake it.
         if (
-          store.find(row.operation_id)?.state === 'admitted' &&
-          !(error instanceof Error && error.message === 'host_request_rejected')
+          error instanceof ClaimUnansweredError &&
+          !waiting.has(row.recipient_id)
         ) {
-          waiting.add(row.recipient_id);
+          waiting.set(row.recipient_id, row.ordinal);
         }
         store.noteError(row.operation_id, 'recovery_pending');
       }

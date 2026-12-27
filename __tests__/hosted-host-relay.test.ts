@@ -296,3 +296,40 @@ test('a replayed resume delivers acknowledged operations again and then continue
     database.close();
   }
 });
+
+test('a claim is refused for good only when the operation itself is refused', async () => {
+  const database = new Database(':memory:');
+  const host = { hostId: 'studio', incarnation: 'first', tenantId: 'tenant' };
+  let current = true;
+  const relay = createHostRelay({
+    authenticate: () => ({ assertCurrent: () => null, host }),
+    authorizeOperation: () => true,
+    database,
+    isHostCurrent: () => current,
+    mailbox: createHostedCorrespondence({
+      database,
+      resolveSender: () => null,
+      resolveTarget: () => null,
+    }),
+    publishDirectory: () => ({}),
+  });
+  const claim = async () => {
+    const response = await relay.fetch(
+      new Request('http://localhost/hosts/studio/claim', {
+        body: JSON.stringify({ claimant: 'process', operationId: 'missing' }),
+        method: 'POST',
+      })
+    );
+    return response.status;
+  };
+  try {
+    expect(await claim()).toBe(409);
+    current = false;
+    expect(await claim()).toBe(503);
+    current = true;
+    database.run('DROP TABLE hosted_correspondence');
+    expect(await claim()).toBe(503);
+  } finally {
+    database.close();
+  }
+});

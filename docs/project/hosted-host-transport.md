@@ -29,7 +29,7 @@ The host and the gateway keep separate databases. Restoring one leaves it behind
 3. Enroll a new host incarnation, and publish its directory under it. The restored directory sequence is behind the gateway, which refuses an older snapshot, so the old incarnation cannot start until its sequence has caught up. Do not wait for that.
 4. Settle what the old incarnation left open. Its operations are not delivered to the new one. Look at the agent's own thread to see whether the work arrived before asking a caller to send it again.
 
-If the old incarnation does run again, it does not submit the work in its ledger twice. Work whose result reached the gateway gets that result back. Work that was claimed without a recorded result becomes `unknown` and holds its recipient until an operator settles it. Work that the host acknowledged after the backup is in neither place: the ledger has no record of it, and the gateway does not deliver it again.
+If the old incarnation does run again, it does not submit the work in its ledger twice, except as listed under Limits. Work whose result reached the gateway gets that result back. Work that was claimed without a recorded result becomes `unknown` and holds its recipient until an operator settles it. Work that the host acknowledged after the backup is in neither place: the ledger has no record of it, and the gateway does not deliver it again.
 
 ### Restore the gateway
 

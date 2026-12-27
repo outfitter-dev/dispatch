@@ -324,3 +324,66 @@ test('a ledger copied during submission takes over the recorded result', async (
     context.close();
   }
 });
+
+test('later work runs after an interrupted operation whose claim check failed once', async () => {
+  const context = setup();
+  try {
+    const first = context.request('A');
+    const second = context.request('B');
+    await context.adapter.admit(first);
+    await context.adapter.admit(second);
+    // The process ended after it started the first operation, before the provider call.
+    context.identity
+      .databaseConnection()
+      .run(
+        "UPDATE hosted_local_correspondence SET state='submitting' WHERE operation_id=?",
+        [first.receipt.id]
+      );
+    const restarted = context.reopen();
+    context.controls.claimFailures = 1;
+    await restarted.flush();
+    expect(context.controls.nativeCalls).toBe(0);
+    await restarted.flush();
+    expect(context.inspect(first.receipt.id).providerReceipt?.state).toBe(
+      'rejected'
+    );
+    expect(context.inspect(second.receipt.id).providerReceipt?.state).toBe(
+      'accepted'
+    );
+  } finally {
+    context.close();
+  }
+});
+
+test('a recipient keeps its order when the next work is in a later page', async () => {
+  const context = setup();
+  try {
+    const first = context.request('A');
+    const second = context.request('B');
+    await context.adapter.admit(first);
+    await context.adapter.admit(second);
+    // Pages hold 100 rows. Settled filler puts the two operations on either side.
+    const database = context.identity.databaseConnection();
+    database.run(
+      `WITH RECURSIVE filler(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM filler WHERE n<99)
+       INSERT INTO hosted_local_correspondence(scope,operation_id,digest,envelope,admission,recipient_id,state,rejection_uploaded)
+       SELECT scope,'filler-'||n,digest,envelope,admission,'other','held',1
+       FROM hosted_local_correspondence, filler WHERE operation_id=?`,
+      [first.receipt.id]
+    );
+    database.run(
+      'UPDATE hosted_local_correspondence SET rowid=rowid+1000 WHERE operation_id IN (?,?)',
+      [first.receipt.id, second.receipt.id]
+    );
+    context.controls.claimFailures = 1;
+    await context.adapter.flush();
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(0);
+    await context.adapter.flush();
+    expect(context.inspect(first.receipt.id).providerReceipt?.state).toBe(
+      'accepted'
+    );
+  } finally {
+    context.close();
+  }
+});
