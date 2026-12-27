@@ -49,6 +49,11 @@ export const OPERATOR_COMMANDS = [
     usage: 'versions [--refresh]',
   },
   {
+    summary:
+      'Show how managed CLIs would be updated; --confirm updates them (alias: system update)',
+    usage: 'update [cli]',
+  },
+  {
     summary: 'Verify Bun, Rex, Codex/Claude, hooks, config, DB, and server',
     usage: 'doctor',
   },
