@@ -108,6 +108,22 @@ describe('update commands follow the installer (DIS-173)', () => {
     ).toBeNull();
   });
 
+  test('Bun updates the global package of a CLI it is known to ship', () => {
+    const bun = (cli: 'claude' | 'dispatch') =>
+      updateCommandFor(cli, {
+        path: `/home/me/.bun/bin/${cli}`,
+        provenance: 'bun',
+        realPath: `/home/me/.bun/install/global/node_modules/${cli}/cli.js`,
+      });
+    expect(bun('claude')).toEqual([
+      'bun',
+      'add',
+      '--global',
+      '@anthropic-ai/claude-code@latest',
+    ]);
+    expect(bun('dispatch')).toBeNull();
+  });
+
   test('an installed copy with its own updater runs that updater', () => {
     const own = (cli: 'agy' | 'amber' | 'claude' | 'codex' | 'dispatch') =>
       updateCommandFor(cli, {

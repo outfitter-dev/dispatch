@@ -79,14 +79,12 @@ export const runUpdateCommand = async (
       stdout: 'pipe',
     });
     let timedOut = false;
+    let forceStop: ReturnType<typeof setTimeout> | undefined;
     const stop = setTimeout(() => {
       timedOut = true;
       child.kill('SIGTERM');
+      forceStop = setTimeout(() => child.kill('SIGKILL'), stopGraceMs);
     }, timeoutMs);
-    const forceStop = setTimeout(
-      () => child.kill('SIGKILL'),
-      timeoutMs + stopGraceMs
-    );
     const outputs = [collectTail(child.stdout), collectTail(child.stderr)];
     await child.exited;
     clearTimeout(stop);
