@@ -182,36 +182,42 @@ test('unknown submission stays held and a changed target cannot reserve a frozen
   }
 });
 
-test('one submission claim is granted per reserved operation, also after a restart', () => {
+test('one process is granted the submission of a reserved operation, also after a restart', () => {
   const directory = mkdtempSync(join(tmpdir(), 'dispatch-correspondence-'));
   const path = join(directory, 'test.sqlite');
   try {
     let { database, service } = setup(new Database(path));
     const { id } = service.admit(principal, 'secret-a', request);
-    expect(() => service.claimSubmission(host, id)).toThrow(
+    expect(() => service.claimSubmission(host, id, 'process-a')).toThrow(
       'operation_unreserved'
     );
     service.reserve(host, id, target);
     expect(() =>
-      service.claimSubmission({ ...host, incarnation: 'incarnation-b' }, id)
+      service.claimSubmission(
+        { ...host, incarnation: 'incarnation-b' },
+        id,
+        'process-a'
+      )
     ).toThrow('operation_unavailable');
-    expect(service.claimSubmission(host, id)).toEqual({
+    expect(service.claimSubmission(host, id, 'process-a')).toEqual({
       claimed: true,
       providerReceipt: null,
     });
     database.close();
     ({ database, service } = setup(new Database(path)));
-    expect(service.claimSubmission(host, id)).toEqual({
+    expect(service.claimSubmission(host, id, 'process-b')).toEqual({
       claimed: false,
       providerReceipt: null,
     });
+    // The first process may repeat a claim whose answer it lost.
+    expect(service.claimSubmission(host, id, 'process-a').claimed).toBe(true);
     const providerReceipt = {
       localMessageId: 'local-a',
       receiptReference: 'native-a',
       state: 'accepted',
     } as const;
     service.recordReceipt(host, id, providerReceipt);
-    expect(service.claimSubmission(host, id)).toEqual({
+    expect(service.claimSubmission(host, id, 'process-a')).toEqual({
       claimed: false,
       providerReceipt,
     });

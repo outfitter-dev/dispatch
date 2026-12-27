@@ -66,6 +66,8 @@ const inspectThreadRoute = (
 export const startConfiguredCorrespondenceHost = async (options: {
   configuration: z.infer<typeof configuredHostSchema>;
   identity: IdentityStore;
+  /** Set for one start after the gateway was restored. See {@link startCorrespondenceHost}. */
+  replay?: boolean;
   token: string;
   inspectRoute?: (binding: RuntimeBinding) => 'active' | 'relink_required';
   resolveCoordinator?: CoordinatorResolver;
@@ -130,7 +132,11 @@ export const startConfiguredCorrespondenceHost = async (options: {
       submit,
     });
     await gateway.publishDirectory(directory.publish(Date.now()));
-    const client = startCorrespondenceHost({ gateway, local });
+    const client = startCorrespondenceHost({
+      gateway,
+      local,
+      replay: options.replay,
+    });
     let stopped = false;
     let publication: Promise<void> | undefined;
     let directoryState = 'current';

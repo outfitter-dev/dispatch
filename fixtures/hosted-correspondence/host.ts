@@ -51,6 +51,7 @@ try {
   const host = await startConfiguredCorrespondenceHost({
     configuration: configuration.host,
     identity,
+    replay: process.env.DISPATCH_HOSTED_REPLAY === '1',
     token,
   });
   const shutdown = Promise.withResolvers<null>();

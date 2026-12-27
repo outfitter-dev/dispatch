@@ -16,8 +16,11 @@ export const startCorrespondenceHost = (options: {
     admit: (envelope: HostedCorrespondenceEnvelope) => Promise<HostAdmission>;
     flush: () => Promise<void>;
   };
+  /** Ask once for every operation again, after the gateway was restored. */
+  replay?: boolean;
 }) => {
   let stopped = false;
+  let replay = options.replay === true;
   let state = 'connecting';
   let socket: WebSocket | undefined;
   let generation: number | undefined;
@@ -63,7 +66,11 @@ export const startCorrespondenceHost = (options: {
     });
     socket = current;
     current.addEventListener('open', () =>
-      send(current, { type: 'resume', version: 1 })
+      send(current, {
+        ...(replay ? { replay } : {}),
+        type: 'resume',
+        version: 1,
+      })
     );
     current.addEventListener('message', (event) => {
       const previous = processing;
@@ -95,6 +102,7 @@ export const startCorrespondenceHost = (options: {
             }
             ({ generation } = frame);
             state = 'connected';
+            replay = false;
             flush();
             return;
           }

@@ -151,6 +151,12 @@ export class InboxStore {
     return this.attempts.unknown(input);
   }
 
+  recordEarlierSubmission(
+    attemptId: string
+  ): Trails.Result<DeliveryAttempt, InboxStoreError> {
+    return this.attempts.earlierSubmission(attemptId);
+  }
+
   getAttempt(
     attemptId: string
   ): Trails.Result<DeliveryAttempt, InboxStoreError> {

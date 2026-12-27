@@ -100,6 +100,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     allowLocal: true,
     allowRemote: true,
     authorizationCalls: 0,
+    claimAnswerLost: false,
     claimUnavailable: false,
     denyAuthorizationAt: 0,
     nativeCalls: 0,
@@ -127,10 +128,17 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       remote.inspect(caller, 'cap', id);
       return Promise.resolve();
     },
-    claimSubmission: (id: string) =>
-      controls.claimUnavailable
-        ? Promise.reject(new Error('host_request_retryable'))
-        : Promise.resolve().then(() => remote.claimSubmission(host, id)),
+    claimSubmission(id: string, claimant: string) {
+      if (controls.claimUnavailable) {
+        return Promise.reject(new Error('host_request_retryable'));
+      }
+      const claim = remote.claimSubmission(host, id, claimant);
+      if (controls.claimAnswerLost) {
+        controls.claimAnswerLost = false;
+        return Promise.reject(new Error('host_request_retryable'));
+      }
+      return Promise.resolve(claim);
+    },
     recordReceipt(
       id: string,
       receipt: Parameters<typeof remote.recordReceipt>[2]

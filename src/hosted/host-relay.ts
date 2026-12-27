@@ -32,6 +32,10 @@ export interface HostSocket {
   close(code: number, reason: string): void;
 }
 const operationId = z.string().min(1).max(256);
+const claimSchema = z.strictObject({
+  claimant: z.string().min(1).max(256),
+  operationId,
+});
 const reserveSchema = z.strictObject({
   operationId,
   target: hostedCorrespondenceTargetSchema,
@@ -178,6 +182,9 @@ export const createHostRelay = (options: {
                 throw new Error('invalid_resume');
               }
               connection.resumed = true;
+              if (frame.replay) {
+                queue.rewind();
+              }
               send(connection, { generation, type: 'welcome', version: 1 });
               synchronize(connection);
               return;
@@ -234,10 +241,11 @@ export const createHostRelay = (options: {
         } else if (method === 'claim') {
           // No grant check: a host whose grant was revoked must still learn that
           // the work was already submitted. Submission itself needs `authorize`.
-          const value = z.strictObject({ operationId }).parse(input);
+          const value = claimSchema.parse(input);
           result = options.mailbox.claimSubmission(
             session.host,
-            value.operationId
+            value.operationId,
+            value.claimant
           );
         } else if (method === 'reserve') {
           const value = reserveSchema.parse(input);

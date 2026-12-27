@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type {
   HostedCorrespondenceClaim,
@@ -210,6 +210,9 @@ export const createLocalCorrespondenceHost = (
     }
     store.receipt(row.operation_id, JSON.stringify(recoveredReceipt(row)));
   };
+  // Names this process at the gateway, so it can repeat a claim whose answer was
+  // lost. Never store it: a copy of the ledger must not be able to claim as us.
+  const claimant = randomUUID();
   // The gateway granted this submission before this ledger remembers asking, so
   // the ledger was restored or copied, or stopped just after its claim. Take the
   // recorded result if there is one. Otherwise hold the outcome as unknown.
@@ -225,13 +228,7 @@ export const createLocalCorrespondenceHost = (
       if (recorded && recorded.localMessageId !== localMessageId) {
         throw new Error('receipt_lineage_mismatch');
       }
-      options.inbox.beginSubmission(row.attempt_id).unwrap();
-      options.inbox
-        .recordUnknown({
-          attemptId: row.attempt_id,
-          reason: 'process_interrupted',
-        })
-        .unwrap();
+      options.inbox.recordEarlierSubmission(row.attempt_id).unwrap();
       store.receipt(
         row.operation_id,
         JSON.stringify(recorded ?? recoveredReceipt(row))
@@ -363,7 +360,10 @@ export const createLocalCorrespondenceHost = (
           JSON.parse(row.envelope)
         );
         if (row.state === 'admitted') {
-          const claim = await options.gateway.claimSubmission(row.operation_id);
+          const claim = await options.gateway.claimSubmission(
+            row.operation_id,
+            claimant
+          );
           if (claim.claimed) {
             await submit(envelope, row);
           } else {

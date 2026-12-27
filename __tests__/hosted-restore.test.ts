@@ -150,3 +150,70 @@ test('a restored gateway gets back results the host had already uploaded', async
     context.close();
   }
 });
+
+test('a lost claim answer is asked for again by the same process and submits once', async () => {
+  const context = setup();
+  try {
+    const envelope = context.request('A');
+    const { id } = envelope.receipt;
+    await context.adapter.admit(envelope);
+    context.controls.claimAnswerLost = true;
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(0);
+    await context.adapter.flush();
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+    expect(context.inspect(id).providerReceipt?.state).toBe('accepted');
+  } finally {
+    context.close();
+  }
+});
+
+test('a restored host settles earlier work that its recipient already answered', async () => {
+  const context = setup();
+  try {
+    const envelope = context.request('A');
+    const { id } = envelope.receipt;
+    const { localMessageId } = await context.adapter.admit(envelope);
+    const restore = context.backUpHost();
+    await context.adapter.flush();
+    const restored = restore();
+    context.inbox
+      .reply({
+        body: 'answered first',
+        idempotencyKey: 'answered-first',
+        messageId: localMessageId ?? '',
+        provenance: { kind: 'native_tool', reference: 'test-worker' },
+        recipientActorId: context.recipient.id,
+      })
+      .unwrap();
+    await restored.flush();
+    await restored.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+    expect(context.inspect(id).providerReceipt?.state).toBe('accepted');
+    expect(context.inspect(id).reply?.body).toBe('answered first');
+  } finally {
+    context.close();
+  }
+});
+
+test('a restored host reports earlier work to an archived recipient as unknown', async () => {
+  const context = setup();
+  try {
+    const envelope = context.request('A');
+    const { id } = envelope.receipt;
+    await context.adapter.admit(envelope);
+    const restore = context.backUpHost();
+    context.controls.receiptFailures = 1;
+    await context.adapter.flush();
+    const restored = restore();
+    context.identity
+      .archiveConversation({ conversationId: context.recipient.id })
+      .unwrap();
+    await restored.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+    expect(context.inspect(id).providerReceipt?.state).toBe('unknown');
+  } finally {
+    context.close();
+  }
+});

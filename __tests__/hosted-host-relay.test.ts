@@ -7,6 +7,7 @@ import { createHostAuthenticator } from '../src/hosted/host-auth.js';
 import { startCorrespondenceHost } from '../src/hosted/host-client.js';
 import { createHostGateway } from '../src/hosted/host-gateway.js';
 import { createHostRelay } from '../src/hosted/host-relay.js';
+import { hostServerFrameSchema } from '../src/hosted/host-wire.js';
 import type { HostedCorrespondenceEnvelope } from '../src/hosted/correspondence-types.js';
 import type { HostSession } from '../src/hosted/host-auth.js';
 import type { HostAdmission } from '../src/hosted/host-queue.js';
@@ -136,7 +137,7 @@ test('actual host socket recovers lost admission ACK and uploads scoped receipt/
       try {
         if (!submitted) {
           await gateway.authorize(receipt.id);
-          const claim = await gateway.claimSubmission(receipt.id);
+          const claim = await gateway.claimSubmission(receipt.id, 'process');
           expect(claim.claimed).toBe(true);
           nativeSubmissions += 1;
           submitted = true;
@@ -157,7 +158,7 @@ test('actual host socket recovers lost admission ACK and uploads scoped receipt/
       }
     },
   };
-  const client = startCorrespondenceHost({ gateway, local });
+  const client = startCorrespondenceHost({ gateway, local, replay: true });
   try {
     await wait(() => uploaded);
     expect(lost).toBe(true);
@@ -178,7 +179,7 @@ test('actual host socket recovers lost admission ACK and uploads scoped receipt/
       'host_request_rejected'
     );
     // A host with a revoked grant still learns that the work was submitted.
-    expect(await gateway.claimSubmission(receipt.id)).toEqual({
+    expect(await gateway.claimSubmission(receipt.id, 'process')).toEqual({
       claimed: false,
       providerReceipt: {
         localMessageId: 'local-original',
@@ -189,6 +190,103 @@ test('actual host socket recovers lost admission ACK and uploads scoped receipt/
   } finally {
     await client.stop();
     await server.stop(true);
+    database.close();
+  }
+});
+
+test('a replayed resume delivers acknowledged operations again and then continues', () => {
+  const database = new Database(':memory:');
+  const host = { hostId: 'studio', incarnation: 'first', tenantId: 'tenant' };
+  const target = {
+    bindingGeneration: 1,
+    contractHash: 'contract',
+    hostId: host.hostId,
+    hostIncarnation: host.incarnation,
+    id: 'target',
+    routeFingerprint: 'a'.repeat(64),
+  };
+  const mailbox = createHostedCorrespondence({
+    database,
+    resolveSender: () => ({ conversationId: 'origin' }),
+    resolveTarget: () => target,
+  });
+  const admit = (operationKey: string) =>
+    mailbox.admit(
+      {
+        actorId: 'actor',
+        grantId: 'grant',
+        sessionMarker: 'marker',
+        tenantId: host.tenantId,
+      },
+      'capability',
+      {
+        body: operationKey,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        operationKey,
+        targetId: target.id,
+      }
+    ).id;
+  const relay = createHostRelay({
+    authenticate: () => null,
+    authorizeOperation: () => true,
+    database,
+    isHostCurrent: () => true,
+    mailbox,
+    publishDirectory: () => ({}),
+  });
+  /** One connection. Every delivery gets the same answer as before. */
+  const connect = (replay: boolean) => {
+    const delivered: string[] = [];
+    const closed: string[] = [];
+    const frames: string[] = [];
+    const connection = relay.accept(
+      { assertCurrent: () => null, host },
+      {
+        close: (_code, reason) => closed.push(reason),
+        send: (frame) => frames.push(frame),
+      }
+    );
+    connection.receive(
+      JSON.stringify({
+        ...(replay ? { replay } : {}),
+        type: 'resume',
+        version: 1,
+      })
+    );
+    for (let text = frames.shift(); text; text = frames.shift()) {
+      const frame = hostServerFrameSchema.parse(JSON.parse(text));
+      if (frame.type === 'delivery') {
+        const { id } = frame.envelope.receipt;
+        delivered.push(id);
+        connection.receive(
+          JSON.stringify({
+            admission: {
+              localMessageId: `local-${id}`,
+              reference: id,
+              state: 'admitted',
+            },
+            generation: frame.generation,
+            operationId: id,
+            sequence: frame.sequence,
+            type: 'admitted',
+            version: 1,
+          })
+        );
+      }
+    }
+    connection.close();
+    expect(closed).toEqual([]);
+    return delivered;
+  };
+  try {
+    const first = admit('one');
+    const second = admit('two');
+    expect(connect(false)).toEqual([first, second]);
+    expect(connect(false)).toEqual([]);
+    const third = admit('three');
+    expect(connect(true)).toEqual([first, second, third]);
+    expect(connect(false)).toEqual([]);
+  } finally {
     database.close();
   }
 });

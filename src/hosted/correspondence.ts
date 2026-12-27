@@ -72,10 +72,11 @@ export const createHostedCorrespondence = (options: {
   // One row per operation, kept for good. It outlives any one copy of the host ledger.
   database.run(`CREATE TABLE IF NOT EXISTS hosted_correspondence_claims (
     operation_id TEXT PRIMARY KEY,
+    claimant TEXT NOT NULL,
     claimed_at TEXT NOT NULL
   ) STRICT`);
-  const findClaim = database.query<{ claimed_at: string }, [string]>(
-    'SELECT claimed_at FROM hosted_correspondence_claims WHERE operation_id = ?'
+  const findClaim = database.query<{ claimant: string }, [string]>(
+    'SELECT claimant FROM hosted_correspondence_claims WHERE operation_id = ?'
   );
   const find = database.query<OperationRow, [string]>(
     'SELECT * FROM hosted_correspondence WHERE id = ?'
@@ -236,16 +237,25 @@ export const createHostedCorrespondence = (options: {
     }
   );
   const claimSubmission = database.transaction(
-    (host: HostedCorrespondenceHost, id: string): HostedCorrespondenceClaim => {
+    (
+      host: HostedCorrespondenceHost,
+      id: string,
+      claimant: string
+    ): HostedCorrespondenceClaim => {
       const { providerReceipt, reservedAt } = hostOwned(host, id);
       if (reservedAt === null) {
         return fail('operation_unreserved');
       }
-      if (providerReceipt !== null || findClaim.get(id)) {
-        return { claimed: false, providerReceipt };
+      const earlier = findClaim.get(id);
+      if (providerReceipt !== null || earlier) {
+        // The same process asks again only after it lost the answer.
+        const claimed =
+          providerReceipt === null && earlier?.claimant === claimant;
+        return { claimed, providerReceipt };
       }
-      database.run('INSERT INTO hosted_correspondence_claims VALUES (?,?)', [
+      database.run('INSERT INTO hosted_correspondence_claims VALUES (?,?,?)', [
         id,
+        claimant,
         new Date(now()).toISOString(),
       ]);
       return { claimed: true, providerReceipt: null };
@@ -350,7 +360,7 @@ export const createHostedCorrespondence = (options: {
   );
   return {
     admit: admit.immediate,
-    /** Granted once per operation. A restored or copied host ledger cannot win it again. */
+    /** Granted to one host process per operation. A restored or copied host ledger cannot win it again. */
     claimSubmission: claimSubmission.immediate,
     inspect: owned,
     /** Reserved operations remain visible for local reconciliation after a lost ACK. */
