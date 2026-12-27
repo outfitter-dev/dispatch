@@ -38,16 +38,27 @@ export type RequestedExit = Readonly<{
   processPid: number;
 }>;
 
-export const recordRequestedExit = (
+/**
+ * Claims the exit of this session. False means that another run already asked
+ * for it.
+ */
+export const claimRequestedExit = (
   database: Database,
   exit: RequestedExit
-): void => {
+): boolean => {
   migrateRestartJournal(database);
-  database.run(
-    `INSERT OR REPLACE INTO managed_agent_restarts(
+  const claimed = database.run(
+    `INSERT INTO managed_agent_restarts(
        conversation_id, host_id, generation, instance_id, block_id,
        process_pid, process_generation, exit_requested_at, resume_started_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+     ON CONFLICT(conversation_id) DO UPDATE SET
+       host_id = excluded.host_id, generation = excluded.generation,
+       instance_id = excluded.instance_id, block_id = excluded.block_id,
+       process_pid = excluded.process_pid,
+       process_generation = excluded.process_generation,
+       exit_requested_at = excluded.exit_requested_at, resume_started_at = NULL
+     WHERE managed_agent_restarts.generation < excluded.generation`,
     [
       exit.conversationId,
       exit.hostId,
@@ -59,6 +70,7 @@ export const recordRequestedExit = (
       exit.exitRequestedAt,
     ]
   );
+  return claimed.changes === 1;
 };
 
 /** Only for an exit that Rex refused, which therefore never went out. */

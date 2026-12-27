@@ -263,7 +263,7 @@ export const createRexManagedLaunchClient = (
       : { processGeneration: generation, processPid: pid };
   };
   return {
-    launch: (target, recordWindow) => {
+    launch: (target, recordWindow, attemptKey) => {
       if (
         target.workspace.server !== server ||
         !isCanonicalDirectory(target.cwd)
@@ -282,7 +282,13 @@ export const createRexManagedLaunchClient = (
         ...resumeArguments(target),
       ];
       const windowLabel = `dispatch-${target.provider}`;
-      const idempotencyKey = `launch-${target.canonicalConversationId}-g${target.generation}`;
+      // Rex answers a known key with the block it made then, also when that is
+      // gone, so each attempt needs a key of its own.
+      const idempotencyKey = `launch-${new Bun.CryptoHasher('sha256')
+        .update(
+          `${target.canonicalConversationId}:${target.generation}:${attemptKey}`
+        )
+        .digest('hex')}`;
 
       let ids: RexLaunchWindow;
       if (placement === 'detached') {
@@ -338,7 +344,10 @@ export const createRexManagedLaunchClient = (
           windowId: created.window_id,
         };
       }
-      recordWindow(ids);
+      recordWindow({
+        ...ids,
+        ...(cliVersion === null ? {} : { cliVersion }),
+      });
       const process = inspect(target, ids, true);
       if (process === null) {
         throw new Error(`Could not verify the process in ${ids.blockId}`);

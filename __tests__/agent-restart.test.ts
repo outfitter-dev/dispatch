@@ -648,6 +648,33 @@ describe('dispatch update --restart-outdated (DIS-173)', () => {
     }
   });
 
+  test('asks an agent to exit once when two runs overlap', async () => {
+    const f = setup();
+    try {
+      const agent = f.launchAgent('idle');
+      const results = await Promise.all([f.update(), f.update()]);
+      expect(f.exits).toEqual([agent.blockId]);
+      expect(f.launches).toHaveLength(1);
+      expect(results.map((result) => result.unwrap())).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            restarts: [
+              expect.objectContaining({
+                outcome: 'skipped',
+                reason: 'another run is restarting it',
+              }),
+            ],
+          }),
+          expect.objectContaining({
+            restarts: [expect.objectContaining({ outcome: 'restarted' })],
+          }),
+        ])
+      );
+    } finally {
+      f.identity.close();
+    }
+  });
+
   test('sends nothing to a pane whose process has changed', async () => {
     const f = setup();
     try {

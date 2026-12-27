@@ -7,7 +7,7 @@ import { RESTART_OPERATOR_REFERENCE, resumeAgent } from './agent-resume.js';
 import {
   forgetRequestedExit,
   readRequestedExit,
-  recordRequestedExit,
+  claimRequestedExit,
 } from './agent-restart-journal.js';
 import type { RequestedExit } from './agent-restart-journal.js';
 import {
@@ -134,23 +134,29 @@ export const planAgentRestarts = (
   });
 
 const ON_ANOTHER_SERVER = 'it does not run on the current Rex server';
+const ANOTHER_RUN = 'another run is restarting it';
 const RUN_STATE_UNKNOWN = 'Rex did not say whether it still runs';
 
 /**
  * Records the exit right before it goes out and takes it back only when Rex
- * refused it. Every other outcome may have reached the agent.
+ * refused it. Every other outcome may have reached the agent. When another run
+ * sent the exit first, nothing goes out.
  */
 const recordingExit = (
   identity: IdentityStore,
   stopClient: AgentStopClient,
   exit: Omit<RequestedExit, 'exitRequestedAt'>,
-  now: () => number
+  now: () => number,
+  onLostClaim: () => void
 ): AgentStopClient => ({
   ...stopClient,
   sendGracefulExit: (target) => {
     const database = identity.databaseConnection();
     const requested = { ...exit, exitRequestedAt: now() };
-    recordRequestedExit(database, requested);
+    if (!claimRequestedExit(database, requested)) {
+      onLostClaim();
+      return { method: 'send_and_enter', refused: true, sent: false };
+    }
     const send = stopClient.sendGracefulExit(target);
     if (!send.sent && send.refused === true) {
       forgetRequestedExit(database, requested);
@@ -185,6 +191,15 @@ const stopForRestart = async (
       'Dispatch has no record of its process'
     );
   }
+  if (
+    readRequestedExit(
+      identity.databaseConnection(),
+      agentId,
+      binding.generation
+    ) !== null
+  ) {
+    return withoutRestart(agentId, 'skipped', ANOTHER_RUN);
+  }
   const stopClient = client.stopClient(workspace.server);
   const live = stopClient.inspectTarget({
     blockId: rexBlockId,
@@ -205,10 +220,11 @@ const stopForRestart = async (
     return withoutRestart(
       agentId,
       'skipped',
-      'its pane runs another process than the one Dispatch launched'
+      'its process does not match the one that Dispatch launched'
     );
   }
   const { processGeneration, processPid } = launched;
+  let lostClaim = false;
   const stopped = await stopManagedAgent(
     identity,
     {
@@ -236,10 +252,16 @@ const stopForRestart = async (
         processGeneration,
         processPid,
       },
-      client.now
+      client.now,
+      () => {
+        lostClaim = true;
+      }
     ),
     observations
   );
+  if (lostClaim) {
+    return withoutRestart(agentId, 'skipped', ANOTHER_RUN);
+  }
   return stopped.isErr()
     ? withoutRestart(agentId, 'failed', stopped.error.message)
     : null;
@@ -318,6 +340,14 @@ const restartAgent = async (
       );
   if (ended !== null) {
     return ended;
+  }
+  const current = identity.currentBinding(agentId);
+  if (
+    current.isOk() &&
+    current.value !== null &&
+    current.value.generation !== agent.binding.generation
+  ) {
+    return withoutRestart(agentId, 'skipped', ANOTHER_RUN);
   }
   const resumed = resumeAgent(identity, agent, hostId, workspace, client);
   if (resumed.isErr()) {

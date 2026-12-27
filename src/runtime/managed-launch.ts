@@ -71,7 +71,11 @@ export type ManagedLaunchClient = Readonly<{
   /** Null guarantees the mutation was refused before creating a resource. */
   launch: (
     target: ManagedLaunchTarget,
-    recordWindow: (window: RexLaunchWindow) => void
+    recordWindow: (
+      window: RexLaunchWindow & Pick<RexLaunchReceipt, 'cliVersion'>
+    ) => void,
+    /** Differs for every attempt, so that Rex never answers with an old one. */
+    idempotencyKey: string
   ) => RexLaunchReceipt | null;
   verify: (target: ManagedLaunchTarget, runtime: RexLaunchReceipt) => boolean;
 }>;
@@ -375,7 +379,7 @@ export const launchManagedAgent = (
         [JSON.stringify(receipt), request.hostId, request.idempotencyKey]
       );
     };
-    const runtime = client.launch(target, saveReceipt);
+    const runtime = client.launch(target, saveReceipt, request.idempotencyKey);
     if (runtime === null) {
       database.run(
         'DELETE FROM managed_rex_launches WHERE host_id = ? AND idempotency_key = ? AND state = ? AND receipt IS NULL',
