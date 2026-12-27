@@ -50,7 +50,7 @@ export const OPERATOR_COMMANDS = [
   },
   {
     summary:
-      'Show how managed CLIs would be updated; --confirm updates them (alias: system update)',
+      'Show how managed CLIs would be updated; --confirm updates them, --restart-outdated also restarts lagging agents (alias: system update)',
     usage: 'update [cli]',
   },
   {

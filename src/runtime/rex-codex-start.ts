@@ -27,6 +27,7 @@ import {
   rexResumeRecordSchema,
 } from './rex-activity.js';
 import { createRexInvoker } from './rex-client.js';
+import type { ResumedWorker } from './rex-managed-launch.js';
 
 const verifyWorkspace = `
   local expected = rex.args
@@ -228,6 +229,21 @@ const isCanonicalDirectory = (cwd: string): boolean => {
   }
 };
 
+const defaultActorMcpBin = resolve(
+  join(import.meta.dir, '../../bin/mcp-actor.ts')
+);
+
+/** Lets the actor connection of a worker find who it acts for. */
+const workerPaneEnv = (
+  hostId: string,
+  launchToken: string,
+  databasePath: string | null
+): Record<string, string> => ({
+  DISPATCH_NEXT_HOST_ID: hostId,
+  DISPATCH_NEXT_LAUNCH_TOKEN: launchToken,
+  ...(databasePath === null ? {} : { DISPATCH_NEXT_DB: databasePath }),
+});
+
 const readProcessStartTime = (pid: number): string | null => {
   const proc = Bun.spawnSync(
     ['/bin/ps', '-ww', '-p', String(pid), '-o', 'lstart='],
@@ -290,13 +306,33 @@ const resolveDatabaseFilePath = (identity: IdentityStore): string | null => {
   return process.env.DISPATCH_NEXT_DB ?? null;
 };
 
-const resolveHookStateDir = (): string => {
-  if (process.env.DISPATCH_HOOK_STATE_DIR) {
-    return process.env.DISPATCH_HOOK_STATE_DIR;
+export const resolveHookStateDir = (
+  env: Readonly<Record<string, string | undefined>> = process.env
+): string => {
+  if (env.DISPATCH_HOOK_STATE_DIR) {
+    return env.DISPATCH_HOOK_STATE_DIR;
   }
-  const stateRoot =
-    process.env.XDG_STATE_HOME ?? join(homedir(), '.local/state');
+  const stateRoot = env.XDG_STATE_HOME ?? join(homedir(), '.local/state');
   return join(stateRoot, 'dispatch-next/hooks');
+};
+
+/** How to resume a worker so that it keeps its role and its actor tools. */
+export const resumedCodexWorker = (
+  identity: IdentityStore,
+  input: Readonly<{
+    codexArgs: readonly string[];
+    hostId: string;
+    launchToken: string;
+  }>
+): ResumedWorker => {
+  const databasePath = resolveDatabaseFilePath(identity);
+  return {
+    args: [
+      ...input.codexArgs,
+      ...buildActorMcpCodexArgs(defaultActorMcpBin, databasePath),
+    ],
+    env: workerPaneEnv(input.hostId, input.launchToken, databasePath),
+  };
 };
 
 /**
@@ -440,12 +476,14 @@ const hasTurnStopSince = (
   return row !== null;
 };
 
+/** Whether a CLI waits for a person to trust its hooks or its folder. */
+export const isWaitingForTrust = (screenText: string): boolean =>
+  /Hooks need review|Trust all and continue|Do you trust|Accessing workspace/i.test(
+    screenText
+  );
+
 export const isCodexInteractivePromptReady = (screenText: string): boolean => {
-  if (
-    /Hooks need review|Trust all and continue|Do you trust|Accessing workspace/i.test(
-      screenText
-    )
-  ) {
+  if (isWaitingForTrust(screenText)) {
     return false;
   }
   return /[›>]\s*Ask Codex/i.test(screenText);
@@ -527,9 +565,7 @@ export const createRexCodexStartClient = (
   }>
 ): CodexStartClient => {
   const invoke = createRexInvoker(options.server);
-  const actorMcpBin =
-    options.actorMcpBin ??
-    resolve(join(import.meta.dir, '../../bin/mcp-actor.ts'));
+  const actorMcpBin = options.actorMcpBin ?? defaultActorMcpBin;
   const observations =
     options.observations ?? new ObservationStore(options.identity);
   const resolvedDbPath = resolveDatabaseFilePath(options.identity);
@@ -655,13 +691,6 @@ export const createRexCodexStartClient = (
         window: spawnWindowScript,
       } as const;
       const script = scriptByPlacement[input.placement];
-      const paneEnv: Record<string, string> = {
-        DISPATCH_NEXT_HOST_ID: input.hostId,
-        DISPATCH_NEXT_LAUNCH_TOKEN: input.launchToken,
-      };
-      if (resolvedDbPath !== null) {
-        paneEnv.DISPATCH_NEXT_DB = resolvedDbPath;
-      }
       const raw = invoke([
         'do',
         '-e',
@@ -670,7 +699,7 @@ export const createRexCodexStartClient = (
         JSON.stringify({
           command,
           cwd: input.cwd,
-          env: paneEnv,
+          env: workerPaneEnv(input.hostId, input.launchToken, resolvedDbPath),
           idempotency_key: `cold-${input.idempotencyKey}`,
           instance_id: input.workspace.instanceId,
           label: input.workspace.sessionLabel,

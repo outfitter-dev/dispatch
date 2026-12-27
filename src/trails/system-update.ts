@@ -1,8 +1,14 @@
-import { InternalError, Result, trail } from '@ontrails/core';
+import { ConflictError, Result, trail } from '@ontrails/core';
 import { z } from 'zod';
 
-import { listOutdatedSessions } from '../inspection/cli-versions.js';
 import { dispatchScopes } from '../permits.js';
+import { restartOutcomes } from '../runtime/agent-restart.js';
+import { agentActivities } from '../runtime/agent-turn.js';
+import {
+  listOutdatedAgents,
+  restartOutdatedAgents,
+} from '../runtime/outdated-agents.js';
+import { agentRestartResource } from '../runtime/rex-agent-restart.js';
 import { identityStoreResource } from '../services/identity.js';
 import { managedClis } from '../versions/catalog.js';
 import { cliVersionsResource } from '../versions/inventory.js';
@@ -31,18 +37,36 @@ const updateSchema = z.object({
   verifiedVersion: z.string().nullable(),
 });
 
+const restartSchema = z.object({
+  agentId: z.string(),
+  blockId: z.string().nullable(),
+  generation: z.number().int().nullable(),
+  launchedVersion: z.string().nullable(),
+  outcome: z.enum(restartOutcomes),
+  /** Why the agent was not restarted, or why it could not be. */
+  reason: z.string().nullable(),
+  /** The resumed CLI waits for a person to trust its hooks or folder. */
+  waitingForTrust: z.boolean(),
+});
+
 const systemUpdateOutput = z.object({
   /** False for a preview, which changes nothing. */
   applied: z.boolean(),
   outdatedSessions: z.array(
     z.object({
+      /** What the agent was doing when the command looked. */
+      activity: z.enum(agentActivities),
       agentId: z.string(),
       cli: z.enum(managedClis),
       installedVersion: z.string(),
       launchedVersion: z.string(),
+      /** Inbox items that the agent has not acknowledged or answered. */
+      unresolvedInboxItems: z.number().int(),
     })
   ),
   outdatedSessionsTruncated: z.boolean(),
+  /** Empty unless a restart was asked for. */
+  restarts: z.array(restartSchema),
   updates: z.array(updateSchema),
 });
 
@@ -73,7 +97,7 @@ const applyUpdate = async (
     const ending =
       run.exitCode === null ? 'did not finish' : `exited with ${run.exitCode}`;
     return Result.err(
-      new InternalError(
+      new ConflictError(
         `${plan.cli}: \`${plan.command.join(' ')}\` ${ending}${run.outputTail === '' ? '' : `\n${run.outputTail}`}`
       )
     );
@@ -81,7 +105,7 @@ const applyUpdate = async (
   const { version } = await updater.inspect(plan.cli);
   return version === null
     ? Result.err(
-        new InternalError(
+        new ConflictError(
           `${plan.cli}: the updater finished, but the installed copy no longer reports its version`
         )
       )
@@ -97,7 +121,7 @@ const applyUpdate = async (
 export const systemUpdate = trail('system.update', {
   args: ['target'],
   description:
-    'Show how each CLI that Dispatch manages would be updated, and with confirmation update it the way it was installed',
+    'Show how each CLI that Dispatch manages would be updated, and with confirmation update it the way it was installed and restart agents on older versions',
   dryRun: true,
   examples: [
     {
@@ -105,6 +129,7 @@ export const systemUpdate = trail('system.update', {
         applied: false,
         outdatedSessions: [],
         outdatedSessionsTruncated: false,
+        restarts: [],
         updates: [],
       },
       input: {},
@@ -148,7 +173,7 @@ export const systemUpdate = trail('system.update', {
         .filter((update) => update.outcome === 'updated')
         .map((update) => `${update.cli} ${update.verifiedVersion}`);
       return Result.err(
-        new InternalError(
+        new ConflictError(
           [
             ...failures,
             ...(finished.length === 0
@@ -159,20 +184,33 @@ export const systemUpdate = trail('system.update', {
       );
     }
 
-    const outdated = listOutdatedSessions(
-      identityStoreResource.from(context).databaseConnection(),
-      context.env ?? {},
-      new Map(
-        updates.map((update) => [
-          update.cli,
-          update.verifiedVersion ?? update.installedVersion,
-        ])
-      )
+    const identity = identityStoreResource.from(context);
+    const env = context.env ?? {};
+    const client = agentRestartResource.from(context);
+    const installed = new Map(
+      updates.map((update) => [
+        update.cli,
+        update.verifiedVersion ?? update.installedVersion,
+      ])
     );
+    const restarts = input.restartOutdated
+      ? await restartOutdatedAgents(
+          identity,
+          env,
+          installed,
+          { apply: applied, waitMs: input.restartWaitSeconds * 1000 },
+          client
+        )
+      : Result.ok([]);
+    if (restarts.isErr()) {
+      return restarts;
+    }
+    const outdated = listOutdatedAgents(identity, env, installed, client);
     return Result.ok({
       applied,
-      outdatedSessions: outdated.sessions,
+      outdatedSessions: outdated.agents,
       outdatedSessionsTruncated: outdated.truncated,
+      restarts: restarts.value,
       updates,
     });
   },
@@ -181,6 +219,19 @@ export const systemUpdate = trail('system.update', {
       .boolean()
       .default(false)
       .describe('Run the updates. Without it, the plan is only shown'),
+    restartOutdated: z
+      .boolean()
+      .default(false)
+      .describe(
+        'Also restart live agents that run an older version, each once its turn has ended'
+      ),
+    restartWaitSeconds: z
+      .number()
+      .int()
+      .min(0)
+      .max(3600)
+      .default(600)
+      .describe('How long to wait for agents that are in the middle of a turn'),
     target: z
       .enum([...updatableClis, 'all'])
       .default('all')
@@ -189,5 +240,10 @@ export const systemUpdate = trail('system.update', {
   intent: 'write',
   output: systemUpdateOutput,
   permit: { scopes: [dispatchScopes.admin] },
-  resources: [identityStoreResource, cliVersionsResource, cliUpdaterResource],
+  resources: [
+    identityStoreResource,
+    cliVersionsResource,
+    cliUpdaterResource,
+    agentRestartResource,
+  ],
 });

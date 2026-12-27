@@ -103,7 +103,7 @@ const manualReasons: Readonly<
   bun: 'Dispatch does not know which Bun package this is',
   homebrew: 'Dispatch cannot tell which Homebrew package this is',
   mise: 'mise manages this copy; update it with `mise upgrade`',
-  npm: 'this copy is not in a global npm folder; update it where it was added',
+  npm: 'Dispatch does not update this npm copy; update it where it was added',
   source: 'this copy runs from a source checkout; update the checkout',
   standalone: 'this copy has no updater of its own; install the new version',
   system: 'a system package manager owns this copy and may need `sudo`',

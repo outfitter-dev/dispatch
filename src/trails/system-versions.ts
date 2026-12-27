@@ -61,7 +61,14 @@ export const systemVersions = trail('system.versions', {
     );
     return Result.ok({
       clis,
-      outdatedSessions: outdated.sessions,
+      outdatedSessions: outdated.sessions.map(
+        ({ agentId, cli, installedVersion, launchedVersion }) => ({
+          agentId,
+          cli,
+          installedVersion,
+          launchedVersion,
+        })
+      ),
       outdatedSessionsTruncated: outdated.truncated,
     });
   },

@@ -119,7 +119,11 @@ test('holds an ambiguous launch and reserves its generation before provider I/O'
             f.client
           ).isErr()
         ).toBe(true);
-        f.client.launch({ ...f.request, generation: 1 }, recordWindow);
+        f.client.launch(
+          { ...f.request, generation: 1 },
+          recordWindow,
+          'competitor'
+        );
         recordWindow({
           blockId: f.runtime.blockId,
           windowId: f.runtime.windowId,
@@ -240,7 +244,7 @@ test('fences competing authorization and direct bindings until the launch is aud
   try {
     const client: ManagedLaunchClient = {
       ...f.client,
-      launch: (target, recordWindow) => {
+      launch: (target, recordWindow, idempotencyKey) => {
         const authorization = authorizeAgent(competing, {
           ...f.request,
           operatorReference: 'test:competing-authorization',
@@ -268,7 +272,7 @@ test('fences competing authorization and direct bindings until the launch is aud
         expect(
           competing.currentBinding(f.request.canonicalConversationId).unwrap()
         ).toBeNull();
-        return f.client.launch(target, recordWindow);
+        return f.client.launch(target, recordWindow, idempotencyKey);
       },
     };
     expect(

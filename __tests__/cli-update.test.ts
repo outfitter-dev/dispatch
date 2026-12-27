@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createTrailContext, run } from '@ontrails/core';
+import { ConflictError, createTrailContext, run } from '@ontrails/core';
 
 import { authorizeAgent, registerAgent } from '../src/admin/store.js';
 import { app } from '../src/app.js';
@@ -383,6 +383,8 @@ describe('dispatch update (DIS-173)', () => {
       }
     );
     expect(commands).toHaveLength(2);
+    // The command line hides the message of an internal error.
+    expect(result.isErr() && result.error).toBeInstanceOf(ConflictError);
     expect(result.isErr() && result.error.message).toBe(
       'amber: `/a/amber self-update` exited with 7\ndisk is full\nUpdated: codex 1.1.0'
     );
