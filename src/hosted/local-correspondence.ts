@@ -402,6 +402,13 @@ export const createLocalCorrespondenceHost = (
     store.resetUploads(envelope.receipt.id);
     return admission;
   };
+  const savedEnvelope = (row: LocalCorrespondenceRow) => {
+    try {
+      return hostedCorrespondenceEnvelopeSchema.parse(JSON.parse(row.envelope));
+    } catch (error) {
+      throw new FinalRefusalError('envelope_unreadable', { cause: error });
+    }
+  };
   let flushing: Promise<void> | null = null;
   let cursor = 0;
   // Per recipient, the first work that could not settle in its last try. Later
@@ -419,9 +426,7 @@ export const createLocalCorrespondenceHost = (
         waiting.delete(row.recipient_id);
       }
       try {
-        const envelope = hostedCorrespondenceEnvelopeSchema.parse(
-          JSON.parse(row.envelope)
-        );
+        const envelope = savedEnvelope(row);
         if (row.state === 'admitted' && !waiting.has(row.recipient_id)) {
           await submitOnce(envelope, row);
         } else if (row.state === 'submitting' && row.receipt === null) {
@@ -434,10 +439,13 @@ export const createLocalCorrespondenceHost = (
       } catch (error) {
         if (
           !(error instanceof FinalRefusalError) &&
-          store.isOpen(row.operation_id) &&
           !waiting.has(row.recipient_id)
         ) {
+          // Hold first, so that a failed read cannot let later work through.
           waiting.set(row.recipient_id, row.ordinal);
+          if (!store.isOpen(row.operation_id)) {
+            waiting.delete(row.recipient_id);
+          }
         }
         store.noteError(row.operation_id, 'recovery_pending');
       }

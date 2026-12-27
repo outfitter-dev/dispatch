@@ -408,3 +408,24 @@ test('later work waits when earlier work fails locally after its claim', async (
     context.close();
   }
 });
+
+test('work that can never be read does not block its recipient', async () => {
+  const context = setup();
+  try {
+    const first = context.request('A');
+    await context.adapter.admit(first);
+    await context.adapter.admit(context.request('B'));
+    context.identity
+      .databaseConnection()
+      .run(
+        "UPDATE hosted_local_correspondence SET envelope='{}' WHERE operation_id=?",
+        [first.receipt.id]
+      );
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+  } finally {
+    context.close();
+  }
+});
