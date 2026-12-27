@@ -7,6 +7,8 @@ import type { CliEnv, InstalledCli } from './probe.js';
 import type { UpdatableCli } from './update-plan.js';
 
 const UPDATE_TIMEOUT_MS = 10 * 60 * 1000;
+/** Time to clean up between the request to stop and the forced stop. */
+const STOP_GRACE_MS = 5000;
 const OUTPUT_GRACE_MS = 500;
 const OUTPUT_TAIL_CHARS = 2000;
 
@@ -66,7 +68,8 @@ const collectTail = (stream: ReadableStream<Uint8Array<ArrayBuffer>>) => {
 export const runUpdateCommand = async (
   command: readonly string[],
   env: CliEnv,
-  timeoutMs: number = UPDATE_TIMEOUT_MS
+  timeoutMs: number = UPDATE_TIMEOUT_MS,
+  stopGraceMs: number = STOP_GRACE_MS
 ): Promise<UpdateRun> => {
   try {
     const child = Bun.spawn([...command], {
@@ -74,13 +77,23 @@ export const runUpdateCommand = async (
       stderr: 'pipe',
       stdin: 'ignore',
       stdout: 'pipe',
-      timeout: timeoutMs,
     });
+    let timedOut = false;
+    const stop = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGTERM');
+    }, timeoutMs);
+    const forceStop = setTimeout(
+      () => child.kill('SIGKILL'),
+      timeoutMs + stopGraceMs
+    );
     const outputs = [collectTail(child.stdout), collectTail(child.stderr)];
     await child.exited;
+    clearTimeout(stop);
+    clearTimeout(forceStop);
     const tails = await Promise.all(outputs.map((output) => output.end()));
     return {
-      exitCode: child.exitCode,
+      exitCode: timedOut ? null : child.exitCode,
       outputTail: Bun.stripANSI(tails.join('\n')).trim(),
     };
   } catch (error) {

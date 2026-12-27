@@ -169,6 +169,23 @@ describe('running an updater (DIS-173)', () => {
     expect(missing.exitCode).toBeNull();
   });
 
+  test('ends an updater that ignores the request to stop', async () => {
+    const path = script(
+      makeBin(),
+      'updater',
+      "trap '' TERM; i=0; while [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done"
+    );
+    const started = Date.now();
+    const stuck = await runUpdateCommand(
+      [path],
+      { PATH: '/usr/bin:/bin' },
+      100,
+      100
+    );
+    expect(stuck.exitCode).toBeNull();
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
   test('reads the new Dispatch version from a new process', async () => {
     const dir = makeBin();
     script(dir, 'dispatch', 'echo "dispatch 99.1.2"');
