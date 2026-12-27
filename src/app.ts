@@ -22,14 +22,17 @@ import * as rexBlockLifecycle from './trails/rex-block-lifecycle.js';
 import * as runtimeAdmin from './trails/runtime-admin.js';
 import * as hostAdmin from './trails/host-admin.js';
 import * as systemStatus from './trails/system-status.js';
+import * as systemUpdate from './trails/system-update.js';
 import * as systemVersions from './trails/system-versions.js';
 import { cliVersionsResource } from './versions/inventory.js';
+import { cliUpdaterResource } from './versions/updater.js';
 
 export const app = topo(
   'dispatch-next',
   systemStatus,
+  systemUpdate,
   systemVersions,
-  { cliVersionsResource },
+  { cliUpdaterResource, cliVersionsResource },
   identityResources,
   providerArchiveResources,
   agentRead,
@@ -78,6 +81,7 @@ export const trailsOverlays = [
       stop: 'runtime.agent.stop',
       tail: 'runtime.agent.output',
       unarchive: 'agent.unarchive',
+      update: 'system.update',
       versions: 'system.versions',
       watch: 'event.wait',
     },
