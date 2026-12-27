@@ -20,7 +20,12 @@ import { z } from 'zod';
 
 type Mailbox = Pick<
   ReturnType<typeof createHostedCorrespondence>,
-  'pending' | 'reserve' | 'recordReceipt' | 'recordReply' | 'reject'
+  | 'claimSubmission'
+  | 'pending'
+  | 'reserve'
+  | 'recordReceipt'
+  | 'recordReply'
+  | 'reject'
 >;
 export interface HostSocket {
   send(frame: string): void;
@@ -226,6 +231,14 @@ export const createHostRelay = (options: {
           const value = z.strictObject({ operationId }).parse(input);
           authorize(session, value.operationId);
           result = { authorized: true };
+        } else if (method === 'claim') {
+          // No grant check: a host whose grant was revoked must still learn that
+          // the work was already submitted. Submission itself needs `authorize`.
+          const value = z.strictObject({ operationId }).parse(input);
+          result = options.mailbox.claimSubmission(
+            session.host,
+            value.operationId
+          );
         } else if (method === 'reserve') {
           const value = reserveSchema.parse(input);
           authorize(session, value.operationId);

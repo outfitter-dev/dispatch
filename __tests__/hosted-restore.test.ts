@@ -1,0 +1,152 @@
+import { expect, test } from 'bun:test';
+
+import { setup } from './local-correspondence-fixture.js';
+
+test('a host restored to just before submission never submits the same work again', async () => {
+  const context = setup();
+  try {
+    const envelope = context.request('A');
+    const { id } = envelope.receipt;
+    await context.adapter.admit(envelope);
+    const restore = context.backUpHost();
+    await context.adapter.flush();
+    const recorded = context.inspect(id).providerReceipt;
+    expect(recorded?.state).toBe('accepted');
+
+    const restored = restore();
+    await restored.flush();
+    await restored.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+    expect(restored.inspect(id)).toMatchObject({
+      providerState: 'accepted',
+      receiptUploaded: true,
+      state: 'complete',
+    });
+    expect(context.inspect(id).providerReceipt).toEqual(recorded);
+
+    // The original message ID survived the restore, so a reply still returns.
+    const { localMessageId } = recorded ?? { localMessageId: '' };
+    context.inbox
+      .reply({
+        body: 'late reply',
+        idempotencyKey: 'late-reply',
+        messageId: localMessageId,
+        provenance: { kind: 'native_tool', reference: 'test-worker' },
+        recipientActorId: context.recipient.id,
+      })
+      .unwrap();
+    await restored.flush();
+    expect(context.inspect(id).reply?.body).toBe('late reply');
+  } finally {
+    context.close();
+  }
+});
+
+test('a host restored before a result was uploaded reports it as unknown and holds the recipient', async () => {
+  const context = setup();
+  try {
+    const envelope = context.request('A');
+    const { id } = envelope.receipt;
+    await context.adapter.admit(envelope);
+    const restore = context.backUpHost();
+    context.controls.receiptFailures = 1;
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+    expect(context.inspect(id).providerReceipt).toBeNull();
+
+    const restored = restore();
+    await restored.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+    expect(context.inspect(id).providerReceipt?.state).toBe('unknown');
+    const next = await restored.admit(context.request('B'));
+    expect(next.state).toBe('held');
+  } finally {
+    context.close();
+  }
+});
+
+test('a host restored to before admission does not repeat redelivered work', async () => {
+  const context = setup();
+  try {
+    const envelope = context.request('A');
+    const { id } = envelope.receipt;
+    const restore = context.backUpHost();
+    await context.adapter.admit(envelope);
+    context.controls.receiptFailures = 1;
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+
+    const restored = restore();
+    const [redelivered] = context.pending();
+    if (!redelivered) {
+      throw new Error('missing_redelivery');
+    }
+    await restored.admit(redelivered);
+    await restored.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+    expect(context.inspect(id).providerReceipt?.state).toBe('unknown');
+  } finally {
+    context.close();
+  }
+});
+
+test('an unreachable gateway delays submission without ending the work', async () => {
+  const context = setup();
+  try {
+    const envelope = context.request('A');
+    const { id } = envelope.receipt;
+    await context.adapter.admit(envelope);
+    context.controls.claimUnavailable = true;
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(0);
+    expect(context.adapter.inspect(id)).toMatchObject({
+      lastError: 'recovery_pending',
+      providerState: null,
+      state: 'admitted',
+    });
+    context.controls.claimUnavailable = false;
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+    expect(context.inspect(id).providerReceipt?.state).toBe('accepted');
+  } finally {
+    context.close();
+  }
+});
+
+test('a restored gateway gets back results the host had already uploaded', async () => {
+  const context = setup();
+  try {
+    const envelope = context.request('A');
+    const { id } = envelope.receipt;
+    const restore = context.backUpRemote();
+    const admission = await context.adapter.admit(envelope);
+    await context.adapter.flush();
+    context.inbox
+      .reply({
+        body: 'finished',
+        idempotencyKey: 'reply',
+        messageId: admission.localMessageId ?? '',
+        provenance: { kind: 'native_tool', reference: 'test-worker' },
+        recipientActorId: context.recipient.id,
+      })
+      .unwrap();
+    await context.adapter.flush();
+    const before = context.inspect(id);
+    expect(before.reply?.body).toBe('finished');
+
+    restore();
+    expect(context.inspect(id).providerReceipt).toBeNull();
+    const [redelivered] = context.pending();
+    if (!redelivered) {
+      throw new Error('missing_redelivery');
+    }
+    expect(await context.adapter.admit(redelivered)).toEqual(admission);
+    await context.adapter.flush();
+    const after = context.inspect(id);
+    expect(after.providerReceipt).toEqual(before.providerReceipt);
+    expect(after.reply).toEqual(before.reply);
+    expect(context.controls.nativeCalls).toBe(1);
+  } finally {
+    context.close();
+  }
+});

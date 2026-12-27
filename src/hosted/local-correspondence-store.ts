@@ -174,6 +174,13 @@ export const createLocalCorrespondenceStore = (
         [scope, id]
       );
     },
+    /** The gateway asked again, so its copy may predate results already sent. */
+    resetUploads(id: string) {
+      database.run(
+        'UPDATE hosted_local_correspondence SET receipt_uploaded=0,rejection_uploaded=0,reply_uploaded=0 WHERE scope=? AND operation_id=?',
+        [scope, id]
+      );
+    },
     start(id: string) {
       return database
         .transaction(() => {

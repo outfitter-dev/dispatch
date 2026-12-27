@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { hostedCorrespondenceReceiptSchema } from './correspondence-types.js';
+import {
+  hostedCorrespondenceClaimSchema,
+  hostedCorrespondenceReceiptSchema,
+} from './correspondence-types.js';
 import type {
   HostedCorrespondenceRejectionReason,
   HostedCorrespondenceReply,
@@ -70,6 +73,11 @@ export const createHostGateway = (options: {
     async authorize(operationId: string) {
       z.strictObject({ authorized: z.literal(true) }).parse(
         await call('authorize', { operationId })
+      );
+    },
+    async claimSubmission(operationId: string) {
+      return hostedCorrespondenceClaimSchema.parse(
+        await call('claim', { operationId })
       );
     },
     async publishDirectory(snapshot: DirectorySnapshot) {

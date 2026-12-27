@@ -1,4 +1,5 @@
 import type {
+  HostedCorrespondenceClaim,
   HostedCorrespondenceEnvelope,
   HostedCorrespondenceReceipt,
   HostedCorrespondenceRejectionReason,
@@ -13,6 +14,8 @@ import type { RuntimeBinding } from '../store/identity/types.js';
 
 export interface LocalCorrespondenceGateway {
   authorize(operationId: string): Promise<void>;
+  /** Must grant each operation once, across every copy of this host's ledger. */
+  claimSubmission(operationId: string): Promise<HostedCorrespondenceClaim>;
   recordReceipt(
     operationId: string,
     receipt: HostedProviderReceipt

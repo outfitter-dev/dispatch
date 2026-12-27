@@ -56,6 +56,14 @@ export const hostedCorrespondenceReceiptSchema = z.strictObject({
   reservedAt: z.iso.datetime().nullable(),
   target: hostedCorrespondenceTargetSchema,
 });
+export const hostedCorrespondenceClaimSchema = z.strictObject({
+  claimed: z.boolean(),
+  /** What the gateway already recorded when the claim is refused. */
+  providerReceipt: hostedProviderReceiptSchema.nullable(),
+});
+export type HostedCorrespondenceClaim = z.infer<
+  typeof hostedCorrespondenceClaimSchema
+>;
 export type HostedCorrespondenceCaller = Readonly<{
   actorId: string;
   grantId: string;

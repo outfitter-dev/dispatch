@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import type {
   HostedCorrespondenceCaller,
+  HostedCorrespondenceClaim,
   HostedCorrespondenceHost,
   HostedCorrespondenceEnvelope,
   HostedCorrespondenceReceipt,
@@ -68,6 +69,14 @@ export const createHostedCorrespondence = (options: {
     receipt TEXT NOT NULL,
     UNIQUE (tenant_id, grant_id, actor_id, origin_id, operation_key)
   ) STRICT`);
+  // One row per operation, kept for good. It outlives any one copy of the host ledger.
+  database.run(`CREATE TABLE IF NOT EXISTS hosted_correspondence_claims (
+    operation_id TEXT PRIMARY KEY,
+    claimed_at TEXT NOT NULL
+  ) STRICT`);
+  const findClaim = database.query<{ claimed_at: string }, [string]>(
+    'SELECT claimed_at FROM hosted_correspondence_claims WHERE operation_id = ?'
+  );
   const find = database.query<OperationRow, [string]>(
     'SELECT * FROM hosted_correspondence WHERE id = ?'
   );
@@ -226,6 +235,22 @@ export const createHostedCorrespondence = (options: {
       return save({ ...receipt, reservedAt: new Date(now()).toISOString() });
     }
   );
+  const claimSubmission = database.transaction(
+    (host: HostedCorrespondenceHost, id: string): HostedCorrespondenceClaim => {
+      const { providerReceipt, reservedAt } = hostOwned(host, id);
+      if (reservedAt === null) {
+        return fail('operation_unreserved');
+      }
+      if (providerReceipt !== null || findClaim.get(id)) {
+        return { claimed: false, providerReceipt };
+      }
+      database.run('INSERT INTO hosted_correspondence_claims VALUES (?,?)', [
+        id,
+        new Date(now()).toISOString(),
+      ]);
+      return { claimed: true, providerReceipt: null };
+    }
+  );
   const recordReceipt = database.transaction(
     (
       host: HostedCorrespondenceHost,
@@ -325,6 +350,8 @@ export const createHostedCorrespondence = (options: {
   );
   return {
     admit: admit.immediate,
+    /** Granted once per operation. A restored or copied host ledger cannot win it again. */
+    claimSubmission: claimSubmission.immediate,
     inspect: owned,
     /** Reserved operations remain visible for local reconciliation after a lost ACK. */
     pending(

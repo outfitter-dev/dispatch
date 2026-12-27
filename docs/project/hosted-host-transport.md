@@ -10,7 +10,7 @@ Committed mailbox intents enter a persistent per-host sequence. Resume and live 
 
 The host maps each exact tenant/grant/actor/origin tuple to an existing local sender selected by the operator. It validates expiry, contract, target generation and route fingerprint. One local transaction creates the request-delivery inbox entry, reserves its exact native attempt, and records the operation mapping. The daemon excludes hosted-owned work even when a native attempt ends rejected. Native submission is reachable only through the existing Codex/default and Claude Project adapters, with another remote and local authority check immediately before native I/O.
 
-The configured host owns an exclusive local ledger claim for its full lifetime, acquired before any recovery. A second live process for that database and host tuple cannot start. Crash recovery requires the kernel to confirm the prior process is absent; PID reuse or inaccessible liveness fails closed. The local ledger records submission before invoking the provider. An exact native reservation that never crossed its submission claim ends as a rejected/no-submission receipt. Unknown or interrupted work is reconciled through the frozen native attempt and never blindly submitted again. The same recipient stays held while an earlier native attempt remains uncertain. Exact recipient consumption, definitive frozen-attempt reconciliation, or an explicit operator disposition releases that barrier without rewriting the historical receipt or resubmitting the original work. Receipt and reply uploads retry from persisted evidence. A held operation retains its local diagnostic reference. It does not claim provider acceptance. Local inspection reports admission, provider and upload state without adding conversation turns.
+The configured host owns an exclusive local ledger claim for its full lifetime, acquired before any recovery. A second live process for that database and host tuple cannot start. Crash recovery requires the kernel to confirm the prior process is absent; PID reuse or inaccessible liveness fails closed. The local ledger records submission before invoking the provider. An exact native reservation that never crossed its submission claim ends as a rejected/no-submission receipt. Unknown or interrupted work is reconciled through the frozen native attempt and never blindly submitted again. The same recipient stays held while an earlier native attempt remains uncertain. Exact recipient consumption, definitive frozen-attempt reconciliation, or an explicit operator disposition releases that barrier without rewriting the historical receipt or resubmitting the original work. Before each submission the host claims the operation at the gateway, which grants it once across every copy of the host's ledger. An unreachable gateway leaves the work admitted for a later attempt. Receipt and reply uploads retry from persisted evidence. When the gateway delivers an operation the host already knows, the host sends its reservation, receipt and reply again. A held operation retains its local diagnostic reference. It does not claim provider acceptance. Local inspection reports admission, provider and upload state without adding conversation turns.
 
 ## Studio launcher
 
@@ -18,6 +18,31 @@ The source launcher is `fixtures/hosted-correspondence/host.ts`. Set `DISPATCH_H
 
 Create the isolated host, sender mapping, native target and directory grant through explicit local operator APIs before starting. The launcher does not enroll targets on incoming requests. It publishes a complete directory snapshot at startup and every minute, validates its exact ACK, and reconnects the same durable host queue after a transport loss. A policy fence places the client on hold. The default Claude Project inspector permits verified thread routes and holds coordinator routes unless a trusted runtime inspector is supplied. Coordinator replacement requires explicit relinking.
 
+## Restore from a backup
+
+The host and the gateway keep separate databases. Restoring one leaves it behind the other, so follow these steps instead of only copying the file back.
+
+### Restore the Studio host
+
+1. Stop the host. Make sure no other copy of its database is running on any machine. The exclusive ledger claim covers one database file, not its copies.
+2. Restore the identity database.
+3. Enroll a new host incarnation, and publish its directory under it. The restored directory sequence is behind the gateway, which refuses an older snapshot, so the old incarnation cannot start until its sequence has caught up. Do not wait for that.
+4. Settle what the old incarnation left open. Its operations are not delivered to the new one. Look at the agent's own thread to see whether the work arrived before asking a caller to send it again.
+
+If the old incarnation does run again, it submits nothing twice. Work whose result reached the gateway gets that result back. Work that was claimed without a recorded result becomes `unknown` and holds its recipient until an operator settles it.
+
+### Restore the gateway
+
+1. Stop the gateway, restore its database, and start it. Leave the host running or let it reconnect.
+2. The host sends results again for every unfinished operation that the restored gateway delivers.
+3. Expect gaps. An operation admitted after the backup is unknown to the gateway, so a caller that retries with the same key gets a new operation, and the agent can receive that work twice. An operation that expired without a reservation in the restored copy is not delivered again. Tell callers to check with the agent before repeating work sent after the backup.
+
+### Limits
+
+- A host that stops between its claim and its own record of the attempt reports `unknown`, although nothing was submitted. This is the safe direction.
+- A host ledger copied in the moment between recording an attempt and starting the provider call can report `rejected` for work that did arrive.
+- Restoring both databases to the same older point removes the evidence on both sides. Treat every operation since that point as unknown.
+
 ## Qualification boundaries
 
-Local regressions exercise the actual outbound client and relay, lost admission ACK, exact result lineage, current grant denial, native-attempt mapping, unknown holds, upload recovery, and daemon ownership. The fixed provider helper is also exercised with a controlled executable to establish exactly one invocation and zero invocations after a final authority denial. A controlled executable does not establish real provider acceptance. Record genuine native receipt, public HTTPS, authenticated MCP timeout, client identity and cleanup evidence separately before declaring the full cloud round trip qualified.
+Local regressions exercise the actual outbound client and relay, lost admission ACK, a restored host ledger, a restored gateway mailbox, exact result lineage, current grant denial, native-attempt mapping, unknown holds, upload recovery, and daemon ownership. The fixed provider helper is also exercised with a controlled executable to establish exactly one invocation and zero invocations after a final authority denial. The restore tests copy local SQLite files and use a fake provider. Restoring a Durable Object and enrolling a new incarnation on a real Studio host have not been tried. A controlled executable does not establish real provider acceptance. Record genuine native receipt, public HTTPS, authenticated MCP timeout, client identity and cleanup evidence separately before declaring the full cloud round trip qualified.

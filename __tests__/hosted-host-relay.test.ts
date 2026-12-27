@@ -136,6 +136,8 @@ test('actual host socket recovers lost admission ACK and uploads scoped receipt/
       try {
         if (!submitted) {
           await gateway.authorize(receipt.id);
+          const claim = await gateway.claimSubmission(receipt.id);
+          expect(claim.claimed).toBe(true);
           nativeSubmissions += 1;
           submitted = true;
         }
@@ -175,6 +177,15 @@ test('actual host socket recovers lost admission ACK and uploads scoped receipt/
     await expect(gateway.authorize(receipt.id)).rejects.toThrow(
       'host_request_rejected'
     );
+    // A host with a revoked grant still learns that the work was submitted.
+    expect(await gateway.claimSubmission(receipt.id)).toEqual({
+      claimed: false,
+      providerReceipt: {
+        localMessageId: 'local-original',
+        receiptReference: 'native-attempt',
+        state: 'accepted',
+      },
+    });
   } finally {
     await client.stop();
     await server.stop(true);

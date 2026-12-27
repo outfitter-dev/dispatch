@@ -182,6 +182,45 @@ test('unknown submission stays held and a changed target cannot reserve a frozen
   }
 });
 
+test('one submission claim is granted per reserved operation, also after a restart', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dispatch-correspondence-'));
+  const path = join(directory, 'test.sqlite');
+  try {
+    let { database, service } = setup(new Database(path));
+    const { id } = service.admit(principal, 'secret-a', request);
+    expect(() => service.claimSubmission(host, id)).toThrow(
+      'operation_unreserved'
+    );
+    service.reserve(host, id, target);
+    expect(() =>
+      service.claimSubmission({ ...host, incarnation: 'incarnation-b' }, id)
+    ).toThrow('operation_unavailable');
+    expect(service.claimSubmission(host, id)).toEqual({
+      claimed: true,
+      providerReceipt: null,
+    });
+    database.close();
+    ({ database, service } = setup(new Database(path)));
+    expect(service.claimSubmission(host, id)).toEqual({
+      claimed: false,
+      providerReceipt: null,
+    });
+    const providerReceipt = {
+      localMessageId: 'local-a',
+      receiptReference: 'native-a',
+      state: 'accepted',
+    } as const;
+    service.recordReceipt(host, id, providerReceipt);
+    expect(service.claimSubmission(host, id)).toEqual({
+      claimed: false,
+      providerReceipt,
+    });
+    database.close();
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
 test('bounded wait sees a fast committed reply and times out with the same durable receipt', async () => {
   const { service, database } = setup();
   try {
