@@ -45,7 +45,6 @@ const claimRefusals = new Set([
 ]);
 const isFinalRefusal = (method: string, error: unknown) =>
   method !== 'claim' ||
-  error instanceof z.ZodError ||
   (error instanceof Error && claimRefusals.has(error.message));
 const reserveSchema = z.strictObject({
   operationId,

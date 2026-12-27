@@ -29,8 +29,9 @@ export type {
   LocalCorrespondenceGateway,
 } from './local-correspondence-types.js';
 
-class ClaimUnansweredError extends Error {
-  override name = 'ClaimUnansweredError';
+/** Trying this operation again cannot help, so later work need not wait for it. */
+class FinalRefusalError extends Error {
+  override name = 'FinalRefusalError';
 }
 
 /** Local inbox admission commits before native work. The native adapter retains its own attempt ledger. */
@@ -229,7 +230,7 @@ export const createLocalCorrespondenceHost = (
       if (error instanceof Error && error.message === 'host_request_rejected') {
         return null;
       }
-      throw new ClaimUnansweredError('claim_unanswered', { cause: error });
+      throw error;
     }
   };
   // The gateway granted this submission before this ledger remembers asking, so
@@ -245,7 +246,7 @@ export const createLocalCorrespondenceHost = (
       }
       const { localMessageId } = savedAdmission(row);
       if (recorded && recorded.localMessageId !== localMessageId) {
-        throw new Error('receipt_lineage_mismatch');
+        throw new FinalRefusalError('receipt_lineage_mismatch');
       }
       // A rejected receipt says that nothing was submitted.
       if (
@@ -272,7 +273,7 @@ export const createLocalCorrespondenceHost = (
     const blocked = store.blocked(row.operation_id);
     const claim = await askClaim(row, blocked);
     if (!claim) {
-      throw new Error('claim_refused');
+      throw new FinalRefusalError('claim_refused');
     }
     if (!claim.claimed) {
       adoptEarlierSubmission.immediate(row, claim.providerReceipt);
@@ -403,8 +404,8 @@ export const createLocalCorrespondenceHost = (
   };
   let flushing: Promise<void> | null = null;
   let cursor = 0;
-  // Per recipient, the first work whose claim got no answer. Later work for that
-  // recipient must not overtake it.
+  // Per recipient, the first work that could not settle in its last try. Later
+  // work for that recipient must not overtake it.
   const waiting = new Map<string | null, number>();
   const flush = async () => {
     let rows = store.list(cursor);
@@ -432,7 +433,8 @@ export const createLocalCorrespondenceHost = (
         }
       } catch (error) {
         if (
-          error instanceof ClaimUnansweredError &&
+          !(error instanceof FinalRefusalError) &&
+          store.isOpen(row.operation_id) &&
           !waiting.has(row.recipient_id)
         ) {
           waiting.set(row.recipient_id, row.ordinal);

@@ -387,3 +387,24 @@ test('a recipient keeps its order when the next work is in a later page', async 
     context.close();
   }
 });
+
+test('later work waits when earlier work fails locally after its claim', async () => {
+  const context = setup();
+  try {
+    const first = context.request('A');
+    const second = context.request('B');
+    await context.adapter.admit(first);
+    await context.adapter.admit(second);
+    const database = context.identity.databaseConnection();
+    database.run(`CREATE TRIGGER fail_start BEFORE UPDATE OF state ON hosted_local_correspondence
+      WHEN NEW.state='submitting' AND NEW.operation_id='${first.receipt.id}'
+      BEGIN SELECT RAISE(ABORT,'disk'); END`);
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(0);
+    database.run('DROP TRIGGER fail_start');
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(2);
+  } finally {
+    context.close();
+  }
+});

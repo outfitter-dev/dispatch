@@ -143,6 +143,14 @@ export const createLocalCorrespondenceStore = (
         ]
       );
     },
+    /** Work that a later flush still has to submit or settle. */
+    isOpen(id: string) {
+      const row = find.get(scope, id);
+      return (
+        row?.state === 'admitted' ||
+        (row?.state === 'submitting' && row.receipt === null)
+      );
+    },
     list: (after: number) =>
       database
         .query<LocalCorrespondenceRow, [string, number]>(
