@@ -3,11 +3,6 @@ import type { Database } from 'bun:sqlite';
 import { z } from 'zod';
 
 import { normalizeLegacyStationIntentJson } from '../store/identity/host-migration.js';
-import type { Provider } from '../store/identity/types.js';
-import {
-  migrateAgentStopTables,
-  RESTART_TOMBSTONE_REASON,
-} from './agent-stop.js';
 import { migrateCodexStarts } from './codex-start.js';
 import { migrateManagedLaunches } from './managed-launch-schema.js';
 
@@ -44,6 +39,33 @@ export const readResumeTarget = (
     JSON.parse(normalizeLegacyStationIntentJson(row.intent))
   );
   return intent.success ? intent.data.target : null;
+};
+
+const launchedProcessSchema = z.object({
+  blockId: z.string(),
+  processGeneration: z.string(),
+  processPid: z.number(),
+});
+
+/** The process that the launch of this generation left on record. */
+export const readLaunchedProcess = (
+  database: Database,
+  conversationId: string,
+  generation: number
+): z.infer<typeof launchedProcessSchema> | null => {
+  migrateManagedLaunches(database);
+  const row = database
+    .query<{ receipt: string }, [string, number]>(
+      `SELECT receipt FROM managed_rex_launches
+       WHERE conversation_id = ? AND generation = ? AND receipt IS NOT NULL
+       ORDER BY rowid DESC LIMIT 1`
+    )
+    .get(conversationId, generation);
+  const receipt =
+    row === null
+      ? null
+      : launchedProcessSchema.safeParse(JSON.parse(row.receipt));
+  return receipt?.success === true ? receipt.data : null;
 };
 
 const workerIntentSchema = z.object({
@@ -83,27 +105,6 @@ export const readStartedWorker = (
         launchToken: row.launch_token,
         mode: row.mode,
       };
-};
-
-/** Agents that a restart stopped and could not resume. */
-export const listInterruptedRestarts = (
-  database: Database,
-  hostId: string
-): Readonly<{ agentId: string; provider: Provider }>[] => {
-  migrateAgentStopTables(database);
-  return database
-    .query<{ agentId: string; provider: Provider }, [string, string]>(
-      `SELECT rb.conversation_id AS agentId, rb.provider
-       FROM managed_session_tombstones AS t
-       JOIN runtime_bindings AS rb
-         ON rb.conversation_id = t.conversation_id
-        AND rb.generation = t.binding_generation
-       JOIN conversations AS c ON c.id = t.conversation_id
-       WHERE t.host_id = ? AND t.reason = ? AND rb.is_current = 1
-         AND rb.ended_at IS NOT NULL AND c.archived_at IS NULL
-       ORDER BY t.tombstoned_at, t.conversation_id`
-    )
-    .all(hostId, RESTART_TOMBSTONE_REASON);
 };
 
 /** Whether a launch of this generation started and was never settled. */

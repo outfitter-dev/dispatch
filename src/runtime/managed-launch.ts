@@ -13,6 +13,8 @@ import { normalizeLegacyStationIntentJson } from '../store/identity/host-migrati
 import type { IdentityStore } from '../store/identity/store.js';
 import type { RuntimeBinding } from '../store/identity/types.js';
 import { transactionResult } from '../store/identity/transaction.js';
+import { handOffUnsentRequests } from '../store/inbox/restart-handoff.js';
+import { moveLaunchToken } from './codex-start.js';
 import type { OwnedWorkspace } from './rex-workspace.js';
 import { migrateManagedLaunches } from './managed-launch-schema.js';
 
@@ -23,6 +25,11 @@ export type ManagedLaunchRequest = AuthorizeAgentInput &
     cwd: string;
     idempotencyKey: string;
     placement?: RexLaunchPlacement;
+    /**
+     * The session was restarted, not merely launched again. Requests for the
+     * previous generation that were never submitted then go to the new one.
+     */
+    restart?: boolean;
     /**
      * The launch token of a worker that Dispatch started. Its actor tools then
      * act for the new generation as soon as that is authorized.
@@ -232,6 +239,70 @@ const reserveLaunch = (
   });
 };
 
+/** Binds the agent to a verified process, together with all that depends on it. */
+export const finalizeLaunch = (
+  identity: IdentityStore,
+  request: ManagedLaunchRequest,
+  target: ManagedLaunchTarget,
+  runtime: RexLaunchReceipt
+): Trails.Result<ManagedLaunchReceipt, Trails.TrailsError> => {
+  const database = identity.databaseConnection();
+  return transactionResult(database, () => {
+    // A forced archive can land while Rex creates the block. An archived
+    // agent is never bound by a launch, so keep the receipt and hold.
+    if (identity.isConversationArchived(request.canonicalConversationId)) {
+      return hold(
+        'The agent was archived during the launch. The launch is held for reconciliation; unarchive the agent before launching it again'
+      );
+    }
+    const authorization = authorizeAgent(identity, {
+      ...request,
+      [managedLaunchReservation]: {
+        generation: target.generation,
+        hostId: request.hostId,
+        idempotencyKey: request.idempotencyKey,
+      },
+      ...(runtime.cliVersion === undefined
+        ? {}
+        : { launchedCliVersion: runtime.cliVersion }),
+      processPid: runtime.processPid,
+      rexBlockId: runtime.blockId,
+      rexInstanceId: target.workspace.instanceId,
+      rexServer: target.workspace.server,
+      rexSessionId: target.workspace.sessionId,
+    });
+    if (authorization.isErr()) {
+      return authorization;
+    }
+    if (authorization.value.binding.generation !== target.generation) {
+      return hold('The launch authorization generation changed');
+    }
+    const finalized = database.run(
+      `UPDATE managed_rex_launches SET state = 'ready'
+       WHERE host_id = ? AND idempotency_key = ? AND state = 'pending' AND receipt = ?`,
+      [request.hostId, request.idempotencyKey, JSON.stringify(runtime)]
+    );
+    if (finalized.changes !== 1) {
+      return hold('The launch changed before its authorization was finalized');
+    }
+    if (request.workerLaunchToken !== undefined) {
+      moveLaunchToken(database, {
+        canonicalConversationId: request.canonicalConversationId,
+        generation: target.generation,
+        launchToken: request.workerLaunchToken,
+      });
+    }
+    if (request.restart === true) {
+      handOffUnsentRequests(database, {
+        conversationId: request.canonicalConversationId,
+        fromGeneration: request.expectedGeneration,
+        toGeneration: target.generation,
+      });
+    }
+    return Trails.Result.ok({ ...target, created: true, runtime });
+  });
+};
+
 export const launchManagedAgent = (
   identity: IdentityStore,
   request: ManagedLaunchRequest,
@@ -323,59 +394,7 @@ export const launchManagedAgent = (
         'The launch receipt could not be verified and is held for reconciliation'
       );
     }
-    return transactionResult(database, () => {
-      // A forced archive can land while Rex creates the block. An archived
-      // agent is never bound by a launch, so keep the receipt and hold.
-      if (identity.isConversationArchived(request.canonicalConversationId)) {
-        return hold(
-          'The agent was archived during the launch. The launch is held for reconciliation; unarchive the agent before launching it again'
-        );
-      }
-      const authorization = authorizeAgent(identity, {
-        ...request,
-        [managedLaunchReservation]: {
-          generation: target.generation,
-          hostId: request.hostId,
-          idempotencyKey: request.idempotencyKey,
-        },
-        ...(runtime.cliVersion === undefined
-          ? {}
-          : { launchedCliVersion: runtime.cliVersion }),
-        processPid: runtime.processPid,
-        rexBlockId: runtime.blockId,
-        rexInstanceId: target.workspace.instanceId,
-        rexServer: target.workspace.server,
-        rexSessionId: target.workspace.sessionId,
-      });
-      if (authorization.isErr()) {
-        return authorization;
-      }
-      if (authorization.value.binding.generation !== target.generation) {
-        return hold('The launch authorization generation changed');
-      }
-      const finalized = database.run(
-        `UPDATE managed_rex_launches SET state = 'ready'
-         WHERE host_id = ? AND idempotency_key = ? AND state = 'pending' AND receipt = ?`,
-        [request.hostId, request.idempotencyKey, JSON.stringify(runtime)]
-      );
-      if (finalized.changes !== 1) {
-        return hold(
-          'The launch changed before its authorization was finalized'
-        );
-      }
-      if (request.workerLaunchToken !== undefined) {
-        database.run(
-          `UPDATE managed_codex_starts SET generation = ?
-           WHERE launch_token = ? AND canonical_conversation_id = ?`,
-          [
-            target.generation,
-            request.workerLaunchToken,
-            request.canonicalConversationId,
-          ]
-        );
-      }
-      return Trails.Result.ok({ ...target, created: true, runtime });
-    });
+    return finalizeLaunch(identity, request, target, runtime);
   } catch (error) {
     return Trails.Result.err(
       internalError(

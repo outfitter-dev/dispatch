@@ -163,6 +163,34 @@ CREATE TABLE IF NOT EXISTS managed_codex_starts (
 
 export const migrateCodexStarts = (database: Database): void => {
   database.run(startsMigration);
+  const columns = database
+    .query<{ name: string }, []>('PRAGMA table_info(managed_codex_starts)')
+    .all();
+  if (!columns.some(({ name }) => name === 'resumed_generation')) {
+    database.run(
+      'ALTER TABLE managed_codex_starts ADD COLUMN resumed_generation INTEGER CHECK(resumed_generation > 0)'
+    );
+  }
+};
+
+/**
+ * Lets the launch token of a resumed worker act for its new generation. The
+ * receipt of the start keeps the generation that it started.
+ */
+export const moveLaunchToken = (
+  database: Database,
+  input: Readonly<{
+    canonicalConversationId: string;
+    generation: number;
+    launchToken: string;
+  }>
+): void => {
+  migrateCodexStarts(database);
+  database.run(
+    `UPDATE managed_codex_starts SET resumed_generation = ?
+     WHERE launch_token = ? AND canonical_conversation_id = ?`,
+    [input.generation, input.launchToken, input.canonicalConversationId]
+  );
 };
 
 export type ResolvedLaunchActor = Readonly<{
@@ -188,7 +216,8 @@ export const resolveActorByLaunchToken = (
       },
       [string]
     >(
-      `SELECT canonical_conversation_id, generation, native_session_id
+      `SELECT canonical_conversation_id, native_session_id,
+              COALESCE(resumed_generation, generation) AS generation
        FROM managed_codex_starts
        WHERE launch_token = ? AND readiness = 'ready'`
     )

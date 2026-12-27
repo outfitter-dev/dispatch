@@ -10,7 +10,7 @@ import { createAttentionQueueStore } from '../tui/attention-queue.js';
 import type {
   AgentAwaitingTrust,
   AgentRestartClient,
-} from './agent-restart.js';
+} from './agent-restart-types.js';
 import { inspectTerminalScreen } from './output-visibility.js';
 import { createRexActivityClient } from './rex-activity-client.js';
 import { createRexAgentStopClient } from './rex-agent-stop.js';
@@ -19,6 +19,7 @@ import {
   resolveHookStateDir,
   resumedCodexWorker,
 } from './rex-codex-start.js';
+import { createRexLaunchSearch } from './rex-launch-search.js';
 import {
   createRexManagedLaunchClient,
   isCanonicalDirectory,
@@ -52,6 +53,7 @@ const reportWaitingForTrust = (
 export const createRexAgentRestartClient = (
   env: Readonly<Record<string, string | undefined>>
 ): AgentRestartClient => ({
+  findLaunched: createRexLaunchSearch(),
   importHooks: (observations, hostId) => {
     for (const file of dailyHookFiles(resolveHookStateDir(env), new Date())) {
       for (const provider of ['codex', 'claude'] as const) {
@@ -118,6 +120,7 @@ export const agentRestartResource = resource<AgentRestartClient>(
       Result.ok(createRexAgentRestartClient(context.env ?? {})),
     // The mock reaches no Rex server, so tests never stop an agent.
     mock: () => ({
+      findLaunched: () => ({ found: 'unclear', reason: 'no Rex server' }),
       importHooks: () => null,
       launchBlocker: () => null,
       launchClient: () => ({ launch: () => null, verify: () => false }),

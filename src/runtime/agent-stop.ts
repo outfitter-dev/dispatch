@@ -535,7 +535,7 @@ export const isAtTeardownBoundary = (
   conversationId: string
 ): boolean => checkConversationSafeBoundary(observations, conversationId).safe;
 
-const isConfirmedAbsentOrExited = (
+export const isConfirmedAbsentOrExited = (
   snap: LiveProcessSnapshot | null,
   expectedInstanceId: string
 ): boolean => {
@@ -579,7 +579,7 @@ const waitForConfirmedAbsence = async (
   return isConfirmedAbsentOrExited(finalSnap, input.expectedInstanceId);
 };
 
-const recordTombstoneAndCloseBinding = (
+export const recordTombstoneAndCloseBinding = (
   identity: IdentityStore,
   input: {
     bindingGeneration: number;

@@ -11,12 +11,12 @@ import type { IdentityStore } from '../store/identity/store.js';
 import { ObservationStore } from '../store/observations/store.js';
 import type { ManagedCli } from '../versions/catalog.js';
 import { planAgentRestarts, restartAgents } from './agent-restart.js';
+import type { RestartOutcome } from './agent-restart.js';
+import { listInterruptedRestarts } from './agent-restart-journal.js';
 import type {
   AgentRestartClient,
   RestartCandidate,
-  RestartOutcome,
-} from './agent-restart.js';
-import { listInterruptedRestarts } from './agent-restart-records.js';
+} from './agent-restart-types.js';
 import { countUnresolvedInboxItems } from './agent-stop.js';
 import { readAgentTurn } from './agent-turn.js';
 import type { AgentActivity } from './agent-turn.js';
@@ -105,13 +105,19 @@ export const restartOutdatedAgents = async (
   if (hostId === null) {
     return Result.ok([]);
   }
+  const interrupted = listInterruptedRestarts(database, hostId).filter(
+    ({ provider }) => installed.has(providerClis[provider])
+  );
+  const interruptedIds = new Set(interrupted.map(({ agentId }) => agentId));
   const candidates: RestartCandidate[] = [
-    ...listInterruptedRestarts(database, hostId)
-      .filter(({ provider }) => installed.has(providerClis[provider]))
-      .map((agent) => ({ ...agent, interrupted: true })),
-    ...listOutdatedSessions(database, env, installed).sessions.map(
-      ({ agentId, provider }) => ({ agentId, interrupted: false, provider })
-    ),
+    ...interrupted.map((agent) => ({ ...agent, interrupted: true })),
+    ...listOutdatedSessions(database, env, installed)
+      .sessions.filter(({ agentId }) => !interruptedIds.has(agentId))
+      .map(({ agentId, provider }) => ({
+        agentId,
+        interrupted: false,
+        provider,
+      })),
   ];
   if (candidates.length === 0) {
     return Result.ok([]);

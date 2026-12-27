@@ -2,23 +2,34 @@ import { Result } from '@ontrails/core';
 import type { TrailsError } from '@ontrails/core';
 
 import type { IdentityStore } from '../store/identity/store.js';
-import type { Provider, RuntimeBinding } from '../store/identity/types.js';
 import { ObservationStore } from '../store/observations/store.js';
+import { RESTART_OPERATOR_REFERENCE, resumeAgent } from './agent-resume.js';
 import {
-  hasUnsettledLaunch,
+  forgetRequestedExit,
+  readRequestedExit,
+  recordRequestedExit,
+} from './agent-restart-journal.js';
+import type { RequestedExit } from './agent-restart-journal.js';
+import {
+  readLaunchedProcess,
   readResumeTarget,
   readStartedWorker,
 } from './agent-restart-records.js';
-import type { ResumeTarget, StartedWorker } from './agent-restart-records.js';
-import { getArmedTeardown, stopManagedAgent } from './agent-stop.js';
+import type {
+  AgentRestartClient,
+  Restartable,
+  RestartCandidate,
+} from './agent-restart-types.js';
+import {
+  getArmedTeardown,
+  isConfirmedAbsentOrExited,
+  recordTombstoneAndCloseBinding,
+  RESTART_TOMBSTONE_REASON,
+  stopManagedAgent,
+} from './agent-stop.js';
 import type { AgentStopClient } from './agent-stop.js';
 import { readAgentTurn } from './agent-turn.js';
 import type { LiveAgentStates } from './agent-turn.js';
-import { launchManagedAgent } from './managed-launch.js';
-import type {
-  ManagedLaunchClient,
-  ManagedLaunchReceipt,
-} from './managed-launch.js';
 import { getOwnedRexWorkspace } from './rex-workspace.js';
 import type { OwnedWorkspace } from './rex-workspace.js';
 
@@ -27,14 +38,6 @@ const EXIT_TIMEOUT_MS = 15_000;
 const POLL_INTERVAL_MS = 1000;
 /** How long a resumed CLI is watched for a question about trust. */
 const TRUST_WATCH_MS = 8000;
-const OPERATOR_REFERENCE = 'dispatch-update';
-
-export type RestartCandidate = Readonly<{
-  agentId: string;
-  /** An earlier restart stopped this agent and did not resume it. */
-  interrupted: boolean;
-  provider: Provider;
-}>;
 
 export const restartOutcomes = [
   'deferred',
@@ -55,38 +58,6 @@ export type RestartOutcome = Readonly<{
   waitingForTrust: boolean;
 }>;
 
-export type AgentAwaitingTrust = Readonly<{
-  agentId: string;
-  blockId: string;
-  generation: number;
-  hostId: string;
-  provider: Provider;
-}>;
-
-/** Everything a restart does outside the Dispatch store. */
-export type AgentRestartClient = Readonly<{
-  /** Imports the latest hook captures, so that turn ends are known. */
-  importHooks: (observations: ObservationStore, hostId: string) => void;
-  /** Why the CLI cannot start in this folder now, or null when it can. */
-  launchBlocker: (target: ResumeTarget) => string | null;
-  launchClient: (
-    identity: IdentityStore,
-    workspace: OwnedWorkspace,
-    worker: StartedWorker | null
-  ) => ManagedLaunchClient;
-  /** What Rex reports per block, or null when it cannot be read. */
-  liveStates: (workspace: OwnedWorkspace) => LiveAgentStates | null;
-  now: () => number;
-  /** Puts the agent in the Attention Queue. */
-  reportWaitingForTrust: (
-    identity: IdentityStore,
-    agent: AgentAwaitingTrust
-  ) => void;
-  sleep: (milliseconds: number) => Promise<void>;
-  stopClient: (server: string) => AgentStopClient;
-  waitsForTrust: (workspace: OwnedWorkspace, blockId: string) => boolean;
-}>;
-
 export type RestartRequest = Readonly<{
   candidates: readonly RestartCandidate[];
   hostId: string;
@@ -94,13 +65,6 @@ export type RestartRequest = Readonly<{
   protectedSessionIds: ReadonlySet<string>;
   /** How long to wait for agents that are in the middle of a turn. */
   waitMs: number;
-}>;
-
-type Restartable = Readonly<{
-  binding: RuntimeBinding;
-  candidate: RestartCandidate;
-  target: ResumeTarget;
-  worker: StartedWorker | null;
 }>;
 
 const withoutRestart = (
@@ -169,6 +133,32 @@ export const planAgentRestarts = (
       : withoutRestart(candidate.agentId, 'planned', null);
   });
 
+const ON_ANOTHER_SERVER = 'it does not run on the current Rex server';
+const RUN_STATE_UNKNOWN = 'Rex did not say whether it still runs';
+
+/**
+ * Records the exit right before it goes out and takes it back only when Rex
+ * refused it. Every other outcome may have reached the agent.
+ */
+const recordingExit = (
+  identity: IdentityStore,
+  stopClient: AgentStopClient,
+  exit: Omit<RequestedExit, 'exitRequestedAt'>,
+  now: () => number
+): AgentStopClient => ({
+  ...stopClient,
+  sendGracefulExit: (target) => {
+    const database = identity.databaseConnection();
+    const requested = { ...exit, exitRequestedAt: now() };
+    recordRequestedExit(database, requested);
+    const send = stopClient.sendGracefulExit(target);
+    if (!send.sent && send.refused === true) {
+      forgetRequestedExit(database, requested);
+    }
+    return send;
+  },
+});
+
 /** Ends the outdated session. Null means that it is recorded as stopped. */
 const stopForRestart = async (
   identity: IdentityStore,
@@ -178,12 +168,21 @@ const stopForRestart = async (
   observations: ObservationStore,
   client: AgentRestartClient
 ): Promise<RestartOutcome | null> => {
+  const { agentId } = candidate;
   const { rexBlockId, rexInstanceId } = binding;
   if (rexBlockId === null || rexInstanceId !== workspace.instanceId) {
+    return withoutRestart(agentId, 'skipped', ON_ANOTHER_SERVER);
+  }
+  const launched = readLaunchedProcess(
+    identity.databaseConnection(),
+    agentId,
+    binding.generation
+  );
+  if (launched === null || launched.blockId !== rexBlockId) {
     return withoutRestart(
-      candidate.agentId,
+      agentId,
       'skipped',
-      'it does not run on the current Rex server'
+      'Dispatch has no record of its process'
     );
   }
   const stopClient = client.stopClient(workspace.server);
@@ -192,87 +191,110 @@ const stopForRestart = async (
     expectedInstanceId: rexInstanceId,
   });
   if (live === null || live.status === 'inconclusive') {
-    return withoutRestart(
-      candidate.agentId,
-      'failed',
-      'Rex did not say whether it still runs'
-    );
+    return withoutRestart(agentId, 'failed', RUN_STATE_UNKNOWN);
   }
+  if (!live.found || live.processExited || live.sessionId === null) {
+    return withoutRestart(agentId, 'skipped', 'its process is not running');
+  }
+  // Rex keeps a block while its program changes. Only the process that
+  // Dispatch launched may be asked to exit.
   if (
-    !live.found ||
-    live.processExited ||
-    live.sessionId === null ||
-    live.processPid === null ||
-    live.processGeneration === null
+    live.processPid !== launched.processPid ||
+    live.processGeneration !== launched.processGeneration
   ) {
     return withoutRestart(
-      candidate.agentId,
+      agentId,
       'skipped',
-      'its process is not running'
+      'its pane runs another process than the one Dispatch launched'
     );
   }
+  const { processGeneration, processPid } = launched;
   const stopped = await stopManagedAgent(
     identity,
     {
       confirm: true,
-      conversationId: candidate.agentId,
+      conversationId: agentId,
       expectedBlockId: rexBlockId,
       expectedInstanceId: rexInstanceId,
-      expectedProcessGeneration: live.processGeneration,
-      expectedProcessPid: live.processPid,
+      expectedProcessGeneration: processGeneration,
+      expectedProcessPid: processPid,
       expectedSessionId: live.sessionId,
       gracefulTimeoutMs: EXIT_TIMEOUT_MS,
       hostId,
-      operatorReference: OPERATOR_REFERENCE,
+      operatorReference: RESTART_OPERATOR_REFERENCE,
       restart: true,
     },
-    stopClient,
+    recordingExit(
+      identity,
+      stopClient,
+      {
+        blockId: rexBlockId,
+        conversationId: agentId,
+        generation: binding.generation,
+        hostId,
+        instanceId: rexInstanceId,
+        processGeneration,
+        processPid,
+      },
+      client.now
+    ),
     observations
   );
   return stopped.isErr()
-    ? withoutRestart(candidate.agentId, 'failed', stopped.error.message)
+    ? withoutRestart(agentId, 'failed', stopped.error.message)
     : null;
 };
 
-const resumeAgent = (
+/**
+ * Settles an exit that an earlier run requested and did not see complete. It
+ * never sends a second one: the first may still be waiting in the pane.
+ */
+const settleRequestedExit = (
   identity: IdentityStore,
-  { binding, candidate, target, worker }: Restartable,
+  { binding, candidate }: Restartable,
   hostId: string,
   workspace: OwnedWorkspace,
   client: AgentRestartClient
-): Result<ManagedLaunchReceipt, TrailsError> => {
-  const launch = (placement: ResumeTarget['placement']) =>
-    launchManagedAgent(
-      identity,
-      {
-        canonicalConversationId: candidate.agentId,
-        confirm: true,
-        cwd: target.cwd,
-        expectedGeneration: binding.generation,
-        hostId,
-        idempotencyKey: `restart:${candidate.agentId}:g${binding.generation}:${crypto.randomUUID()}`,
-        nativeSessionId: target.nativeSessionId,
-        operatorReference: OPERATOR_REFERENCE,
-        ...(placement === undefined ? {} : { placement }),
-        profileKey: target.profileKey,
-        provider: target.provider,
-        ...(worker === null ? {} : { workerLaunchToken: worker.launchToken }),
-        workspace,
-      },
-      client.launchClient(identity, workspace, worker)
-    );
-  const first = launch(target.placement);
-  // A floating launch needs an open window. Without one the agent still has to
-  // come back, and nothing was created that could clash with a second try.
-  return first.isErr() &&
-    target.placement === 'float' &&
-    !hasUnsettledLaunch(
-      identity.databaseConnection(),
-      candidate.agentId,
-      binding.generation + 1
-    )
-    ? launch('detached')
-    : first;
+): RestartOutcome | null => {
+  const { agentId } = candidate;
+  if (binding.endedAt !== null) {
+    return null;
+  }
+  const exit = readRequestedExit(
+    identity.databaseConnection(),
+    agentId,
+    binding.generation
+  );
+  if (exit === null || exit.instanceId !== workspace.instanceId) {
+    return withoutRestart(agentId, 'skipped', ON_ANOTHER_SERVER);
+  }
+  const live = client.stopClient(workspace.server).inspectTarget({
+    blockId: exit.blockId,
+    expectedInstanceId: exit.instanceId,
+  });
+  if (isConfirmedAbsentOrExited(live, exit.instanceId)) {
+    recordTombstoneAndCloseBinding(identity, {
+      bindingGeneration: binding.generation,
+      blockId: exit.blockId,
+      conversationId: agentId,
+      hostId,
+      nativeSessionId: binding.nativeConversationId,
+      provider: binding.provider,
+      reason: RESTART_TOMBSTONE_REASON,
+    });
+    return null;
+  }
+  if (live === null || !live.found || live.processPid === null) {
+    return withoutRestart(agentId, 'failed', RUN_STATE_UNKNOWN);
+  }
+  return withoutRestart(
+    agentId,
+    'failed',
+    live.processPid === exit.processPid &&
+      live.processGeneration === exit.processGeneration
+      ? `an earlier restart sent it /exit and it still runs. End it in its pane ${exit.blockId}, then run this again to resume it`
+      : `its pane ${exit.blockId} runs another process now`
+  );
 };
 
 const restartAgent = async (
@@ -284,18 +306,18 @@ const restartAgent = async (
   client: AgentRestartClient
 ): Promise<RestartOutcome> => {
   const { agentId, interrupted } = agent.candidate;
-  if (!interrupted) {
-    const ended = await stopForRestart(
-      identity,
-      agent,
-      hostId,
-      workspace,
-      observations,
-      client
-    );
-    if (ended !== null) {
-      return ended;
-    }
+  const ended = interrupted
+    ? settleRequestedExit(identity, agent, hostId, workspace, client)
+    : await stopForRestart(
+        identity,
+        agent,
+        hostId,
+        workspace,
+        observations,
+        client
+      );
+  if (ended !== null) {
+    return ended;
   }
   const resumed = resumeAgent(identity, agent, hostId, workspace, client);
   if (resumed.isErr()) {
@@ -363,12 +385,17 @@ export const restartAgents = async (
     client.importHooks(observations, request.hostId);
     return client.liveStates(workspace);
   };
-  const restartReady = async (): Promise<void> => {
-    if (pending.size === 0) {
+  const deadline = client.now() + request.waitMs;
+  // Everyone gets one look, also without any wait.
+  const restartReady = async (firstLook: boolean): Promise<void> => {
+    if (pending.size === 0 || (!firstLook && client.now() >= deadline)) {
       return;
     }
     const states = refresh();
     for (const [agentId, agent] of pending) {
+      if (!firstLook && client.now() >= deadline) {
+        return;
+      }
       // Others may have been restarted since the first look, so look again.
       if (
         !agent.candidate.interrupted &&
@@ -419,15 +446,15 @@ export const restartAgents = async (
     }
   };
 
-  const deadline = client.now() + request.waitMs;
+  await restartReady(true);
   for (;;) {
-    await restartReady();
     checkTrust();
     const waiting = pending.size > 0 && client.now() < deadline;
     if (!waiting && watched.size === 0) {
       break;
     }
     await client.sleep(POLL_INTERVAL_MS);
+    await restartReady(false);
   }
   const states = pending.size === 0 ? null : client.liveStates(workspace);
   for (const [agentId, agent] of pending) {
