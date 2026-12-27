@@ -272,7 +272,8 @@ export const createHostedCorrespondence = (options: {
     (
       host: HostedCorrespondenceHost,
       id: string,
-      claimant: string
+      claimant: string,
+      probe = false
     ): HostedCorrespondenceClaim => {
       const { providerReceipt, reservedAt } = hostOwned(host, id);
       if (reservedAt === null) {
@@ -284,6 +285,9 @@ export const createHostedCorrespondence = (options: {
         const claimed =
           providerReceipt === null && earlier?.claimant === claimant;
         return { claimed, providerReceipt };
+      }
+      if (probe) {
+        return { claimed: true, providerReceipt: null };
       }
       database.run('INSERT INTO hosted_correspondence_claims VALUES (?,?,?)', [
         id,
@@ -392,7 +396,7 @@ export const createHostedCorrespondence = (options: {
   );
   return {
     admit: admit.immediate,
-    /** Granted to one host process per operation. A restored or copied host ledger cannot win it again. */
+    /** Granted to one host process per operation. A restored or copied host ledger cannot win it again. A probe answers without spending the claim. */
     claimSubmission: claimSubmission.immediate,
     inspect: owned,
     /** Reserved operations remain visible for local reconciliation after a lost ACK. */

@@ -36,6 +36,7 @@ const operationId = z.string().min(1).max(256);
 const claimSchema = z.strictObject({
   claimant: z.string().min(1).max(256),
   operationId,
+  probe: z.boolean().default(false),
 });
 const reserveSchema = z.strictObject({
   operationId,
@@ -246,7 +247,8 @@ export const createHostRelay = (options: {
           result = options.mailbox.claimSubmission(
             session.host,
             value.operationId,
-            value.claimant
+            value.claimant,
+            value.probe
           );
         } else if (method === 'reserve') {
           const value = reserveSchema.parse(input);

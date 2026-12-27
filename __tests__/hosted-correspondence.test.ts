@@ -199,6 +199,10 @@ test('one process is granted the submission of a reserved operation, also after 
         'process-a'
       )
     ).toThrow('operation_unavailable');
+    // A probe leaves the claim for the process that takes it.
+    expect(service.claimSubmission(host, id, 'process-b', true).claimed).toBe(
+      true
+    );
     expect(service.claimSubmission(host, id, 'process-a')).toEqual({
       claimed: true,
       providerReceipt: null,

@@ -97,26 +97,26 @@ export const createLocalCorrespondenceStore = (
     recipientId: string,
     before = Number.MAX_SAFE_INTEGER
   ) => uncertain.get(scope, recipientId, before) !== null;
-  /** Holds admitted work behind earlier uncertain work for the same recipient. */
-  const hold = (id: string) => {
+  /** Whether earlier uncertain work for the same recipient blocks this work. */
+  const blocked = (id: string) => {
     const row = find.get(scope, id);
-    if (
-      row?.state !== 'admitted' ||
-      !row.recipient_id ||
-      !hasEarlierUncertain(row.recipient_id, row.ordinal)
-    ) {
-      return false;
-    }
+    return (
+      row?.state === 'admitted' &&
+      row.recipient_id !== null &&
+      hasEarlierUncertain(row.recipient_id, row.ordinal)
+    );
+  };
+  const hold = (id: string) => {
     database.run(
-      "UPDATE hosted_local_correspondence SET state='held',last_error='conversation_held' WHERE scope=? AND operation_id=?",
+      "UPDATE hosted_local_correspondence SET state='held',last_error='conversation_held' WHERE scope=? AND operation_id=? AND state='admitted'",
       [scope, id]
     );
-    return true;
   };
   return {
+    blocked,
     find: (id: string) => find.get(scope, id),
     hasEarlierUncertain,
-    hold: (id: string) => database.transaction(hold).immediate(id),
+    hold,
     insert(
       envelope: HostedCorrespondenceEnvelope,
       admission: HostAdmission,
@@ -201,7 +201,11 @@ export const createLocalCorrespondenceStore = (
     start(id: string) {
       return database
         .transaction(() => {
-          if (find.get(scope, id)?.state !== 'admitted' || hold(id)) {
+          if (find.get(scope, id)?.state !== 'admitted') {
+            return false;
+          }
+          if (blocked(id)) {
+            hold(id);
             return false;
           }
           database.run(

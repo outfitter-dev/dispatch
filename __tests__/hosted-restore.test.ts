@@ -257,3 +257,70 @@ test('later work waits while earlier work for its recipient cannot claim', async
     context.close();
   }
 });
+
+test('work submitted behind an uncertain operation is still recovered after a restore', async () => {
+  const context = setup();
+  try {
+    const first = context.request('A');
+    const second = context.request('B');
+    await context.adapter.admit(first);
+    const { localMessageId } = await context.adapter.admit(second);
+    const restore = context.backUpHost();
+    context.controls.receiptFailures = 1;
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(2);
+    const restored = restore();
+    await restored.flush();
+    context.inbox
+      .reply({
+        body: 'second answer',
+        idempotencyKey: 'second-answer',
+        messageId: localMessageId ?? '',
+        provenance: { kind: 'native_tool', reference: 'test-worker' },
+        recipientActorId: context.recipient.id,
+      })
+      .unwrap();
+    await restored.flush();
+    expect(context.controls.nativeCalls).toBe(2);
+    expect(context.inspect(first.receipt.id).providerReceipt?.state).toBe(
+      'unknown'
+    );
+    expect(context.inspect(second.receipt.id).reply?.body).toBe(
+      'second answer'
+    );
+  } finally {
+    context.close();
+  }
+});
+
+test('a ledger copied during submission takes over the recorded result', async () => {
+  const context = setup();
+  try {
+    const envelope = context.request('A');
+    const { id } = envelope.receipt;
+    const { localMessageId } = await context.adapter.admit(envelope);
+    let restore = context.backUpHost();
+    context.controls.duringNative = () => {
+      restore = context.backUpHost();
+    };
+    await context.adapter.flush();
+    const restored = restore();
+    expect(restored.inspect(id)?.state).toBe('submitting');
+    await restored.flush();
+    context.inbox
+      .reply({
+        body: 'finished',
+        idempotencyKey: 'finished',
+        messageId: localMessageId ?? '',
+        provenance: { kind: 'native_tool', reference: 'test-worker' },
+        recipientActorId: context.recipient.id,
+      })
+      .unwrap();
+    await restored.flush();
+    expect(context.controls.nativeCalls).toBe(1);
+    expect(context.inspect(id).providerReceipt?.state).toBe('accepted');
+    expect(context.inspect(id).reply?.body).toBe('finished');
+  } finally {
+    context.close();
+  }
+});

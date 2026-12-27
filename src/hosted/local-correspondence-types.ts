@@ -14,10 +14,14 @@ import type { RuntimeBinding } from '../store/identity/types.js';
 
 export interface LocalCorrespondenceGateway {
   authorize(operationId: string): Promise<void>;
-  /** Must grant each operation to one claimant, across every copy of this host's ledger. */
+  /**
+   * Must grant each operation to one claimant, across every copy of this host's
+   * ledger. A probe asks whether the claim is still available and never spends it.
+   */
   claimSubmission(
     operationId: string,
-    claimant: string
+    claimant: string,
+    probe: boolean
   ): Promise<HostedCorrespondenceClaim>;
   recordReceipt(
     operationId: string,

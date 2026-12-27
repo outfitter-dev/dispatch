@@ -42,7 +42,9 @@ Do not use the replay option with a restored host ledger. A host that no longer 
 ### Limits
 
 - A host that stops between its claim and its own record of the attempt reports `unknown`, although nothing was submitted. This is the safe direction.
-- A host ledger copied in the moment between recording an attempt and starting the provider call can report `rejected` for work that did arrive.
+- A host ledger copied after the host reserved an attempt but before it recorded the start of the provider call, which includes the last permission check at the gateway, can report `rejected` for work that did arrive. This happens only when the result never reached the gateway.
+- Work that never started and has expired, or whose grant or target is gone, stays `admitted` on the host after a gateway restore. It is not submitted, and the gateway shows no outcome for it.
+- Update the gateway before the host. An older gateway refuses claims and replays, so the host submits nothing until the gateway is updated.
 - Work submitted before the gateway kept claims has no claim. If its receipt never reached the gateway, a host ledger restored from that time can submit it again.
 - Restoring both databases to the same older point removes the evidence on both sides. Treat every operation since that point as unknown.
 

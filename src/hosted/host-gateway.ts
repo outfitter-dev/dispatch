@@ -75,9 +75,13 @@ export const createHostGateway = (options: {
         await call('authorize', { operationId })
       );
     },
-    async claimSubmission(operationId: string, claimant: string) {
+    async claimSubmission(
+      operationId: string,
+      claimant: string,
+      probe: boolean
+    ) {
       return hostedCorrespondenceClaimSchema.parse(
-        await call('claim', { claimant, operationId })
+        await call('claim', { claimant, operationId, probe })
       );
     },
     async publishDirectory(snapshot: DirectorySnapshot) {

@@ -104,6 +104,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     claimFailures: 0,
     claimUnavailable: false,
     denyAuthorizationAt: 0,
+    duringNative: null as (() => void) | null,
     nativeCalls: 0,
     nativeThrowRemaining: 0,
     nativeThrows: false,
@@ -129,15 +130,15 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       remote.inspect(caller, 'cap', id);
       return Promise.resolve();
     },
-    claimSubmission(id: string, claimant: string) {
+    claimSubmission(id: string, claimant: string, probe: boolean) {
       if (controls.claimUnavailable) {
         return Promise.reject(new Error('host_request_retryable'));
       }
       if (controls.claimFailures > 0) {
         controls.claimFailures -= 1;
-        return Promise.reject(new Error('host_request_retryable'));
+        return Promise.reject(new TypeError('Unable to connect'));
       }
-      const claim = remote.claimSubmission(host, id, claimant);
+      const claim = remote.claimSubmission(host, id, claimant, probe);
       if (controls.claimAnswerLost) {
         controls.claimAnswerLost = false;
         return Promise.reject(new Error('host_request_retryable'));
@@ -222,6 +223,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
             inbox.beginSubmission(attempt.id).unwrap();
             await input.assertCurrent();
             controls.nativeCalls += 1;
+            controls.duringNative?.();
             if (controls.nativeThrows || controls.nativeThrowRemaining > 0) {
               controls.nativeThrowRemaining = Math.max(
                 0,

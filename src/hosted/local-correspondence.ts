@@ -228,7 +228,13 @@ export const createLocalCorrespondenceHost = (
       if (recorded && recorded.localMessageId !== localMessageId) {
         throw new Error('receipt_lineage_mismatch');
       }
-      options.inbox.recordEarlierSubmission(row.attempt_id).unwrap();
+      // A rejected receipt says that nothing was submitted.
+      if (
+        recorded?.state !== 'rejected' &&
+        options.inbox.getAttempt(row.attempt_id).unwrap().status === 'reserved'
+      ) {
+        options.inbox.recordEarlierSubmission(row.attempt_id).unwrap();
+      }
       store.receipt(
         row.operation_id,
         JSON.stringify(recorded ?? recoveredReceipt(row))
@@ -238,6 +244,51 @@ export const createLocalCorrespondenceHost = (
       }
     }
   );
+  /** Submits admitted work, unless the gateway knows that it was submitted before. */
+  const submitOnce = async (
+    envelope: HostedCorrespondenceEnvelope,
+    row: LocalCorrespondenceRow
+  ) => {
+    // Blocked work may never start, so it only looks and keeps its claim.
+    const blocked = store.blocked(row.operation_id);
+    const claim = await options.gateway.claimSubmission(
+      row.operation_id,
+      claimant,
+      blocked
+    );
+    if (!claim.claimed) {
+      adoptEarlierSubmission.immediate(row, claim.providerReceipt);
+    } else if (blocked) {
+      store.hold(row.operation_id);
+    } else {
+      await submit(envelope, row);
+    }
+  };
+  /** Settles work whose process ended after it started. */
+  const settleInterrupted = async (row: LocalCorrespondenceRow) => {
+    let recorded: HostedCorrespondenceClaim['providerReceipt'] = null;
+    try {
+      // This ledger may be a copy from before the result reached the gateway.
+      const claim = await options.gateway.claimSubmission(
+        row.operation_id,
+        claimant,
+        true
+      );
+      recorded = claim.providerReceipt;
+    } catch (error) {
+      if (
+        !(error instanceof Error) ||
+        error.message !== 'host_request_rejected'
+      ) {
+        throw error;
+      }
+    }
+    if (recorded) {
+      adoptEarlierSubmission.immediate(row, recorded);
+    } else {
+      store.receipt(row.operation_id, JSON.stringify(recoveredReceipt(row)));
+    }
+  };
   const uploadRejection = async (
     id: string,
     reason: HostedCorrespondenceRejectionReason
@@ -354,7 +405,7 @@ export const createLocalCorrespondenceHost = (
       cursor = 0;
       rows = store.list(cursor);
     }
-    // Recipients whose earlier work could not reach the gateway in this pass.
+    // Recipients whose earlier work is still admitted after this pass tried it.
     const waiting = new Set<string | null>();
     for (const row of rows) {
       cursor = row.ordinal;
@@ -362,36 +413,21 @@ export const createLocalCorrespondenceHost = (
         const envelope = hostedCorrespondenceEnvelopeSchema.parse(
           JSON.parse(row.envelope)
         );
-        // Hold before claiming, so that work which never starts keeps its claim.
-        if (
-          row.state === 'admitted' &&
-          !waiting.has(row.recipient_id) &&
-          !store.hold(row.operation_id)
-        ) {
-          const claim = await options.gateway.claimSubmission(
-            row.operation_id,
-            claimant
-          );
-          if (claim.claimed) {
-            await submit(envelope, row);
-          } else {
-            adoptEarlierSubmission.immediate(row, claim.providerReceipt);
-          }
+        if (row.state === 'admitted' && !waiting.has(row.recipient_id)) {
+          await submitOnce(envelope, row);
         } else if (row.state === 'submitting' && row.receipt === null) {
-          store.receipt(
-            row.operation_id,
-            JSON.stringify(recoveredReceipt(row))
-          );
+          await settleInterrupted(row);
         }
         const current = store.find(row.operation_id);
         if (current) {
           await upload(current);
         }
       } catch (error) {
+        // A refusal is final for this operation. Anything else can pass, and
+        // later work for the recipient must not overtake it.
         if (
-          row.state === 'admitted' &&
-          error instanceof Error &&
-          error.message === 'host_request_retryable'
+          store.find(row.operation_id)?.state === 'admitted' &&
+          !(error instanceof Error && error.message === 'host_request_rejected')
         ) {
           waiting.add(row.recipient_id);
         }
