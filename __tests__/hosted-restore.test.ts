@@ -429,3 +429,29 @@ test('work that can never be read does not block its recipient', async () => {
     context.close();
   }
 });
+
+test('interrupted work settles without its saved envelope', async () => {
+  const context = setup();
+  try {
+    const first = context.request('A');
+    await context.adapter.admit(first);
+    context.identity
+      .databaseConnection()
+      .run(
+        "UPDATE hosted_local_correspondence SET state='submitting', envelope='{}' WHERE operation_id=?",
+        [first.receipt.id]
+      );
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(0);
+    expect(
+      context.identity
+        .databaseConnection()
+        .query(
+          'SELECT receipt IS NOT NULL AS settled FROM hosted_local_correspondence WHERE operation_id=?'
+        )
+        .get(first.receipt.id)
+    ).toEqual({ settled: 1 });
+  } finally {
+    context.close();
+  }
+});

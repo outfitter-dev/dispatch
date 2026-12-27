@@ -45,7 +45,7 @@ Do not use the replay option with a restored host ledger. A host that no longer 
 - A host ledger copied after the host reserved an attempt but before it recorded the start of the provider call, which includes the last permission check at the gateway, can report `rejected` for work that did arrive. This happens only when the result never reached the gateway.
 - Work that never started and has expired, or whose grant or target is gone, stays `admitted` on the host after a gateway restore. It is not submitted, and the gateway shows no outcome for it.
 - While a restored gateway is still delivering its operations again, two messages for one agent can arrive in the opposite order. This happens only when the host asks to submit the first one just before the gateway has its reservation back, and the second one just after.
-- An operation whose saved copy on the host cannot be read is skipped, so that it does not block later work. It stays `admitted` and is never submitted.
+- An operation that has not started and whose saved copy on the host cannot be read is skipped, so that it does not block later work. It stays `admitted` and is never submitted.
 - Update the gateway before the host. An older gateway refuses claims and replays, so the host submits nothing until the gateway is updated.
 - Work submitted before the gateway kept claims has no claim. If its receipt never reached the gateway, a host ledger restored from that time can submit it again.
 - Restoring both databases to the same older point removes the evidence on both sides. Treat every operation since that point as unknown.

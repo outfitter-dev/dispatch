@@ -426,9 +426,8 @@ export const createLocalCorrespondenceHost = (
         waiting.delete(row.recipient_id);
       }
       try {
-        const envelope = savedEnvelope(row);
         if (row.state === 'admitted' && !waiting.has(row.recipient_id)) {
-          await submitOnce(envelope, row);
+          await submitOnce(savedEnvelope(row), row);
         } else if (row.state === 'submitting' && row.receipt === null) {
           await settleInterrupted(row);
         }
