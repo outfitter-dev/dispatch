@@ -227,7 +227,7 @@ export const checkInstalledHooks = (home: string): DoctorCheck => {
   if (found.length === 0) {
     return {
       detail:
-        'No Dispatch hooks detected; run `dispatch setup codex` to install',
+        'No Dispatch hooks detected; run `dispatch setup codex` to install. This check does not see the hooks of the Dispatch client plugin',
       name: 'hooks',
       status: 'warn',
     };

@@ -76,6 +76,14 @@ behavior. This collector does not change their failure handling. Native
 semantics were checked against the [Claude hook reference](https://code.claude.com/docs/en/hooks)
 and [Codex hook reference](https://developers.openai.com/codex/hooks).
 
+## Client plugin
+
+`plugins/dispatch` packages the same handlers and the Dispatch skill for Claude Code (`.claude-plugin`) and Codex (`.codex-plugin`). Each manifest names its own hooks file, because both clients would load a shared `hooks/hooks.json`. Codex runs plugin hooks only after the user reviews them.
+
+`hooks/capture.sh` finds the `dispatch` on `PATH` and runs the collector and wrapper beside it, so the collector always matches the installed version and the plugin ships no copy. The same failure rules apply: anything missing drops the event and returns success. When Claude Code's own settings (`CLAUDE_CONFIG_DIR` included) already run the installed wrapper and its files are present, the script exits, so an event is recorded once. Codex skips hooks that its user has not reviewed, and the script cannot see which ones run, so there it always captures. Approve either the plugin's hooks or the ones from `dispatch setup codex` in `/hooks`; with both approved, each event is recorded twice. `dispatch doctor` does not check plugin hooks.
+
+The packaged skill only tells the agent to run `dispatch skill`. Tests hold its name and description, the plugin version, and the registered events equal to what the command and `dispatch setup codex` produce.
+
 ## Local installation
 
 Run the checked-in installer from a clean checkout after installing the

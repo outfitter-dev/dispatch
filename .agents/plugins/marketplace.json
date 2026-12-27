@@ -1,0 +1,21 @@
+{
+  "name": "dispatch",
+  "interface": {
+    "displayName": "Dispatch"
+  },
+  "plugins": [
+    {
+      "name": "dispatch",
+      "description": "Start, watch, message, and stop Codex and Claude agent sessions, and record their lifecycle events for Dispatch.",
+      "source": {
+        "source": "local",
+        "path": "./plugins/dispatch"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
