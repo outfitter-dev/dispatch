@@ -4,7 +4,7 @@ The [Linear project](https://linear.app/outfitter/project/dispatch-next-acp-and-
 
 [DIS-128](https://linear.app/outfitter/issue/DIS-128) introduces a local ACP v1 client using the official TypeScript SDK. A caller selects an absolute executable and working directory, and can create or load one session within a bounded subprocess lifetime. The client forwards updates for that session, declines permission requests, and serializes prompt ownership by rejecting concurrent prompts. Provider setup, actor identity, and durable delivery are specified in the follow-up issues.
 
-[DIS-130](https://linear.app/outfitter/issue/DIS-130) adds named Antigravity launch and operator diagnostics. [DIS-132](https://linear.app/outfitter/issue/DIS-132) connects the existing delivery ledger and actor-bound ACK, then qualifies restart recovery on the installed provider. [DIS-131](https://linear.app/outfitter/issue/DIS-131) runs that contract against OpenCode. [DIS-129](https://linear.app/outfitter/issue/DIS-129) tracks attachment to existing interactive Antigravity sessions separately.
+[DIS-130](https://linear.app/outfitter/issue/DIS-130) adds named Antigravity launch and operator diagnostics. [DIS-132](https://linear.app/outfitter/issue/DIS-132) connects the existing delivery ledger and actor-bound ACK, then qualifies restart recovery on the installed provider. [DIS-131](https://linear.app/outfitter/issue/DIS-131) ran that contract against OpenCode 1.19.6 with a stand-in model. It passed with other launch and approval settings, listed in the [OpenCode proof](proofs/2026-12-27-opencode-acp.md). [DIS-129](https://linear.app/outfitter/issue/DIS-129) tracks attachment to existing interactive Antigravity sessions separately.
 
 ## Antigravity CLI enrollment
 
