@@ -22,6 +22,7 @@ type Mailbox = Pick<
   ReturnType<typeof createHostedCorrespondence>,
   | 'claimSubmission'
   | 'pending'
+  | 'recoverReservation'
   | 'reserve'
   | 'recordReceipt'
   | 'recordReply'
@@ -251,6 +252,15 @@ export const createHostRelay = (options: {
           const value = reserveSchema.parse(input);
           authorize(session, value.operationId);
           result = options.mailbox.reserve(
+            session.host,
+            value.operationId,
+            value.target
+          );
+        } else if (method === 'recover') {
+          // No grant or current target check: the work was already submitted,
+          // and this cannot permit another submission.
+          const value = reserveSchema.parse(input);
+          result = options.mailbox.recoverReservation(
             session.host,
             value.operationId,
             value.target

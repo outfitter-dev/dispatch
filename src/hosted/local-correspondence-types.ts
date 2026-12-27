@@ -31,6 +31,11 @@ export interface LocalCorrespondenceGateway {
     operationId: string,
     reason: HostedCorrespondenceRejectionReason
   ): Promise<HostedCorrespondenceReceipt>;
+  /** Restores a lost reservation for work that was already started. Permits no submission. */
+  recoverReservation(
+    operationId: string,
+    target: HostedCorrespondenceTarget
+  ): Promise<HostedCorrespondenceReceipt>;
   reserve(
     operationId: string,
     target: HostedCorrespondenceTarget

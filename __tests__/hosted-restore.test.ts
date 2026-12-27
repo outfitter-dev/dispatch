@@ -136,6 +136,8 @@ test('a restored gateway gets back results the host had already uploaded', async
 
     restore();
     expect(context.inspect(id).providerReceipt).toBeNull();
+    // The target may have moved on since the work was submitted.
+    context.controls.reserveDenied = true;
     const [redelivered] = context.pending();
     if (!redelivered) {
       throw new Error('missing_redelivery');
@@ -213,6 +215,44 @@ test('a restored host reports earlier work to an archived recipient as unknown',
     await restored.flush();
     expect(context.controls.nativeCalls).toBe(1);
     expect(context.inspect(id).providerReceipt?.state).toBe('unknown');
+  } finally {
+    context.close();
+  }
+});
+
+test('work held behind an uncertain operation is not reported as uncertain after a restore', async () => {
+  const context = setup();
+  try {
+    const first = context.request('A');
+    const second = context.request('B');
+    await context.adapter.admit(first);
+    await context.adapter.admit(second);
+    const restore = context.backUpHost();
+    context.controls.nativeThrowRemaining = 1;
+    await context.adapter.flush();
+    await restore().flush();
+    expect(context.controls.nativeCalls).toBe(1);
+    expect(context.inspect(first.receipt.id).providerReceipt?.state).toBe(
+      'unknown'
+    );
+    expect(context.inspect(second.receipt.id).providerReceipt).toBeNull();
+  } finally {
+    context.close();
+  }
+});
+
+test('later work waits while earlier work for its recipient cannot claim', async () => {
+  const context = setup();
+  try {
+    const first = context.request('A');
+    const second = context.request('B');
+    await context.adapter.admit(first);
+    await context.adapter.admit(second);
+    context.controls.claimFailures = 1;
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(0);
+    await context.adapter.flush();
+    expect(context.controls.nativeCalls).toBe(2);
   } finally {
     context.close();
   }

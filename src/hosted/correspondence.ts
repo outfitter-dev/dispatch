@@ -236,6 +236,38 @@ export const createHostedCorrespondence = (options: {
       return save({ ...receipt, reservedAt: new Date(now()).toISOString() });
     }
   );
+  /**
+   * Restores the reservation of work that the host already started, after this
+   * database lost it. The frozen target must match, but the operation may have
+   * expired and its target may have moved on, because nothing new is submitted:
+   * the claim is spent here, so no host process can win it any more.
+   */
+  const recoverReservation = database.transaction(
+    (
+      host: HostedCorrespondenceHost,
+      id: string,
+      frozenTarget: HostedCorrespondenceTarget
+    ) => {
+      const receipt = hostOwned(host, id);
+      if (
+        digest(receipt.target) !==
+        digest(hostedCorrespondenceTargetSchema.parse(frozenTarget))
+      ) {
+        return fail('target_changed');
+      }
+      if (receipt.rejection !== null) {
+        return fail('operation_rejected');
+      }
+      const recoveredAt = new Date(now()).toISOString();
+      database.run(
+        "INSERT OR IGNORE INTO hosted_correspondence_claims VALUES (?,'',?)",
+        [id, recoveredAt]
+      );
+      return receipt.reservedAt === null
+        ? save({ ...receipt, reservedAt: recoveredAt })
+        : receipt;
+    }
+  );
   const claimSubmission = database.transaction(
     (
       host: HostedCorrespondenceHost,
@@ -395,6 +427,7 @@ export const createHostedCorrespondence = (options: {
     },
     recordReceipt: recordReceipt.immediate,
     recordReply: recordReply.immediate,
+    recoverReservation: recoverReservation.immediate,
     reject: reject.immediate,
     reserve: reserve.immediate,
     async wait(

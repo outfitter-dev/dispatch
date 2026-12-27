@@ -110,6 +110,14 @@ export const createHostGateway = (options: {
         await call('reply', { operationId, reply })
       );
     },
+    async recoverReservation(
+      operationId: string,
+      target: HostedCorrespondenceTarget
+    ) {
+      return hostedCorrespondenceReceiptSchema.parse(
+        await call('recover', { operationId, target })
+      );
+    },
     async reject(
       operationId: string,
       reason: HostedCorrespondenceRejectionReason

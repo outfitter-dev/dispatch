@@ -101,6 +101,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     allowRemote: true,
     authorizationCalls: 0,
     claimAnswerLost: false,
+    claimFailures: 0,
     claimUnavailable: false,
     denyAuthorizationAt: 0,
     nativeCalls: 0,
@@ -132,6 +133,10 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       if (controls.claimUnavailable) {
         return Promise.reject(new Error('host_request_retryable'));
       }
+      if (controls.claimFailures > 0) {
+        controls.claimFailures -= 1;
+        return Promise.reject(new Error('host_request_retryable'));
+      }
       const claim = remote.claimSubmission(host, id, claimant);
       if (controls.claimAnswerLost) {
         controls.claimAnswerLost = false;
@@ -154,6 +159,8 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       id: string,
       reply: Parameters<typeof remote.recordReply>[2]
     ) => Promise.resolve(remote.recordReply(host, id, reply)),
+    recoverReservation: (id: string, frozen: typeof target) =>
+      Promise.resolve().then(() => remote.recoverReservation(host, id, frozen)),
     reject(id: string, reason: Parameters<typeof remote.reject>[2]) {
       controls.rejectAttempts += 1;
       if (controls.rejectFailures > 0) {

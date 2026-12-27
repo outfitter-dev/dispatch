@@ -97,9 +97,26 @@ export const createLocalCorrespondenceStore = (
     recipientId: string,
     before = Number.MAX_SAFE_INTEGER
   ) => uncertain.get(scope, recipientId, before) !== null;
+  /** Holds admitted work behind earlier uncertain work for the same recipient. */
+  const hold = (id: string) => {
+    const row = find.get(scope, id);
+    if (
+      row?.state !== 'admitted' ||
+      !row.recipient_id ||
+      !hasEarlierUncertain(row.recipient_id, row.ordinal)
+    ) {
+      return false;
+    }
+    database.run(
+      "UPDATE hosted_local_correspondence SET state='held',last_error='conversation_held' WHERE scope=? AND operation_id=?",
+      [scope, id]
+    );
+    return true;
+  };
   return {
     find: (id: string) => find.get(scope, id),
     hasEarlierUncertain,
+    hold: (id: string) => database.transaction(hold).immediate(id),
     insert(
       envelope: HostedCorrespondenceEnvelope,
       admission: HostAdmission,
@@ -184,18 +201,7 @@ export const createLocalCorrespondenceStore = (
     start(id: string) {
       return database
         .transaction(() => {
-          const row = find.get(scope, id);
-          if (row?.state !== 'admitted') {
-            return false;
-          }
-          if (
-            row.recipient_id &&
-            hasEarlierUncertain(row.recipient_id, row.ordinal)
-          ) {
-            database.run(
-              "UPDATE hosted_local_correspondence SET state='held',last_error='conversation_held' WHERE scope=? AND operation_id=?",
-              [scope, id]
-            );
+          if (find.get(scope, id)?.state !== 'admitted' || hold(id)) {
             return false;
           }
           database.run(

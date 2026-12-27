@@ -327,11 +327,12 @@ export const createLocalCorrespondenceHost = (
   ) => {
     const admission = savedAdmission(row);
     if (admission.state === 'admitted' && !envelope.receipt.reservedAt) {
+      const { id, target } = envelope.receipt;
+      const started = row.state === 'submitting' || row.receipt !== null;
       try {
-        await options.gateway.reserve(
-          envelope.receipt.id,
-          envelope.receipt.target
-        );
+        await (started
+          ? options.gateway.recoverReservation(id, target)
+          : options.gateway.reserve(id, target));
       } catch (error) {
         if (
           !(error instanceof Error) ||
@@ -339,7 +340,7 @@ export const createLocalCorrespondenceHost = (
         ) {
           throw error;
         }
-        store.noteError(envelope.receipt.id, 'host_request_rejected');
+        store.noteError(id, 'host_request_rejected');
       }
     }
     store.resetUploads(envelope.receipt.id);
@@ -353,13 +354,20 @@ export const createLocalCorrespondenceHost = (
       cursor = 0;
       rows = store.list(cursor);
     }
+    // Recipients whose earlier work could not reach the gateway in this pass.
+    const waiting = new Set<string | null>();
     for (const row of rows) {
       cursor = row.ordinal;
       try {
         const envelope = hostedCorrespondenceEnvelopeSchema.parse(
           JSON.parse(row.envelope)
         );
-        if (row.state === 'admitted') {
+        // Hold before claiming, so that work which never starts keeps its claim.
+        if (
+          row.state === 'admitted' &&
+          !waiting.has(row.recipient_id) &&
+          !store.hold(row.operation_id)
+        ) {
           const claim = await options.gateway.claimSubmission(
             row.operation_id,
             claimant
@@ -379,7 +387,14 @@ export const createLocalCorrespondenceHost = (
         if (current) {
           await upload(current);
         }
-      } catch {
+      } catch (error) {
+        if (
+          row.state === 'admitted' &&
+          error instanceof Error &&
+          error.message === 'host_request_retryable'
+        ) {
+          waiting.add(row.recipient_id);
+        }
         store.noteError(row.operation_id, 'recovery_pending');
       }
     }

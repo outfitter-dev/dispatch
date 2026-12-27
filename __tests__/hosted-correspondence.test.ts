@@ -476,3 +476,26 @@ test('an unreturnable reply ends an accepted operation for the waiting caller', 
     database.close();
   }
 });
+
+test('a recovered reservation accepts the earlier result but permits no submission', () => {
+  const { database, service } = setup();
+  try {
+    const { id } = service.admit(principal, 'secret-a', request);
+    expect(() =>
+      service.recoverReservation(host, id, { ...target, id: 'other' })
+    ).toThrow('target_changed');
+    expect(
+      service.recoverReservation(host, id, target).reservedAt
+    ).not.toBeNull();
+    expect(service.claimSubmission(host, id, 'process-a').claimed).toBe(false);
+    expect(
+      service.recordReceipt(host, id, {
+        localMessageId: 'local-1',
+        receiptReference: 'native-1',
+        state: 'accepted',
+      }).providerReceipt?.state
+    ).toBe('accepted');
+  } finally {
+    database.close();
+  }
+});
