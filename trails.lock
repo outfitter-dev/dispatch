@@ -1,6 +1,6 @@
 {
   "scope": {"app":"dispatch-next"},
-  "summary": {"entities":0,"resources":4,"signals":0,"trails":39},
+  "summary": {"entities":0,"resources":5,"signals":0,"trails":39},
   "topoGraph": {
     "activationGraph": {"edgeCount":0,"edges":[],"sourceCount":0,"sourceKeys":[],"trailIds":[]},
     "activationSources": {},
@@ -346,6 +346,7 @@
         "resources": ["store.identity"],
         "surfaces": []
       },
+      {"exampleCount":0,"id":"agent.restart","kind":"resource","surfaces":[]},
       {
         "cli": {"path":["agent","show"],"routes":[{"kind":"canonical","path":["agent","show"],"source":"derived","target":"agent.show"},{"kind":"alias","path":["get"],"source":"surface","target":"agent.show"}]},
         "description": "Show one local agent, found by ID or alias: its identity, native scope, binding, and observation state",
@@ -2417,21 +2418,56 @@
       },
       {
         "cli": {"path":["system","update"],"routes":[{"kind":"canonical","path":["system","update"],"source":"derived","target":"system.update"},{"kind":"alias","path":["update"],"source":"surface","target":"system.update"}]},
-        "description": "Show how each CLI that Dispatch manages would be updated, and with confirmation update it the way it was installed",
+        "description": "Show how each CLI that Dispatch manages would be updated, and with confirmation update it the way it was installed and restart agents on older versions",
         "dryRunCapable": true,
         "exampleCount": 1,
-        "examples": [{"expected":{"applied":false,"outdatedSessions":[],"outdatedSessionsTruncated":false,"updates":[]},"input":{},"kind":"success","name":"Nothing to update on this host","provenance":{"source":"trail.examples"}}],
+        "examples": [{"expected":{"applied":false,"outdatedSessions":[],"outdatedSessionsTruncated":false,"restarts":[],"updates":[]},"input":{},"kind":"success","name":"Nothing to update on this host","provenance":{"source":"trail.examples"}}],
         "id": "system.update",
-        "input": {"properties":{"confirm":{"default":false,"description":"Run the updates. Without it, the plan is only shown","type":"boolean"},"target":{"default":"all","description":"The CLI to update","enum":["dispatch","amber","codex","claude","agy","all"],"type":"string"}},"type":"object"},
+        "input": {
+          "properties": {
+            "confirm": {"default":false,"description":"Run the updates. Without it, the plan is only shown","type":"boolean"},
+            "restartOutdated": {"default":false,"description":"Also restart live agents that run an older version, each once its turn has ended","type":"boolean"},
+            "restartWaitSeconds": {"default":600,"description":"How long to wait for agents that are in the middle of a turn","type":"number"},
+            "target": {"default":"all","description":"The CLI to update","enum":["dispatch","amber","codex","claude","agy","all"],"type":"string"}
+          },
+          "type": "object"
+        },
         "kind": "trail",
         "output": {
           "properties": {
             "applied": {"type":"boolean"},
             "outdatedSessions": {
-              "items": {"properties":{"agentId":{"type":"string"},"cli":{"enum":["dispatch","rex","amber","codex","claude","agy"],"type":"string"},"installedVersion":{"type":"string"},"launchedVersion":{"type":"string"}},"required":["agentId","cli","installedVersion","launchedVersion"],"type":"object"},
+              "items": {
+                "properties": {
+                  "activity": {"enum":["blocked","done","error","exited","idle","interrupted","unknown","working"],"type":"string"},
+                  "agentId": {"type":"string"},
+                  "cli": {"enum":["dispatch","rex","amber","codex","claude","agy"],"type":"string"},
+                  "installedVersion": {"type":"string"},
+                  "launchedVersion": {"type":"string"},
+                  "unresolvedInboxItems": {"type":"number"}
+                },
+                "required": ["activity","agentId","cli","installedVersion","launchedVersion","unresolvedInboxItems"],
+                "type": "object"
+              },
               "type": "array"
             },
             "outdatedSessionsTruncated": {"type":"boolean"},
+            "restarts": {
+              "items": {
+                "properties": {
+                  "agentId": {"type":"string"},
+                  "blockId": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "generation": {"anyOf":[{"type":"number"},{"type":"null"}]},
+                  "launchedVersion": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "outcome": {"enum":["deferred","failed","planned","restarted","skipped"],"type":"string"},
+                  "reason": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "waitingForTrust": {"type":"boolean"}
+                },
+                "required": ["agentId","blockId","generation","launchedVersion","outcome","reason","waitingForTrust"],
+                "type": "object"
+              },
+              "type": "array"
+            },
             "updates": {
               "items": {
                 "properties": {
@@ -2451,11 +2487,11 @@
               "type": "array"
             }
           },
-          "required": ["applied","outdatedSessions","outdatedSessionsTruncated","updates"],
+          "required": ["applied","outdatedSessions","outdatedSessionsTruncated","restarts","updates"],
           "type": "object"
         },
         "permit": {"scopes":["dispatch:local:admin"]},
-        "resources": ["cli.updater","cli.versions","store.identity"],
+        "resources": ["agent.restart","cli.updater","cli.versions","store.identity"],
         "surfaces": []
       },
       {
@@ -3434,19 +3470,54 @@
           "trailId": "system.status"
         },
         {
-          "description": "Show how each CLI that Dispatch manages would be updated, and with confirmation update it the way it was installed",
+          "description": "Show how each CLI that Dispatch manages would be updated, and with confirmation update it the way it was installed and restart agents on older versions",
           "exportName": "systemUpdate",
-          "input": {"properties":{"confirm":{"default":false,"description":"Run the updates. Without it, the plan is only shown","type":"boolean"},"target":{"default":"all","description":"The CLI to update","enum":["dispatch","amber","codex","claude","agy","all"],"type":"string"}},"type":"object"},
+          "input": {
+            "properties": {
+              "confirm": {"default":false,"description":"Run the updates. Without it, the plan is only shown","type":"boolean"},
+              "restartOutdated": {"default":false,"description":"Also restart live agents that run an older version, each once its turn has ended","type":"boolean"},
+              "restartWaitSeconds": {"default":600,"description":"How long to wait for agents that are in the middle of a turn","type":"number"},
+              "target": {"default":"all","description":"The CLI to update","enum":["dispatch","amber","codex","claude","agy","all"],"type":"string"}
+            },
+            "type": "object"
+          },
           "intent": "write",
           "nameSource": "derived",
           "output": {
             "properties": {
               "applied": {"type":"boolean"},
               "outdatedSessions": {
-                "items": {"properties":{"agentId":{"type":"string"},"cli":{"enum":["dispatch","rex","amber","codex","claude","agy"],"type":"string"},"installedVersion":{"type":"string"},"launchedVersion":{"type":"string"}},"required":["agentId","cli","installedVersion","launchedVersion"],"type":"object"},
+                "items": {
+                  "properties": {
+                    "activity": {"enum":["blocked","done","error","exited","idle","interrupted","unknown","working"],"type":"string"},
+                    "agentId": {"type":"string"},
+                    "cli": {"enum":["dispatch","rex","amber","codex","claude","agy"],"type":"string"},
+                    "installedVersion": {"type":"string"},
+                    "launchedVersion": {"type":"string"},
+                    "unresolvedInboxItems": {"type":"number"}
+                  },
+                  "required": ["activity","agentId","cli","installedVersion","launchedVersion","unresolvedInboxItems"],
+                  "type": "object"
+                },
                 "type": "array"
               },
               "outdatedSessionsTruncated": {"type":"boolean"},
+              "restarts": {
+                "items": {
+                  "properties": {
+                    "agentId": {"type":"string"},
+                    "blockId": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                    "generation": {"anyOf":[{"type":"number"},{"type":"null"}]},
+                    "launchedVersion": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                    "outcome": {"enum":["deferred","failed","planned","restarted","skipped"],"type":"string"},
+                    "reason": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                    "waitingForTrust": {"type":"boolean"}
+                  },
+                  "required": ["agentId","blockId","generation","launchedVersion","outcome","reason","waitingForTrust"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "updates": {
                 "items": {
                   "properties": {
@@ -3466,10 +3537,10 @@
                 "type": "array"
               }
             },
-            "required": ["applied","outdatedSessions","outdatedSessionsTruncated","updates"],
+            "required": ["applied","outdatedSessions","outdatedSessionsTruncated","restarts","updates"],
             "type": "object"
           },
-          "resources": ["cli.updater","cli.versions","store.identity"],
+          "resources": ["agent.restart","cli.updater","cli.versions","store.identity"],
           "trailId": "system.update"
         },
         {
@@ -3533,6 +3604,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "7dc15c147338d2676820ae821c18f0d2afefd4ba0f584ac42f940d3d767861f8",
+  "topoGraphHash": "ac75a5df8e55c68c5be8768b22aa40192d756c9e4069b31399c5dd5f3b229113",
   "version": 5
 }

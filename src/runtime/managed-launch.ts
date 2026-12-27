@@ -23,6 +23,11 @@ export type ManagedLaunchRequest = AuthorizeAgentInput &
     cwd: string;
     idempotencyKey: string;
     placement?: RexLaunchPlacement;
+    /**
+     * The launch token of a worker that Dispatch started. Its actor tools then
+     * act for the new generation as soon as that is authorized.
+     */
+    workerLaunchToken?: string;
     workspace: OwnedWorkspace;
   }>;
 
@@ -356,6 +361,17 @@ export const launchManagedAgent = (
       if (finalized.changes !== 1) {
         return hold(
           'The launch changed before its authorization was finalized'
+        );
+      }
+      if (request.workerLaunchToken !== undefined) {
+        database.run(
+          `UPDATE managed_codex_starts SET generation = ?
+           WHERE launch_token = ? AND canonical_conversation_id = ?`,
+          [
+            target.generation,
+            request.workerLaunchToken,
+            request.canonicalConversationId,
+          ]
         );
       }
       return Trails.Result.ok({ ...target, created: true, runtime });

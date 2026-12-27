@@ -17,6 +17,12 @@ import { listChildrenToTeardown } from './worker-ownership.js';
 
 export const DEFAULT_GRACEFUL_STOP_TIMEOUT_MS = 5000;
 
+/** How long an exit that Rex did not confirm may still show its effect. */
+const UNCONFIRMED_EXIT_GRACE_MS = 1000;
+
+/** Marks a session that was stopped only to be resumed on another CLI version. */
+export const RESTART_TOMBSTONE_REASON = 'restart';
+
 /** How many times Rex may refuse the exit of one arm before it is given up. */
 const ARMED_EXIT_REFUSAL_LIMIT = 5;
 
@@ -132,6 +138,12 @@ export type StopAgentRequest = Readonly<{
   gracefulTimeoutMs?: number;
   operatorReference: string;
   hostId: string;
+  /**
+   * The same conversation is resumed right after this stop. The caller has
+   * already checked the turn boundary, unresolved inbox items stay for the next
+   * generation, and child agents keep running.
+   */
+  restart?: boolean;
 }>;
 
 export type ChildTeardownOutcome = Readonly<{
@@ -453,7 +465,7 @@ export const evaluateUserPromptTombstone = (
   return refuse();
 };
 
-const countUnresolvedInboxItems = (
+export const countUnresolvedInboxItems = (
   database: Database,
   conversationId: string
 ): number => {
@@ -929,6 +941,39 @@ const prepareAndSendGracefulExit = (
   return client.sendGracefulExit(target);
 };
 
+/** Types `/exit` into the pane, or explains why that did not reach it. */
+const sendExit = async (
+  client: AgentStopClient,
+  request: StopAgentRequest,
+  sessionId: string,
+  timeoutMs: number
+): Promise<
+  Trails.Result<StopAgentReceipt['exitMethod'], Trails.TrailsError>
+> => {
+  const target = {
+    blockId: request.expectedBlockId,
+    expectedInstanceId: request.expectedInstanceId,
+  };
+  const { method, sent } = prepareAndSendGracefulExit(client, {
+    ...target,
+    sessionId,
+  });
+  // A fast exit can close the block before Rex confirms what it typed.
+  const exited =
+    sent ||
+    (await waitForConfirmedAbsence(client, {
+      ...target,
+      timeoutMs: Math.min(timeoutMs, UNCONFIRMED_EXIT_GRACE_MS),
+    }));
+  return exited
+    ? Trails.Result.ok(method)
+    : Trails.Result.err(
+        new Trails.ConflictError(
+          `Failed to deliver graceful /exit to Rex block ${request.expectedBlockId}`
+        )
+      );
+};
+
 type StopArchiveFields = Pick<
   StopAgentReceipt,
   'archiveError' | 'archived' | 'providerArchive'
@@ -990,6 +1035,75 @@ const archiveAfterStop = async (
 };
 
 /**
+ * Whether a graceful stop has to wait. Returns the refusal, or the receipt of an
+ * armed teardown, and null when the agent and its children can stop now.
+ */
+const holdUntilTurnEnd = (
+  identity: IdentityStore,
+  request: StopAgentRequest,
+  observations: ObservationStore,
+  stop: Readonly<{
+    operatorReference: string;
+    sessionId: string;
+    timeoutMs: number;
+  }>
+): Trails.Result<StopAgentReceipt, Trails.TrailsError> | null => {
+  const database = identity.databaseConnection();
+  const unresolved = countUnresolvedInboxItems(
+    database,
+    request.conversationId
+  );
+  if (unresolved > 0) {
+    return Trails.Result.err(
+      new Trails.ConflictError(
+        `Cannot stop ${request.conversationId} gracefully: ${unresolved} unresolved inbox item(s) remain (use --force to override)`
+      )
+    );
+  }
+  const boundary = checkConversationSafeBoundary(
+    observations,
+    request.conversationId
+  );
+  const childrenBoundary = checkChildrenGracefulSafety(
+    identity,
+    observations,
+    request.conversationId
+  );
+  if (boundary.safe && childrenBoundary.safe) {
+    return null;
+  }
+  let blocker = 'unsafe_boundary';
+  if (!boundary.safe) {
+    blocker = boundary.reason;
+  } else if (!childrenBoundary.safe) {
+    blocker = childrenBoundary.reason;
+  }
+  if (request.armAtTurnEnd !== true) {
+    return Trails.Result.err(
+      new Trails.ConflictError(
+        `Cannot stop ${request.conversationId} gracefully (${blocker}); pass armAtTurnEnd: true to arm Stop-hook teardown or force: true to force close`
+      )
+    );
+  }
+  persistTeardownArm(database, request, stop.operatorReference, stop.timeoutMs);
+  return Trails.Result.ok({
+    action: 'armed',
+    archiveError: null,
+    archived: identity.isConversationArchived(request.conversationId),
+    armed: true,
+    blockId: request.expectedBlockId,
+    childrenStopped: [],
+    confirmedAbsent: false,
+    conversationId: request.conversationId,
+    exitMethod: 'none',
+    historyPreserved: true,
+    providerArchive: null,
+    sessionId: stop.sessionId,
+    tombstoned: false,
+  });
+};
+
+/**
  * Safely stops a live managed agent via graceful `/exit`, armed turn-boundary
  * teardown, or explicit `--force` block close while confirming cross-session
  * absence and preserving conversation/inbox history.
@@ -1030,58 +1144,16 @@ export const stopManagedAgent = async (
     const { bindingGeneration, liveSessionId, nativeSessionId, provider } =
       verified.value;
     const force = request.force === true;
+    const restart = request.restart === true && !force;
 
-    if (!force) {
-      const unresolved = countUnresolvedInboxItems(
-        database,
-        request.conversationId
-      );
-      if (unresolved > 0) {
-        return Trails.Result.err(
-          new Trails.ConflictError(
-            `Cannot stop ${request.conversationId} gracefully: ${unresolved} unresolved inbox item(s) remain (use --force to override)`
-          )
-        );
-      }
-      const boundary = checkConversationSafeBoundary(
-        obs,
-        request.conversationId
-      );
-      const childrenBoundary = checkChildrenGracefulSafety(
-        identity,
-        obs,
-        request.conversationId
-      );
-      if (!boundary.safe || !childrenBoundary.safe) {
-        let blocker = 'unsafe_boundary';
-        if (!boundary.safe) {
-          blocker = boundary.reason;
-        } else if (!childrenBoundary.safe) {
-          blocker = childrenBoundary.reason;
-        }
-        if (request.armAtTurnEnd === true) {
-          persistTeardownArm(database, request, opRef.value, timeoutMs);
-          return Trails.Result.ok({
-            action: 'armed',
-            archiveError: null,
-            archived: identity.isConversationArchived(request.conversationId),
-            armed: true,
-            blockId: request.expectedBlockId,
-            childrenStopped: [],
-            confirmedAbsent: false,
-            conversationId: request.conversationId,
-            exitMethod: 'none',
-            historyPreserved: true,
-            providerArchive: null,
-            sessionId: liveSessionId,
-            tombstoned: false,
-          });
-        }
-        return Trails.Result.err(
-          new Trails.ConflictError(
-            `Cannot stop ${request.conversationId} gracefully (${blocker}); pass armAtTurnEnd: true to arm Stop-hook teardown or force: true to force close`
-          )
-        );
+    if (!force && !restart) {
+      const settled = holdUntilTurnEnd(identity, request, obs, {
+        operatorReference: opRef.value,
+        sessionId: liveSessionId,
+        timeoutMs,
+      });
+      if (settled !== null) {
+        return settled;
       }
     }
 
@@ -1101,19 +1173,11 @@ export const stopManagedAgent = async (
         );
       }
     } else {
-      const sent = prepareAndSendGracefulExit(client, {
-        blockId: request.expectedBlockId,
-        expectedInstanceId: request.expectedInstanceId,
-        sessionId: liveSessionId,
-      });
-      exitMethod = sent.method;
-      if (!sent.sent) {
-        return Trails.Result.err(
-          new Trails.ConflictError(
-            `Failed to deliver graceful /exit to Rex block ${request.expectedBlockId}`
-          )
-        );
+      const sent = await sendExit(client, request, liveSessionId, timeoutMs);
+      if (sent.isErr()) {
+        return sent;
       }
+      exitMethod = sent.value;
     }
 
     const confirmedAbsent = await waitForConfirmedAbsence(client, {
@@ -1129,6 +1193,10 @@ export const stopManagedAgent = async (
       );
     }
 
+    let reason = force ? 'forced_stop' : 'graceful_stop';
+    if (restart) {
+      reason = RESTART_TOMBSTONE_REASON;
+    }
     recordTombstoneAndCloseBinding(identity, {
       bindingGeneration,
       blockId: request.expectedBlockId,
@@ -1136,16 +1204,18 @@ export const stopManagedAgent = async (
       hostId: request.hostId,
       nativeSessionId,
       provider,
-      reason: force ? 'forced_stop' : 'graceful_stop',
+      reason,
     });
 
-    const childrenStopped = await teardownNonOutlivingChildren(
-      identity,
-      request.conversationId,
-      request.expectedInstanceId,
-      client,
-      force
-    );
+    const childrenStopped = restart
+      ? []
+      : await teardownNonOutlivingChildren(
+          identity,
+          request.conversationId,
+          request.expectedInstanceId,
+          client,
+          force
+        );
 
     const archived = await archiveAfterStop(identity, archiver, request, force);
 

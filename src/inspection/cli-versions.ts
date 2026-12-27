@@ -19,12 +19,16 @@ export type OutdatedSession = Readonly<{
   cli: ManagedCli;
   installedVersion: string;
   launchedVersion: string;
+  provider: Provider;
 }>;
 
 const MAX_OUTDATED_SESSIONS = 100;
 
 /** The host launches use: the environment's, then the saved server's. */
-const launchHostId = (database: Database, env: LocalHostEnv): string | null => {
+export const launchHostId = (
+  database: Database,
+  env: LocalHostEnv
+): string | null => {
   const selected = resolveLocalHostId(database, env);
   if (selected !== null) {
     return selected;
@@ -80,6 +84,7 @@ export const listOutdatedSessions = (
             cli,
             installedVersion,
             launchedVersion: row.launched_cli_version,
+            provider: row.provider,
           },
         ]
       : [];

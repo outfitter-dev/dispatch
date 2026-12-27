@@ -32,6 +32,7 @@ const launchScript = `${verifyWorkspace}
       options = {
         command = expected.command,
         cwd = expected.cwd,
+        env = expected.env,
         login = false,
         shell = "none",
         exit = { on_completion = true, quick_exit_threshold_ms = 0 },
@@ -49,6 +50,7 @@ const launchDetachedScript = `${verifyWorkspace}
     options = {
       command = expected.command,
       cwd = expected.cwd,
+      env = expected.env,
       login = false,
       shell = "none",
       exit = { on_completion = true, quick_exit_threshold_ms = 0 },
@@ -87,6 +89,7 @@ const launchFloatScript = `${verifyWorkspace}
       options = {
         command = expected.command,
         cwd = expected.cwd,
+        env = expected.env,
         login = false,
         shell = "none",
         exit = { on_completion = true, quick_exit_threshold_ms = 0 },
@@ -166,7 +169,7 @@ const resumeArguments = ({ nativeSessionId, provider }: ManagedLaunchTarget) =>
     ? ['--resume', nativeSessionId]
     : ['resume', '--no-alt-screen', nativeSessionId];
 
-const isCanonicalDirectory = (cwd: string): boolean => {
+export const isCanonicalDirectory = (cwd: string): boolean => {
   try {
     return realpathSync(cwd) === cwd && statSync(cwd).isDirectory();
   } catch {
@@ -182,7 +185,13 @@ export const readManagedProcessGeneration = (
 ): string | null => {
   const process = Bun.spawnSync(
     ['/bin/ps', '-ww', '-p', String(pid), '-o', 'lstart=', '-o', 'args='],
-    { maxBuffer: 8192, stderr: 'pipe', stdout: 'pipe', timeout: 1000 }
+    {
+      // The options of a worker's role can be long.
+      maxBuffer: 1024 * 1024,
+      stderr: 'pipe',
+      stdout: 'pipe',
+      timeout: 1000,
+    }
   );
   if (!process.success) {
     return null;
@@ -202,8 +211,16 @@ export const readManagedProcessGeneration = (
   return line.slice(0, 24).trim() || null;
 };
 
+/** What a worker that Dispatch started needs again when it is resumed. */
+export type ResumedWorker = Readonly<{
+  /** Options that go before `resume`. */
+  args: readonly string[];
+  env: Readonly<Record<string, string>>;
+}>;
+
 export const createRexManagedLaunchClient = (
-  server: string
+  server: string,
+  worker: ResumedWorker | null = null
 ): ManagedLaunchClient => {
   const invoke = createRexInvoker(server);
   const run = (
@@ -259,7 +276,11 @@ export const createRexManagedLaunchClient = (
       }
       const cliVersion = readCliVersionSync(target.provider, executable);
       const placement = target.placement ?? 'window';
-      const command = [executable, ...resumeArguments(target)];
+      const command = [
+        executable,
+        ...(worker?.args ?? []),
+        ...resumeArguments(target),
+      ];
       const windowLabel = `dispatch-${target.provider}`;
       const idempotencyKey = `launch-${target.canonicalConversationId}-g${target.generation}`;
 
@@ -268,6 +289,7 @@ export const createRexManagedLaunchClient = (
         const detached = run(target, launchDetachedScript, {
           command,
           cwd: target.cwd,
+          env: worker?.env,
           idempotency_key: idempotencyKey,
           window_label: windowLabel,
         });
@@ -285,6 +307,7 @@ export const createRexManagedLaunchClient = (
         const floated = run(target, launchFloatScript, {
           command,
           cwd: target.cwd,
+          env: worker?.env,
           idempotency_key: idempotencyKey,
           window_id: target.workspace.starterWindowId,
           window_label: windowLabel,
@@ -303,6 +326,7 @@ export const createRexManagedLaunchClient = (
         const window = run(target, launchScript, {
           command,
           cwd: target.cwd,
+          env: worker?.env,
           window_label: windowLabel,
         });
         if (skippedSchema.safeParse(window).success) {

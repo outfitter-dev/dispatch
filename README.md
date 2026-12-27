@@ -166,7 +166,16 @@ dispatch update codex --confirm
 
 Each copy is updated the way it was installed: with the Homebrew that owns it, in the same global npm or Bun folder, or with the CLI's own updater. Dispatch then asks the new copy for its version, and exits with an error if an updater fails or the copy no longer answers. A copy that Dispatch should not touch is reported as `manual` with the reason, such as a source checkout, or a system package that may need `sudo`. `--dry-run` previews even when `--confirm` is present.
 
-Live agents keep running the version they started with, and a running Dispatch server keeps its version until you restart it. Codex's own updater can restart its background server.
+Live agents keep running the version they started with. Add `--restart-outdated` to move them to the new one:
+
+```bash
+dispatch update --restart-outdated
+dispatch update codex --confirm --restart-outdated
+```
+
+Each agent is stopped once its turn has ended and then resumed in the same session, with its ID and inbox unchanged. Dispatch waits up to ten minutes for busy agents (`--restart-wait-seconds` changes that) and leaves those alone that are still busy. If the new version asks for trust, the agent is marked in the result and appears in the Attention Queue.
+
+A running Dispatch server keeps its version until you restart it. Codex's own updater can restart its background server.
 
 ## Development
 

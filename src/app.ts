@@ -24,6 +24,7 @@ import * as hostAdmin from './trails/host-admin.js';
 import * as systemStatus from './trails/system-status.js';
 import * as systemUpdate from './trails/system-update.js';
 import * as systemVersions from './trails/system-versions.js';
+import { agentRestartResource } from './runtime/rex-agent-restart.js';
 import { cliVersionsResource } from './versions/inventory.js';
 import { cliUpdaterResource } from './versions/updater.js';
 
@@ -32,7 +33,7 @@ export const app = topo(
   systemStatus,
   systemUpdate,
   systemVersions,
-  { cliUpdaterResource, cliVersionsResource },
+  { agentRestartResource, cliUpdaterResource, cliVersionsResource },
   identityResources,
   providerArchiveResources,
   agentRead,
