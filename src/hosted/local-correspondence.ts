@@ -1,6 +1,7 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type {
+  HostedCorrespondenceClaim,
   HostedCorrespondenceEnvelope,
   HostedCorrespondenceRejectionReason,
   HostedProviderReceipt,
@@ -27,6 +28,11 @@ export type {
   LocalCorrespondenceOptions,
   LocalCorrespondenceGateway,
 } from './local-correspondence-types.js';
+
+/** Trying this operation again cannot help, so later work need not wait for it. */
+class FinalRefusalError extends Error {
+  override name = 'FinalRefusalError';
+}
 
 /** Local inbox admission commits before native work. The native adapter retains its own attempt ledger. */
 export const createLocalCorrespondenceHost = (
@@ -209,6 +215,85 @@ export const createLocalCorrespondenceHost = (
     }
     store.receipt(row.operation_id, JSON.stringify(recoveredReceipt(row)));
   };
+  // Names this process at the gateway, so it can repeat a claim whose answer was
+  // lost. Never store it: a copy of the ledger must not be able to claim as us.
+  const claimant = randomUUID();
+  /** Null when the gateway refuses the operation for good. */
+  const askClaim = async (row: LocalCorrespondenceRow, probe: boolean) => {
+    try {
+      return await options.gateway.claimSubmission(
+        row.operation_id,
+        claimant,
+        probe
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message === 'host_request_rejected') {
+        return null;
+      }
+      throw error;
+    }
+  };
+  // The gateway granted this submission before this ledger remembers asking, so
+  // the ledger was restored or copied, or stopped just after its claim. Take the
+  // recorded result if there is one. Otherwise hold the outcome as unknown.
+  const adoptEarlierSubmission = database.transaction(
+    (
+      row: LocalCorrespondenceRow,
+      recorded: HostedCorrespondenceClaim['providerReceipt']
+    ) => {
+      if (!row.attempt_id) {
+        throw new Error('local_attempt_unavailable');
+      }
+      const { localMessageId } = savedAdmission(row);
+      if (recorded && recorded.localMessageId !== localMessageId) {
+        throw new FinalRefusalError('receipt_lineage_mismatch');
+      }
+      // A rejected receipt says that nothing was submitted.
+      if (
+        recorded?.state !== 'rejected' &&
+        options.inbox.getAttempt(row.attempt_id).unwrap().status === 'reserved'
+      ) {
+        options.inbox.recordEarlierSubmission(row.attempt_id).unwrap();
+      }
+      store.receipt(
+        row.operation_id,
+        JSON.stringify(recorded ?? recoveredReceipt(row))
+      );
+      if (recorded) {
+        store.receiptUploaded(row.operation_id);
+      }
+    }
+  );
+  /** Submits admitted work, unless the gateway knows that it was submitted before. */
+  const submitOnce = async (
+    envelope: HostedCorrespondenceEnvelope,
+    row: LocalCorrespondenceRow
+  ) => {
+    // Blocked work may never start, so it only looks and keeps its claim.
+    const blocked = store.blocked(row.operation_id);
+    const claim = await askClaim(row, blocked);
+    if (!claim) {
+      throw new FinalRefusalError('claim_refused');
+    }
+    if (!claim.claimed) {
+      adoptEarlierSubmission.immediate(row, claim.providerReceipt);
+    } else if (blocked) {
+      store.hold(row.operation_id);
+    } else {
+      await submit(envelope, row);
+    }
+  };
+  /** Settles work whose process ended after it started. */
+  const settleInterrupted = async (row: LocalCorrespondenceRow) => {
+    // This ledger may be a copy from before the result reached the gateway.
+    const claim = await askClaim(row, true);
+    const recorded = claim?.providerReceipt;
+    if (recorded) {
+      adoptEarlierSubmission.immediate(row, recorded);
+    } else {
+      store.receipt(row.operation_id, JSON.stringify(recoveredReceipt(row)));
+    }
+  };
   const uploadRejection = async (
     id: string,
     reason: HostedCorrespondenceRejectionReason
@@ -240,20 +325,23 @@ export const createLocalCorrespondenceHost = (
         })
       );
   const upload = async (row: LocalCorrespondenceRow) => {
+    const receipt = row.receipt
+      ? hostedProviderReceiptSchema.parse(JSON.parse(row.receipt))
+      : null;
+    // A rejection for an oversized reply is only valid after its receipt.
+    if (receipt && row.receipt_uploaded === 0) {
+      await options.gateway.recordReceipt(row.operation_id, receipt);
+      store.receiptUploaded(row.operation_id);
+      store.noteError(row.operation_id, null);
+    }
     if (row.rejection && row.rejection_uploaded === 0) {
       await uploadRejection(
         row.operation_id,
         row.rejection as HostedCorrespondenceRejectionReason
       );
     }
-    if (!row.receipt || row.rejection) {
+    if (!receipt || row.rejection) {
       return;
-    }
-    const receipt = hostedProviderReceiptSchema.parse(JSON.parse(row.receipt));
-    if (row.receipt_uploaded === 0) {
-      await options.gateway.recordReceipt(row.operation_id, receipt);
-      store.receiptUploaded(row.operation_id);
-      store.noteError(row.operation_id, null);
     }
     if (
       receipt.state === 'rejected' ||
@@ -288,8 +376,44 @@ export const createLocalCorrespondenceHost = (
     );
     store.replyUploaded(row.operation_id);
   };
+  /** Normally a lost ACK. After the gateway is restored, it also lacks the results. */
+  const redeliver = async (
+    envelope: HostedCorrespondenceEnvelope,
+    row: LocalCorrespondenceRow
+  ) => {
+    const admission = savedAdmission(row);
+    if (admission.state === 'admitted' && !envelope.receipt.reservedAt) {
+      const { id, target } = envelope.receipt;
+      const started = row.state === 'submitting' || row.receipt !== null;
+      try {
+        await (started
+          ? options.gateway.recoverReservation(id, target)
+          : options.gateway.reserve(id, target));
+      } catch (error) {
+        if (
+          !(error instanceof Error) ||
+          error.message !== 'host_request_rejected'
+        ) {
+          throw error;
+        }
+        store.noteError(id, 'host_request_rejected');
+      }
+    }
+    store.resetUploads(envelope.receipt.id);
+    return admission;
+  };
+  const savedEnvelope = (row: LocalCorrespondenceRow) => {
+    try {
+      return hostedCorrespondenceEnvelopeSchema.parse(JSON.parse(row.envelope));
+    } catch (error) {
+      throw new FinalRefusalError('envelope_unreadable', { cause: error });
+    }
+  };
   let flushing: Promise<void> | null = null;
   let cursor = 0;
+  // Per recipient, the first work that could not settle in its last try. Later
+  // work for that recipient must not overtake it.
+  const waiting = new Map<string | null, number>();
   const flush = async () => {
     let rows = store.list(cursor);
     if (rows.length === 0) {
@@ -298,23 +422,30 @@ export const createLocalCorrespondenceHost = (
     }
     for (const row of rows) {
       cursor = row.ordinal;
+      if (waiting.get(row.recipient_id) === row.ordinal) {
+        waiting.delete(row.recipient_id);
+      }
       try {
-        const envelope = hostedCorrespondenceEnvelopeSchema.parse(
-          JSON.parse(row.envelope)
-        );
-        if (row.state === 'admitted') {
-          await submit(envelope, row);
+        if (row.state === 'admitted' && !waiting.has(row.recipient_id)) {
+          await submitOnce(savedEnvelope(row), row);
         } else if (row.state === 'submitting' && row.receipt === null) {
-          store.receipt(
-            row.operation_id,
-            JSON.stringify(recoveredReceipt(row))
-          );
+          await settleInterrupted(row);
         }
         const current = store.find(row.operation_id);
         if (current) {
           await upload(current);
         }
-      } catch {
+      } catch (error) {
+        if (
+          !(error instanceof FinalRefusalError) &&
+          !waiting.has(row.recipient_id)
+        ) {
+          // Hold first, so that a failed read cannot let later work through.
+          waiting.set(row.recipient_id, row.ordinal);
+          if (!store.isOpen(row.operation_id)) {
+            waiting.delete(row.recipient_id);
+          }
+        }
         store.noteError(row.operation_id, 'recovery_pending');
       }
     }
@@ -324,7 +455,7 @@ export const createLocalCorrespondenceHost = (
       const envelope = hostedCorrespondenceEnvelopeSchema.parse(input);
       const existing = prior(envelope);
       if (existing) {
-        return savedAdmission(existing);
+        return await redeliver(envelope, existing);
       }
       try {
         authority(envelope);

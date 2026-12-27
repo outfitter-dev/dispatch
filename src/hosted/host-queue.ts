@@ -123,6 +123,12 @@ export const openHostQueue = (
       }
     }
   );
+  const advance = (cursor: number) => {
+    database.run('UPDATE hosted_host_connections SET cursor=? WHERE scope=?', [
+      cursor,
+      scope,
+    ]);
+  };
   const ack = database.transaction(
     (
       generation: number,
@@ -143,6 +149,9 @@ export const openHostQueue = (
         if (row.outcome !== encoded) {
           throw new Error('admission_conflict');
         }
+        if (sequence === live.cursor + 1) {
+          advance(sequence);
+        }
         return;
       }
       if (sequence !== live.cursor + 1) {
@@ -152,10 +161,7 @@ export const openHostQueue = (
         'UPDATE hosted_host_deliveries SET outcome=? WHERE scope=? AND sequence=?',
         [encoded, scope, sequence]
       );
-      database.run(
-        'UPDATE hosted_host_connections SET cursor=? WHERE scope=?',
-        [sequence, scope]
-      );
+      advance(sequence);
     }
   );
   return {
@@ -187,6 +193,10 @@ export const openHostQueue = (
             sequence: row.sequence,
           }
         : null;
+    },
+    /** Delivers every operation again. A host answers a known one with the same outcome. */
+    rewind() {
+      advance(0);
     },
   };
 };

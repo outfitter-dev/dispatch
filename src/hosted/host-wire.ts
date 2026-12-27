@@ -15,7 +15,12 @@ export const hostAdmissionSchema = z
     (value) => value.state !== 'admitted' || value.localMessageId !== null
   );
 export const hostClientFrameSchema = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('resume'), version: z.literal(1) }),
+  z.strictObject({
+    /** Deliver acknowledged operations again, after the gateway was restored. */
+    replay: z.literal(true).optional(),
+    type: z.literal('resume'),
+    version: z.literal(1),
+  }),
   z.strictObject({
     generation: sequence,
     type: z.literal('ping'),

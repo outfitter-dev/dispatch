@@ -261,6 +261,36 @@ export class AttemptRepository {
     }
   }
 
+  /**
+   * Records that a reserved attempt was submitted before this ledger was
+   * restored. It states history, so unlike `beginSubmission` it does not ask
+   * whether the target could take a new submission now.
+   */
+  earlierSubmission(
+    attemptId: string
+  ): Trails.Result<DeliveryAttempt, InboxError> {
+    try {
+      return transactionResult(this.database, () => {
+        const changed = this.database.run(
+          `UPDATE inbox_delivery_attempts
+           SET status = 'unknown', submission_started_at = ?,
+               unknown_reason = 'process_interrupted'
+           WHERE id = ? AND status = 'reserved'`,
+          [this.dependencies.clock(), attemptId]
+        );
+        return changed.changes === 1
+          ? this.get(attemptId)
+          : Trails.Result.err(
+              new Trails.ConflictError('Attempt is not reserved')
+            );
+      });
+    } catch (error) {
+      return Trails.Result.err(
+        internalError('Could not record the earlier submission', error)
+      );
+    }
+  }
+
   accepted(input: {
     attemptId: string;
     nativeMessageId?: string;

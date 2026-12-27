@@ -97,9 +97,26 @@ export const createLocalCorrespondenceStore = (
     recipientId: string,
     before = Number.MAX_SAFE_INTEGER
   ) => uncertain.get(scope, recipientId, before) !== null;
+  /** Whether earlier uncertain work for the same recipient blocks this work. */
+  const blocked = (id: string) => {
+    const row = find.get(scope, id);
+    return (
+      row?.state === 'admitted' &&
+      row.recipient_id !== null &&
+      hasEarlierUncertain(row.recipient_id, row.ordinal)
+    );
+  };
+  const hold = (id: string) => {
+    database.run(
+      "UPDATE hosted_local_correspondence SET state='held',last_error='conversation_held' WHERE scope=? AND operation_id=? AND state='admitted'",
+      [scope, id]
+    );
+  };
   return {
+    blocked,
     find: (id: string) => find.get(scope, id),
     hasEarlierUncertain,
+    hold,
     insert(
       envelope: HostedCorrespondenceEnvelope,
       admission: HostAdmission,
@@ -124,6 +141,14 @@ export const createLocalCorrespondenceStore = (
           admission.state,
           rejection,
         ]
+      );
+    },
+    /** Work that a later flush still has to submit or settle. */
+    isOpen(id: string) {
+      const row = find.get(scope, id);
+      return (
+        row?.state === 'admitted' ||
+        (row?.state === 'submitting' && row.receipt === null)
       );
     },
     list: (after: number) =>
@@ -174,21 +199,21 @@ export const createLocalCorrespondenceStore = (
         [scope, id]
       );
     },
+    /** The gateway asked again, so its copy may predate results already sent. */
+    resetUploads(id: string) {
+      database.run(
+        'UPDATE hosted_local_correspondence SET receipt_uploaded=0,rejection_uploaded=0,reply_uploaded=0 WHERE scope=? AND operation_id=?',
+        [scope, id]
+      );
+    },
     start(id: string) {
       return database
         .transaction(() => {
-          const row = find.get(scope, id);
-          if (row?.state !== 'admitted') {
+          if (find.get(scope, id)?.state !== 'admitted') {
             return false;
           }
-          if (
-            row.recipient_id &&
-            hasEarlierUncertain(row.recipient_id, row.ordinal)
-          ) {
-            database.run(
-              "UPDATE hosted_local_correspondence SET state='held',last_error='conversation_held' WHERE scope=? AND operation_id=?",
-              [scope, id]
-            );
+          if (blocked(id)) {
+            hold(id);
             return false;
           }
           database.run(

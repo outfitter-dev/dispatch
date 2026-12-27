@@ -1,4 +1,5 @@
 import type {
+  HostedCorrespondenceClaim,
   HostedCorrespondenceEnvelope,
   HostedCorrespondenceReceipt,
   HostedCorrespondenceRejectionReason,
@@ -13,6 +14,15 @@ import type { RuntimeBinding } from '../store/identity/types.js';
 
 export interface LocalCorrespondenceGateway {
   authorize(operationId: string): Promise<void>;
+  /**
+   * Must grant each operation to one claimant, across every copy of this host's
+   * ledger. A probe asks whether the claim is still available and never spends it.
+   */
+  claimSubmission(
+    operationId: string,
+    claimant: string,
+    probe: boolean
+  ): Promise<HostedCorrespondenceClaim>;
   recordReceipt(
     operationId: string,
     receipt: HostedProviderReceipt
@@ -24,6 +34,11 @@ export interface LocalCorrespondenceGateway {
   reject(
     operationId: string,
     reason: HostedCorrespondenceRejectionReason
+  ): Promise<HostedCorrespondenceReceipt>;
+  /** Restores a lost reservation for work that was already started. Permits no submission. */
+  recoverReservation(
+    operationId: string,
+    target: HostedCorrespondenceTarget
   ): Promise<HostedCorrespondenceReceipt>;
   reserve(
     operationId: string,

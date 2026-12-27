@@ -182,6 +182,55 @@ test('unknown submission stays held and a changed target cannot reserve a frozen
   }
 });
 
+test('one process is granted the submission of a reserved operation, also after a restart', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dispatch-correspondence-'));
+  const path = join(directory, 'test.sqlite');
+  try {
+    let { database, service } = setup(new Database(path));
+    const { id } = service.admit(principal, 'secret-a', request);
+    expect(() => service.claimSubmission(host, id, 'process-a')).toThrow(
+      'operation_unreserved'
+    );
+    service.reserve(host, id, target);
+    expect(() =>
+      service.claimSubmission(
+        { ...host, incarnation: 'incarnation-b' },
+        id,
+        'process-a'
+      )
+    ).toThrow('operation_unavailable');
+    // A probe leaves the claim for the process that takes it.
+    expect(service.claimSubmission(host, id, 'process-b', true).claimed).toBe(
+      true
+    );
+    expect(service.claimSubmission(host, id, 'process-a')).toEqual({
+      claimed: true,
+      providerReceipt: null,
+    });
+    database.close();
+    ({ database, service } = setup(new Database(path)));
+    expect(service.claimSubmission(host, id, 'process-b')).toEqual({
+      claimed: false,
+      providerReceipt: null,
+    });
+    // The first process may repeat a claim whose answer it lost.
+    expect(service.claimSubmission(host, id, 'process-a').claimed).toBe(true);
+    const providerReceipt = {
+      localMessageId: 'local-a',
+      receiptReference: 'native-a',
+      state: 'accepted',
+    } as const;
+    service.recordReceipt(host, id, providerReceipt);
+    expect(service.claimSubmission(host, id, 'process-a')).toEqual({
+      claimed: false,
+      providerReceipt,
+    });
+    database.close();
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
 test('bounded wait sees a fast committed reply and times out with the same durable receipt', async () => {
   const { service, database } = setup();
   try {
@@ -427,6 +476,29 @@ test('an unreturnable reply ends an accepted operation for the waiting caller', 
     expect(() => service.reject(host, answered.id, 'reply_too_large')).toThrow(
       'reply_conflict'
     );
+  } finally {
+    database.close();
+  }
+});
+
+test('a recovered reservation accepts the earlier result but permits no submission', () => {
+  const { database, service } = setup();
+  try {
+    const { id } = service.admit(principal, 'secret-a', request);
+    expect(() =>
+      service.recoverReservation(host, id, { ...target, id: 'other' })
+    ).toThrow('target_changed');
+    expect(
+      service.recoverReservation(host, id, target).reservedAt
+    ).not.toBeNull();
+    expect(service.claimSubmission(host, id, 'process-a').claimed).toBe(false);
+    expect(
+      service.recordReceipt(host, id, {
+        localMessageId: 'local-1',
+        receiptReference: 'native-1',
+        state: 'accepted',
+      }).providerReceipt?.state
+    ).toBe('accepted');
   } finally {
     database.close();
   }

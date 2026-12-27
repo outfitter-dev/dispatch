@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import type {
   HostedCorrespondenceCaller,
+  HostedCorrespondenceClaim,
   HostedCorrespondenceHost,
   HostedCorrespondenceEnvelope,
   HostedCorrespondenceReceipt,
@@ -68,6 +69,15 @@ export const createHostedCorrespondence = (options: {
     receipt TEXT NOT NULL,
     UNIQUE (tenant_id, grant_id, actor_id, origin_id, operation_key)
   ) STRICT`);
+  // One row per operation, kept for good. It outlives any one copy of the host ledger.
+  database.run(`CREATE TABLE IF NOT EXISTS hosted_correspondence_claims (
+    operation_id TEXT PRIMARY KEY,
+    claimant TEXT NOT NULL,
+    claimed_at TEXT NOT NULL
+  ) STRICT`);
+  const findClaim = database.query<{ claimant: string }, [string]>(
+    'SELECT claimant FROM hosted_correspondence_claims WHERE operation_id = ?'
+  );
   const find = database.query<OperationRow, [string]>(
     'SELECT * FROM hosted_correspondence WHERE id = ?'
   );
@@ -226,6 +236,67 @@ export const createHostedCorrespondence = (options: {
       return save({ ...receipt, reservedAt: new Date(now()).toISOString() });
     }
   );
+  /**
+   * Restores the reservation of work that the host already started, after this
+   * database lost it. The frozen target must match, but the operation may have
+   * expired and its target may have moved on, because nothing new is submitted:
+   * the claim is spent here, so no host process can win it any more.
+   */
+  const recoverReservation = database.transaction(
+    (
+      host: HostedCorrespondenceHost,
+      id: string,
+      frozenTarget: HostedCorrespondenceTarget
+    ) => {
+      const receipt = hostOwned(host, id);
+      if (
+        digest(receipt.target) !==
+        digest(hostedCorrespondenceTargetSchema.parse(frozenTarget))
+      ) {
+        return fail('target_changed');
+      }
+      if (receipt.rejection !== null) {
+        return fail('operation_rejected');
+      }
+      const recoveredAt = new Date(now()).toISOString();
+      database.run(
+        "INSERT OR IGNORE INTO hosted_correspondence_claims VALUES (?,'',?)",
+        [id, recoveredAt]
+      );
+      return receipt.reservedAt === null
+        ? save({ ...receipt, reservedAt: recoveredAt })
+        : receipt;
+    }
+  );
+  const claimSubmission = database.transaction(
+    (
+      host: HostedCorrespondenceHost,
+      id: string,
+      claimant: string,
+      probe = false
+    ): HostedCorrespondenceClaim => {
+      const { providerReceipt, reservedAt } = hostOwned(host, id);
+      if (reservedAt === null) {
+        return fail('operation_unreserved');
+      }
+      const earlier = findClaim.get(id);
+      if (providerReceipt !== null || earlier) {
+        // The same process asks again only after it lost the answer.
+        const claimed =
+          providerReceipt === null && earlier?.claimant === claimant;
+        return { claimed, providerReceipt };
+      }
+      if (probe) {
+        return { claimed: true, providerReceipt: null };
+      }
+      database.run('INSERT INTO hosted_correspondence_claims VALUES (?,?,?)', [
+        id,
+        claimant,
+        new Date(now()).toISOString(),
+      ]);
+      return { claimed: true, providerReceipt: null };
+    }
+  );
   const recordReceipt = database.transaction(
     (
       host: HostedCorrespondenceHost,
@@ -325,6 +396,8 @@ export const createHostedCorrespondence = (options: {
   );
   return {
     admit: admit.immediate,
+    /** Granted to one host process per operation. A restored or copied host ledger cannot win it again. A probe answers without spending the claim. */
+    claimSubmission: claimSubmission.immediate,
     inspect: owned,
     /** Reserved operations remain visible for local reconciliation after a lost ACK. */
     pending(
@@ -358,6 +431,7 @@ export const createHostedCorrespondence = (options: {
     },
     recordReceipt: recordReceipt.immediate,
     recordReply: recordReply.immediate,
+    recoverReservation: recoverReservation.immediate,
     reject: reject.immediate,
     reserve: reserve.immediate,
     async wait(

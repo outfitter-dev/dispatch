@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { hostedCorrespondenceReceiptSchema } from './correspondence-types.js';
+import {
+  hostedCorrespondenceClaimSchema,
+  hostedCorrespondenceReceiptSchema,
+} from './correspondence-types.js';
 import type {
   HostedCorrespondenceRejectionReason,
   HostedCorrespondenceReply,
@@ -72,6 +75,15 @@ export const createHostGateway = (options: {
         await call('authorize', { operationId })
       );
     },
+    async claimSubmission(
+      operationId: string,
+      claimant: string,
+      probe: boolean
+    ) {
+      return hostedCorrespondenceClaimSchema.parse(
+        await call('claim', { claimant, operationId, probe })
+      );
+    },
     async publishDirectory(snapshot: DirectorySnapshot) {
       if (snapshot.hostId !== options.hostId) {
         throw new Error('host_unavailable');
@@ -100,6 +112,14 @@ export const createHostGateway = (options: {
     async recordReply(operationId: string, reply: HostedCorrespondenceReply) {
       return hostedCorrespondenceReceiptSchema.parse(
         await call('reply', { operationId, reply })
+      );
+    },
+    async recoverReservation(
+      operationId: string,
+      target: HostedCorrespondenceTarget
+    ) {
+      return hostedCorrespondenceReceiptSchema.parse(
+        await call('recover', { operationId, target })
       );
     },
     async reject(

@@ -20,13 +20,35 @@ import { z } from 'zod';
 
 type Mailbox = Pick<
   ReturnType<typeof createHostedCorrespondence>,
-  'pending' | 'reserve' | 'recordReceipt' | 'recordReply' | 'reject'
+  | 'claimSubmission'
+  | 'pending'
+  | 'recoverReservation'
+  | 'reserve'
+  | 'recordReceipt'
+  | 'recordReply'
+  | 'reject'
 >;
 export interface HostSocket {
   send(frame: string): void;
   close(code: number, reason: string): void;
 }
 const operationId = z.string().min(1).max(256);
+const claimSchema = z.strictObject({
+  claimant: z.string().min(1).max(256),
+  operationId,
+  probe: z.boolean().default(false),
+});
+/** The only answers to a claim that a host may treat as settled. */
+const claimRefusals = new Set([
+  'operation_unavailable',
+  'operation_unreserved',
+]);
+const isFinalRefusal = (method: string, error: unknown) =>
+  method !== 'claim' ||
+  // A bad request or an unreadable stored record stays that way.
+  error instanceof z.ZodError ||
+  error instanceof SyntaxError ||
+  (error instanceof Error && claimRefusals.has(error.message));
 const reserveSchema = z.strictObject({
   operationId,
   target: hostedCorrespondenceTargetSchema,
@@ -173,6 +195,9 @@ export const createHostRelay = (options: {
                 throw new Error('invalid_resume');
               }
               connection.resumed = true;
+              if (frame.replay) {
+                queue.rewind();
+              }
               send(connection, { generation, type: 'welcome', version: 1 });
               synchronize(connection);
               return;
@@ -213,9 +238,9 @@ export const createHostRelay = (options: {
       if (request.method !== 'POST' || !path.startsWith(`${base}/`)) {
         return new Response(null, { status: 404 });
       }
+      const method = path.slice(base.length + 1);
       try {
         assertCurrent(session);
-        const method = path.slice(base.length + 1);
         const input = await readHostJson(
           request,
           method === 'directory' ? 1_048_576 : HOST_WIRE_LIMIT
@@ -226,10 +251,29 @@ export const createHostRelay = (options: {
           const value = z.strictObject({ operationId }).parse(input);
           authorize(session, value.operationId);
           result = { authorized: true };
+        } else if (method === 'claim') {
+          // No grant check: a host whose grant was revoked must still learn that
+          // the work was already submitted. Submission itself needs `authorize`.
+          const value = claimSchema.parse(input);
+          result = options.mailbox.claimSubmission(
+            session.host,
+            value.operationId,
+            value.claimant,
+            value.probe
+          );
         } else if (method === 'reserve') {
           const value = reserveSchema.parse(input);
           authorize(session, value.operationId);
           result = options.mailbox.reserve(
+            session.host,
+            value.operationId,
+            value.target
+          );
+        } else if (method === 'recover') {
+          // No grant or current target check: the work was already submitted,
+          // and this cannot permit another submission.
+          const value = reserveSchema.parse(input);
+          result = options.mailbox.recoverReservation(
             session.host,
             value.operationId,
             value.target
@@ -274,11 +318,10 @@ export const createHostRelay = (options: {
           { result },
           { headers: { 'cache-control': 'no-store' } }
         );
-      } catch {
-        return Response.json(
-          { error: 'host_request_rejected' },
-          { status: 409 }
-        );
+      } catch (error) {
+        return isFinalRefusal(method, error)
+          ? Response.json({ error: 'host_request_rejected' }, { status: 409 })
+          : Response.json({ error: 'host_request_retryable' }, { status: 503 });
       }
     },
     notify(host: HostIdentity) {
