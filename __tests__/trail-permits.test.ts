@@ -20,6 +20,8 @@ const expectedScopes: Readonly<Record<string, string>> = {
   'attempt.show': dispatchScopes.read,
   'event.list': dispatchScopes.read,
   'event.wait': dispatchScopes.read,
+  'history.index': dispatchScopes.admin,
+  'history.query': dispatchScopes.read,
   'host.ensure': dispatchScopes.admin,
   'inbox.list': dispatchScopes.read,
   'message.ack': dispatchScopes.message,
