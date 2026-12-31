@@ -6,20 +6,18 @@ import type { RuntimeBinding } from '../store/identity/types.js';
 import { directoryScopeSchema, directorySnapshotSchema } from './directory.js';
 import type { DirectoryScope } from './directory.js';
 
-const text = z.string().trim().min(1).max(256);
-const configurationSchema = z.strictObject({
+import { hostIdentitySchema, hostedIdentifierSchema } from './host-auth.js';
+
+const configurationSchema = hostIdentitySchema.extend({
   contractHash: z.string().regex(/^[a-f0-9]{64}$/),
-  hostId: text,
-  incarnation: text,
-  tenantId: text,
 });
 const enrollmentSchema = z.strictObject({
-  actorId: text,
-  conversationId: text,
+  actorId: hostedIdentifierSchema,
+  conversationId: hostedIdentifierSchema,
   expectedGeneration: z.number().int().positive(),
-  grantId: text,
+  grantId: hostedIdentifierSchema,
   label: z.string().trim().min(1).max(128),
-  operatorReference: text,
+  operatorReference: z.string().trim().min(1).max(256),
 });
 interface GrantRow {
   actor_id: string;
@@ -40,6 +38,8 @@ export const createStudioDirectorySource = (
     throw new Error('directory_station_unavailable');
   }
   const database = identity.databaseConnection();
+  // Legacy grants lack an incarnation. Leave them untouched and require
+  // fresh explicit enrollment rather than assigning them to a replacement.
   database.exec(`CREATE TABLE IF NOT EXISTS hosted_directory_sources (
     host_id TEXT NOT NULL, tenant_id TEXT NOT NULL, salt TEXT NOT NULL,
     PRIMARY KEY(host_id,tenant_id)
@@ -48,14 +48,14 @@ export const createStudioDirectorySource = (
     host_id TEXT NOT NULL, tenant_id TEXT NOT NULL, incarnation TEXT NOT NULL,
     sequence INTEGER NOT NULL, PRIMARY KEY(host_id,tenant_id,incarnation)
   ) STRICT;
-  CREATE TABLE IF NOT EXISTS hosted_directory_grants (
-    host_id TEXT NOT NULL, tenant_id TEXT NOT NULL, grant_id TEXT NOT NULL,
+  CREATE TABLE IF NOT EXISTS hosted_directory_enrollments (
+    host_id TEXT NOT NULL, tenant_id TEXT NOT NULL, incarnation TEXT NOT NULL, grant_id TEXT NOT NULL,
     actor_id TEXT NOT NULL, conversation_id TEXT NOT NULL REFERENCES conversations(id),
     generation INTEGER NOT NULL, label TEXT NOT NULL, operator_reference TEXT NOT NULL,
-    PRIMARY KEY(host_id,tenant_id,grant_id,actor_id,conversation_id)
+    PRIMARY KEY(host_id,tenant_id,incarnation,grant_id,actor_id,conversation_id)
   ) STRICT;
-  CREATE TABLE IF NOT EXISTS hosted_directory_audit (
-    id INTEGER PRIMARY KEY, host_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
+  CREATE TABLE IF NOT EXISTS hosted_directory_actions (
+    id INTEGER PRIMARY KEY, host_id TEXT NOT NULL, tenant_id TEXT NOT NULL, incarnation TEXT NOT NULL,
     grant_id TEXT NOT NULL, actor_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
     action TEXT NOT NULL, operator_reference TEXT NOT NULL
   ) STRICT;`);
@@ -90,6 +90,7 @@ export const createStudioDirectorySource = (
       .update(
         JSON.stringify([
           binding.hostId,
+          config.incarnation,
           binding.conversationId,
           binding.provider,
           binding.profileKey,
@@ -112,11 +113,12 @@ export const createStudioDirectorySource = (
   ) => {
     database
       .query(
-        'INSERT INTO hosted_directory_audit (host_id,tenant_id,grant_id,actor_id,conversation_id,action,operator_reference) VALUES (?,?,?,?,?,?,?)'
+        'INSERT INTO hosted_directory_actions (host_id,tenant_id,incarnation,grant_id,actor_id,conversation_id,action,operator_reference) VALUES (?,?,?,?,?,?,?,?)'
       )
       .run(
         config.hostId,
         config.tenantId,
+        config.incarnation,
         grant.grantId,
         grant.actorId,
         grant.conversationId,
@@ -132,12 +134,13 @@ export const createStudioDirectorySource = (
           throw new Error('directory_target_unavailable');
         }
         database
-          .query(`INSERT INTO hosted_directory_grants VALUES (?,?,?,?,?,?,?,?)
-        ON CONFLICT(host_id,tenant_id,grant_id,actor_id,conversation_id) DO UPDATE SET
+          .query(`INSERT INTO hosted_directory_enrollments VALUES (?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(host_id,tenant_id,incarnation,grant_id,actor_id,conversation_id) DO UPDATE SET
         generation=excluded.generation,label=excluded.label,operator_reference=excluded.operator_reference`)
           .run(
             config.hostId,
             config.tenantId,
+            config.incarnation,
             grant.grantId,
             grant.actorId,
             grant.conversationId,
@@ -147,10 +150,11 @@ export const createStudioDirectorySource = (
           );
         const count =
           database
-            .query<{ count: number }, [string, string]>(
-              'SELECT count(*) AS count FROM hosted_directory_grants WHERE host_id=? AND tenant_id=?'
+            .query<{ count: number }, [string, string, string]>(
+              'SELECT count(*) AS count FROM hosted_directory_enrollments WHERE host_id=? AND tenant_id=? AND incarnation=?'
             )
-            .get(config.hostId, config.tenantId)?.count ?? 101;
+            .get(config.hostId, config.tenantId, config.incarnation)?.count ??
+          101;
         if (count > 100) {
           throw new Error('directory_snapshot_limit');
         }
@@ -171,11 +175,12 @@ export const createStudioDirectorySource = (
       .transaction(() => {
         database
           .query(
-            'DELETE FROM hosted_directory_grants WHERE host_id=? AND tenant_id=? AND grant_id=? AND actor_id=? AND conversation_id=?'
+            'DELETE FROM hosted_directory_enrollments WHERE host_id=? AND tenant_id=? AND incarnation=? AND grant_id=? AND actor_id=? AND conversation_id=?'
           )
           .run(
             config.hostId,
             config.tenantId,
+            config.incarnation,
             grant.grantId,
             grant.actorId,
             grant.conversationId
@@ -195,12 +200,16 @@ export const createStudioDirectorySource = (
       throw new Error('directory_target_unavailable');
     }
     const grant = database
-      .query<{ generation: number }, [string, string, string, string, string]>(
-        'SELECT generation FROM hosted_directory_grants WHERE host_id=? AND tenant_id=? AND grant_id=? AND actor_id=? AND conversation_id=?'
+      .query<
+        { generation: number },
+        [string, string, string, string, string, string]
+      >(
+        'SELECT generation FROM hosted_directory_enrollments WHERE host_id=? AND tenant_id=? AND incarnation=? AND grant_id=? AND actor_id=? AND conversation_id=?'
       )
       .get(
         config.hostId,
         config.tenantId,
+        config.incarnation,
         principal.grantId,
         principal.actorId,
         conversationId
@@ -222,10 +231,10 @@ export const createStudioDirectorySource = (
     database
       .transaction(() => {
         const grants = database
-          .query<GrantRow, [string, string]>(
-            'SELECT grant_id,actor_id,conversation_id,generation,label FROM hosted_directory_grants WHERE host_id=? AND tenant_id=? ORDER BY grant_id,actor_id,conversation_id'
+          .query<GrantRow, [string, string, string]>(
+            'SELECT grant_id,actor_id,conversation_id,generation,label FROM hosted_directory_enrollments WHERE host_id=? AND tenant_id=? AND incarnation=? ORDER BY grant_id,actor_id,conversation_id'
           )
-          .all(config.hostId, config.tenantId);
+          .all(config.hostId, config.tenantId, config.incarnation);
         database
           .query(
             'INSERT INTO hosted_directory_sequences VALUES (?,?,?,1) ON CONFLICT(host_id,tenant_id,incarnation) DO UPDATE SET sequence=sequence+1'

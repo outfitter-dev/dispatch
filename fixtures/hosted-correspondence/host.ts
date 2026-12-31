@@ -1,65 +1,68 @@
+import { startConfiguredCorrespondenceHost } from '../../src/hosted/configured-host.js';
+import { createStationControl } from '../../src/hosted/station-control.js';
 import {
-  constants,
-  closeSync,
-  fstatSync,
-  openSync,
-  readFileSync,
-} from 'node:fs';
-import { isAbsolute } from 'node:path';
-import { z } from 'zod';
+  openPrivateDatabase,
+  openStationIdentity,
+  readConfiguration,
+  takeHostToken,
+} from './configuration.js';
 
-import {
-  configuredHostSchema,
-  startConfiguredCorrespondenceHost,
-} from '../../src/hosted/configured-host.js';
-import { openIdentityStore } from '../../src/store/identity/store.js';
-
-const path = process.env.DISPATCH_HOSTED_CONFIG;
-const token = process.env.DISPATCH_HOSTED_HOST_TOKEN;
-if (!path || !isAbsolute(path) || !token) {
-  throw new Error(
-    'Set a private absolute DISPATCH_HOSTED_CONFIG path and DISPATCH_HOSTED_HOST_TOKEN'
-  );
-}
-const descriptor = openSync(path, constants.O_RDONLY + constants.O_NOFOLLOW);
-let input: unknown;
-try {
-  const file = fstatSync(descriptor);
-  if (
-    !file.isFile() ||
-    file.nlink !== 1 ||
-    file.uid !== process.getuid?.() ||
-    file.mode % 0o1000 !== 0o600 ||
-    file.size > 1_048_576
-  ) {
-    throw new Error(
-      'Host configuration must be a private regular file owned by you'
-    );
+const main = async () => {
+  const configuration = readConfiguration();
+  const control = openPrivateDatabase(configuration.controlPath);
+  try {
+    if (
+      createStationControl(control, configuration.host).status().ingress !==
+      'enabled'
+    ) {
+      throw new Error('ingress_disabled');
+    }
+    const token = takeHostToken();
+    if (!token) {
+      throw new Error('host_credential_required');
+    }
+    const identity = openStationIdentity(configuration.identityPath);
+    try {
+      const controller = new AbortController();
+      const shutdown = Promise.withResolvers<null>();
+      const stop = () => {
+        controller.abort();
+        shutdown.resolve(null);
+      };
+      process.once('SIGINT', stop);
+      process.once('SIGTERM', stop);
+      const host = await startConfiguredCorrespondenceHost({
+        configuration: configuration.host,
+        control,
+        identity,
+        replay: process.env.DISPATCH_HOSTED_REPLAY === '1',
+        signal: controller.signal,
+        token,
+      });
+      console.log(JSON.stringify(host.status()));
+      await shutdown.promise;
+      await host.stop();
+    } finally {
+      identity.close();
+    }
+  } finally {
+    control.close();
   }
-  input = JSON.parse(readFileSync(descriptor, 'utf-8')) as unknown;
-} finally {
-  closeSync(descriptor);
-}
-const configuration = z
-  .strictObject({
-    host: configuredHostSchema,
-    identityPath: z.string().refine(isAbsolute),
-  })
-  .parse(input);
-const identity = openIdentityStore(configuration.identityPath).unwrap();
+};
+
 try {
-  const host = await startConfiguredCorrespondenceHost({
-    configuration: configuration.host,
-    identity,
-    replay: process.env.DISPATCH_HOSTED_REPLAY === '1',
-    token,
-  });
-  const shutdown = Promise.withResolvers<null>();
-  process.once('SIGINT', () => shutdown.resolve(null));
-  process.once('SIGTERM', () => shutdown.resolve(null));
-  console.log(JSON.stringify(host.status()));
-  await shutdown.promise;
-  await host.stop();
-} finally {
-  identity.close();
+  await main();
+} catch (error) {
+  const reason =
+    error instanceof Error &&
+    [
+      'ingress_disabled',
+      'host_credential_required',
+      'continuity_unavailable',
+      'host_already_running',
+    ].includes(error.message)
+      ? error.message
+      : 'station_unavailable';
+  console.error(JSON.stringify({ reason, state: 'held' }));
+  process.exitCode = 1;
 }

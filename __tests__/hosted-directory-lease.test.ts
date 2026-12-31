@@ -1,4 +1,6 @@
+import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
+import { createStationControl } from '../src/hosted/station-control.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -279,14 +281,29 @@ test('a configured host confirms its lost snapshot then publishes current routes
       result: { hostId, incarnation: 'one', sequence: snapshot.sequence },
     });
   });
+  const control = new Database(':memory:');
+  const configuration = {
+    claudePath: '/unavailable/synthetic',
+    expectedContractHash: 'a'.repeat(64),
+    gatewayOrigin: server.url.origin,
+    host: { hostId, incarnation: 'one', tenantId: 'fixture' },
+    senderMappings: [],
+  };
+  const settings = createStationControl(control, configuration);
+  await settings.enroll(identity.databaseConnection());
+  await expect(
+    startConfiguredCorrespondenceHost({
+      configuration,
+      control,
+      identity,
+      token: 'synthetic',
+    })
+  ).rejects.toThrow('ingress_disabled');
+  expect(snapshots).toHaveLength(0);
+  settings.enable();
   const handle = await startConfiguredCorrespondenceHost({
-    configuration: {
-      claudePath: '/unavailable/synthetic',
-      expectedContractHash: 'a'.repeat(64),
-      gatewayOrigin: server.url.origin,
-      host: { hostId, incarnation: 'one', tenantId: 'fixture' },
-      senderMappings: [],
-    },
+    configuration,
+    control,
     identity,
     replay: true,
     token: 'synthetic',
@@ -300,8 +317,13 @@ test('a configured host confirms its lost snapshot then publishes current routes
       snapshots[0]?.generatedAt ?? 0
     );
     expect(handle.status().directory).toBe('current');
+    settings.disable();
+    await waitUntil(() => handle.status().state === 'held');
+    expect(handle.status().ingress).toBe('disabled');
+    expect(handle.status().nextAttemptAt).toBeNull();
   } finally {
     await handle.stop();
+    control.close();
     identity.close();
     await server.stop(true);
     rmSync(root, { force: true, recursive: true });

@@ -1,4 +1,6 @@
+import type { Database } from 'bun:sqlite';
 import { z } from 'zod';
+import { createStationControl } from './station-control.js';
 
 import {
   getClaudeProjectTarget,
@@ -12,7 +14,7 @@ import { createStudioDirectorySource } from './directory-source.js';
 import { hostIdentitySchema } from './host-auth.js';
 import { startCorrespondenceHost } from './host-client.js';
 import { createHostGateway } from './host-gateway.js';
-import { claimLocalHostOwner } from './host-owner.js';
+import { assertLocalHostIdle, claimLocalHostOwner } from './host-owner.js';
 import { createLocalCorrespondenceHost } from './local-correspondence.js';
 import { createCorrespondenceNativeSubmit } from './native-correspondence-submit.js';
 
@@ -65,9 +67,11 @@ const inspectThreadRoute = (
 /** Studio and staging launch this same composition against explicit operator-owned enrollment. */
 export const startConfiguredCorrespondenceHost = async (options: {
   configuration: z.infer<typeof configuredHostSchema>;
+  control: Database;
   identity: IdentityStore;
   /** Set for one start after the gateway was restored. See {@link startCorrespondenceHost}. */
   replay?: boolean;
+  signal?: AbortSignal;
   token: string;
   inspectRoute?: (binding: RuntimeBinding) => 'active' | 'relink_required';
   resolveCoordinator?: CoordinatorResolver;
@@ -75,8 +79,18 @@ export const startConfiguredCorrespondenceHost = async (options: {
   const configuration = configuredHostSchema.parse(options.configuration);
   const { host } = configuration;
   const { identity } = options;
-  const releaseOwner = claimLocalHostOwner(identity.databaseConnection(), host);
+  const gateway = createHostGateway({
+    hostId: host.hostId,
+    origin: configuration.gatewayOrigin,
+    token: options.token,
+  });
+  const control = createStationControl(options.control, configuration);
+  assertLocalHostIdle(identity.databaseConnection(), host);
+  const run = await control.begin(identity.databaseConnection());
+  const ingressEnabled = () => !options.signal?.aborted && run.enabled();
+  let releaseOwner: (() => void) | undefined;
   try {
+    releaseOwner = claimLocalHostOwner(identity.databaseConnection(), host);
     const inbox = new InboxStore(identity);
     const directory = createStudioDirectorySource(
       identity,
@@ -84,11 +98,6 @@ export const startConfiguredCorrespondenceHost = async (options: {
       options.inspectRoute ??
         ((binding) => inspectThreadRoute(identity, binding))
     );
-    const gateway = createHostGateway({
-      hostId: host.hostId,
-      origin: configuration.gatewayOrigin,
-      token: options.token,
-    });
     const submit = createCorrespondenceNativeSubmit({
       claudePath: configuration.claudePath,
       codexPath: configuration.codexPath,
@@ -103,6 +112,7 @@ export const startConfiguredCorrespondenceHost = async (options: {
       host,
       identity,
       inbox,
+      ingressEnabled,
       resolveSender(envelope) {
         const mappings = configuration.senderMappings.filter(
           (mapping) =>
@@ -154,6 +164,7 @@ export const startConfiguredCorrespondenceHost = async (options: {
     };
     const client = startCorrespondenceHost({
       gateway,
+      ingressEnabled,
       local,
       publish,
       replay: options.replay,
@@ -165,6 +176,7 @@ export const startConfiguredCorrespondenceHost = async (options: {
       inspect: local.inspect,
       status: () => ({
         ...client.status(),
+        ...control.status(),
         directory:
           client.status().state === 'connected'
             ? directoryState
@@ -179,12 +191,16 @@ export const startConfiguredCorrespondenceHost = async (options: {
         try {
           await client.stop();
         } finally {
-          releaseOwner();
+          releaseOwner?.();
         }
+        await run.finish();
       },
     };
   } catch (error) {
-    releaseOwner();
+    releaseOwner?.();
+    // A writer appearing between preflight and acquisition cannot be sealed over.
+    assertLocalHostIdle(identity.databaseConnection(), host);
+    await run.finish();
     throw error;
   }
 };

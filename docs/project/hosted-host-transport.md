@@ -20,26 +20,53 @@ Upgrade both ends together. The strict version 2 frames fail closed against a ve
 
 The gateway accepts only the relay’s explicit HTTP 409 `host_request_rejected` under the current lease as a claim refusal. Even a refusal cannot settle an interrupted submission. A malformed request, an unreadable ledger, a claim that includes both a grant and a prior receipt, or a refused recovery probe leaves recovery pending. Probe the same claim after communication or storage recovers. If the claim was spent and its result is missing, keep the recipient on hold and report `unknown`.
 
-A second connection cannot displace a healthy owner. An occupied lease and a directory storage outage are temporary refusals. A valid credential with a lost or expired lease receives HTTP 503 and must perform a new handshake even if the socket close has yet to arrive. Missing credentials, revoked enrollment and an incorrect lease for a live owner still deny access. The station backs off and retries without evicting the owner or advancing an unconfirmed snapshot. The client pings every 15 seconds. A silent peer loses its lease after 45 seconds and outgoing notifications cannot renew it. Transient failures use a randomized delay starting at 250–500 ms and growing to 15–30 seconds. A revoked owner yields immediately to a valid rotated credential. A policy close, directory rejection or mismatched publication receipt puts the client on hold. After a lost response the same process confirms the identical pending snapshot, then publishes fresh local routes before signaling readiness. Investigate the enrollment, sequence and incarnation before restarting a held client. Never restart repeatedly to advance a stale counter. A copied bearer can still present itself when the enrolled host is absent. Revoke it and replace the incarnation before restoring a copied machine.
+A second connection cannot displace a healthy owner. An occupied lease and a directory storage outage are temporary refusals. A valid credential with a lost or expired lease receives HTTP 503 and must perform a new handshake even if the socket close has yet to arrive. Missing credentials, revoked enrollment and an incorrect lease for a live owner still deny access. The station backs off and retries without evicting the owner or advancing an unconfirmed snapshot. The client pings every 15 seconds. A silent peer loses its lease after 45 seconds and outgoing notifications cannot renew it. Transient failures use a randomized delay starting at 250–500 ms and growing to 15–30 seconds. A revoked owner yields immediately to a valid rotated credential. A policy close, directory rejection or mismatched publication receipt puts the client on hold. A credential refused with HTTP 401 before the WebSocket upgrade can still appear as a retrying connection because the client receives no policy close. Check credential expiry separately. After a lost response the same process confirms the identical pending snapshot, then publishes fresh local routes before signaling readiness. Investigate the enrollment, sequence and incarnation before restarting a held client. Never restart repeatedly to advance a stale counter. A copied bearer can still present itself when the enrolled host is absent. Revoke it and replace the incarnation before restoring a copied machine.
 
 ## Studio launcher
 
-The source launcher is `fixtures/hosted-correspondence/host.ts`. Set `DISPATCH_HOSTED_CONFIG` to an absolute, private mode-0600 JSON file owned by the current user and `DISPATCH_HOSTED_HOST_TOKEN` in the process environment. Run `bun --no-env-file fixtures/hosted-correspondence/host.ts`. The configuration contains `identityPath` and a `host` object matching `configuredHostSchema`. Its fields are the trusted gateway origin, host tuple, pinned operation contract hash, exact sender mappings, and local provider paths. Keep credentials outside command arguments and output.
+December 31, 2026 · DIS-93. The local switch and separate checkpoint replace automatic restart after restore. These instructions describe an explicitly authorized operator session. The launcher opens a connection and can submit to a provider. Never point a rehearsal at a real host.
 
-Create the isolated host, sender mapping, native target and directory grant through explicit local operator APIs before starting. The launcher does not enroll targets on incoming requests. It publishes a complete directory snapshot during each handshake and every minute while connected, validates its exact ACK, and reconnects the same durable host queue after a transport loss. Startup waits for the first handshake result. Check the live connection and directory states before treating the publication as current. A policy fence places the client on hold. The default Claude Project inspector permits verified thread routes and holds coordinator routes unless a trusted runtime inspector is supplied. Coordinator replacement requires explicit relinking.
+Before the first checkpoint, use the local operator APIs to create the isolated identity, host, sender and native target. Use `createStudioDirectorySource(...).enroll(...)` for each authorized origin or destination under the exact host incarnation and binding generation. Do not publish yet. Legacy directory rows have no incarnation and cannot authorize a replacement. The launcher creates no enrollment from a remote request. Verified Claude Project threads are eligible. Coordinators require an explicit trusted inspector and relinking after replacement.
+
+Point `DISPATCH_HOSTED_CONFIG` at an absolute, private JSON file. Use mode 0600 for files and 0700 for containing directories, owned by the operator. Use distinct regular files without links. Supply all three fields.
+
+- `identityPath` names an absolute, initialized identity database. Missing hosts and uninitialized databases fail before enrollment.
+- `controlPath` names a new absolute SQLite file kept outside the identity backup and any synchronized folder. The first enrollment creates it exclusively. Retain it across normal restarts.
+- `host` matches [configuredHostSchema](../../src/hosted/configured-host.ts). Pin `gatewayOrigin`, `host` (tenant, host ID and incarnation), `expectedContractHash`, `claudePath`, optional `codexPath` and exact `senderMappings`. Keep credentials out of configuration, arguments and logs.
+
+Use the operator commands separately. Enrollment starts disabled. Verify the private configuration and grants before enabling. Enabling by itself opens no connection.
+
+```sh
+bun --no-env-file fixtures/hosted-correspondence/control.ts enroll
+bun --no-env-file fixtures/hosted-correspondence/control.ts status
+bun --no-env-file fixtures/hosted-correspondence/control.ts enable
+```
+
+Only for a separately approved launch, supply one printable bearer from an owner-only mode-0600 regular file on standard input. The launcher refuses the old bearer environment variable because provider children can inherit it even after the parent deletes it in JavaScript. Protect the file and its directory separately from backups.
+
+```sh
+unset DISPATCH_HOSTED_HOST_TOKEN
+bun --no-env-file fixtures/hosted-correspondence/host.ts < "$PRIVATE_HOST_TOKEN_FILE"
+```
+
+Startup waits for one handshake or refusal. The launcher publishes during connection and every minute. Check both connection and directory state. A local switch cannot prove gateway reachability. To stop remote ingress independently of the network, credential or identity database, use the following command with the original configuration and control file.
+
+```sh
+bun --no-env-file fixtures/hosted-correspondence/control.ts disable
+```
+
+Disabling prevents new remote admissions and submissions, including after an in-flight authorization check. A refusal at the final authorization check records a preflight rejection against the exact frozen attempt. A failed rejection cannot add a new held message body after shutdown. Disabling cannot cancel a provider call that already started. If its result is lost, the recipient stays held. Leave local inbox use available. Send SIGINT or SIGTERM to the owned launcher and wait for shutdown to drain in-flight work and seal the checkpoint. Recheck `status`. A disabled but active checkpoint still needs a clean stop. Re-enable only after a sealed checkpoint and a new decision to resume. A held process does not reconnect on its own.
 
 ## Restore from a backup
 
-The host and the gateway keep separate databases. Restoring one leaves it behind the other, so follow these steps instead of only copying the file back.
-
 ### Restore the Studio host
 
-1. Stop the host. Make sure no other copy of its database is running on any machine. The exclusive ledger claim covers one database file, not its copies.
-2. Restore the identity database.
-3. Enroll a new host incarnation, and publish its directory under it. The restored directory sequence is behind the gateway, which refuses an older snapshot, so the old incarnation cannot start until its sequence has caught up. Do not wait for that.
-4. Settle what the old incarnation left open. Its operations are not delivered to the new one. Look at the agent's own thread to see whether the work arrived before asking a caller to send it again.
+1. Disable remote ingress and isolate every copy. Preserve both the identity database and independent control file with their SQLite sidecars. Do not start a restored copy to see whether it works.
+2. Compare the last gateway claim and receipt, local ledger and native attempt evidence for every potentially affected operation. Record missing evidence as unknown. Keep the recipient held while submission is uncertain, even after replacing an incarnation.
+3. If the identity or control was restored, copied, lost or left active after a crash, keep it offline. Retire the old gateway authority and bearer under separate approval. An unchanged path, a valid bearer or a new directory sequence cannot establish continuity.
+4. Only after reconciliation and authorization, use a fresh incarnation, new private control path, fresh credential and explicit directory grants. Recheck sender mappings and lease before any work. Neither receipts nor queued work transfer to a replacement.
 
-If the old incarnation does run again, it does not submit the work in its ledger twice, except as listed under Limits. Work whose result reached the gateway gets that result back. Work that was claimed without a recorded result becomes `unknown` and holds its recipient until an operator settles it. Work that the host acknowledged after the backup is in neither place: the ledger has no record of it, and the gateway does not deliver it again.
+See [station continuity](hosted-recovery.md#station-continuity) for the guarantee and its limits.
 
 ### Restore the gateway
 
@@ -47,14 +74,16 @@ If the old incarnation does run again, it does not submit the work in its ledger
 
 Only a verified continuous ledger may request the optional one-start replay with `DISPATCH_HOSTED_REPLAY=1`. A known admission can restore its reservation, receipt and exact reply without permission to submit again. An unknown pre-backup operation needs operator reconciliation. Never replay into a restored host ledger.
 
-### Limits
+### Limits of replay and legacy recovery
+
+These observations describe synthetic recovery with partial or older ledgers. The current launcher holds suspect restores before opening the connection.
 
 - A host that stops between its claim and its own record of the attempt reports `unknown`, although nothing was submitted. This is the safe direction.
 - A backup taken between reservation and provider invocation cannot prove rejection if the gateway already spent the claim. When the gateway has no result, a restored reservation becomes `unknown` and holds the recipient until reconciliation.
 - Work that never started and has expired, or whose grant or target is gone, stays `admitted` on the host after a gateway restore. It is not submitted, and the gateway shows no outcome for it.
 - While a restored gateway is still delivering its operations again, two messages for one agent can arrive in the opposite order. This happens only when the host asks to submit the first one just before the gateway has its reservation back, and the second one just after.
 - An operation that has not started and whose saved copy on the host cannot be read is skipped, so that it does not block later work. It stays `admitted` and is never submitted.
-- Update the gateway before the host. An older gateway refuses claims and replays, so the host submits nothing until the gateway is updated.
+- Upgrade both ends together offline. Leave the station disabled until both implement wire version 2.
 - Work submitted before the gateway kept claims has no claim. If its receipt never reached the gateway, a host ledger restored from that time can submit it again.
 - Restoring both databases to the same older point removes the evidence on both sides. Treat every operation since that point as unknown.
 

@@ -51,6 +51,7 @@ export interface LocalCorrespondenceOptions {
   host: HostIdentity;
   identity: IdentityStore;
   inbox: InboxStore;
+  ingressEnabled(): boolean;
   now?: () => number;
   resolveSender(envelope: HostedCorrespondenceEnvelope): string | null;
   /** This trusted resolver must check the local directory grant and admitted route fingerprint. */

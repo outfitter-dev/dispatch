@@ -58,6 +58,9 @@ export const createLocalCorrespondenceAuthority = (
 ) => {
   const now = options.now ?? Date.now;
   return (envelope: HostedCorrespondenceEnvelope) => {
+    if (!options.ingressEnabled()) {
+      throw new Error('host_unavailable');
+    }
     const { target } = envelope.receipt;
     if (
       envelope.tenantId !== options.host.tenantId ||

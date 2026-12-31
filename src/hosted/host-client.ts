@@ -20,6 +20,7 @@ export const startCorrespondenceHost = (options: {
     ReturnType<typeof createHostGateway>,
     'bindLease' | 'socketUrl' | 'token'
   >;
+  ingressEnabled?: () => boolean;
   local: {
     admit: (envelope: HostedCorrespondenceEnvelope) => Promise<HostAdmission>;
     flush: () => Promise<void>;
@@ -63,6 +64,10 @@ export const startCorrespondenceHost = (options: {
   // A suspended machine can resume between a queued frame and the timer.
   const live = (ws: WebSocket) => {
     if (!current(ws)) {
+      return false;
+    }
+    if (options.ingressEnabled?.() === false) {
+      disconnect(ws, true);
       return false;
     }
     if (clock() < deadline) {
@@ -198,6 +203,12 @@ export const startCorrespondenceHost = (options: {
     if (stopped) {
       return;
     }
+    if (options.ingressEnabled?.() === false) {
+      state = 'held';
+      nextAttemptAt = null;
+      initial.resolve(null);
+      return;
+    }
     state = 'connecting';
     deadline = hostDeadline('connecting', clock());
     nextAttemptAt = null;
@@ -244,14 +255,10 @@ export const startCorrespondenceHost = (options: {
   connect();
   const tick = setInterval(() => {
     const ws = socket?.ws;
-    if (!ws) {
+    if (!ws || !live(ws)) {
       return;
     }
     const now = clock();
-    if (now >= deadline) {
-      disconnect(ws, false);
-      return;
-    }
     if (state === 'connected' && generation !== undefined && now >= nextPing) {
       nextPing = now + HOST_PING_MS;
       send(ws, { generation, type: 'ping', version: 2 });
