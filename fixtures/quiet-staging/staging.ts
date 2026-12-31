@@ -1,9 +1,10 @@
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
+import { hostedIdentifierSchema as identifier } from '../../src/hosted/host-auth.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const label = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
-const identifier = z.string().trim().min(1).max(256);
+
 const target = z.strictObject({
   accountId: z.string().regex(/^[a-f0-9]{32}$/),
   authOrigin: z.url().refine((value) => {

@@ -101,6 +101,8 @@ describe('one disposable staging target', () => {
       { operatorReference: '' },
       { tokenHash: input.operatorHash },
       { hostId: '../bad' },
+      { incarnation: 'one ' },
+      { grantId: ' grant' },
       { expiresAt: 1 },
     ]) {
       expect(() =>

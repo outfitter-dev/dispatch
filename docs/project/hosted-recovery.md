@@ -56,11 +56,48 @@ Admission checks run in the insert transaction after owner and dedupe checks. `m
 
 An authorized operator can use the internal host queue's `events(afterOperationId)` view. It returns up to 100 sequence numbers, operation IDs and local admission states for one tenant, host and incarnation. Use the last emitted operation ID for the next page. `watermark` bounds that page. `partial` identifies a missing range. `cursor_expired` returns a new snapshot from the first retained event. A missing or foreign cursor fails closed. A transport rewind can skip known tombstones only. A missing row needs reconciliation.
 
+## Compare observations before taking action
+
+December 31, 2026 · DIS-93. The operator has three views. Collect only the timestamp, source revision, contract hash, scoped operation reference, status and counts needed for the incident. Never copy authorization headers, challenges, payloads, labels or files into a report.
+
+1. **Offline configuration.** The [station preview](hosted-host-transport.md#studio-launcher) lists directory field names and the number of configured sender mappings. An enrolled operator can also inspect the directory projection with `source.preview()` without publishing or consuming a sequence. It returns enrolled, active, relink-required and omitted counts. Check omissions against the current binding generation and the station's enrollment audit.
+2. **Station.** Inspect the local switch and checkpoint even during a gateway outage. The running launcher reports its connection, last pong and publication state. Use local `inspect(operationId)` to distinguish admission, last error, provider outcome and receipt or reply upload. An absent upload may mean there is no result yet. A provider refusal or unknown outcome needs exact local evidence. No independent wake service is active here.
+3. **Gateway.** A separately authorized operator can read `GET /operator/status` with the same private operator header as the grant registry. The response is uncached. It exposes the observation time, active registry count, data-object SQLite size and the first 100 station slots in private configuration order. Check `partial` before treating an absence as evidence. A read participates in the continuity checkpoint. It cannot renew a lease, publish or drain work.
+
+Each slot reports active grant matches, eligibility of the configured credential, snapshot state, count and age, and the observed socket lease. Slot numbers start at zero and change with configuration order. Publication age uses the older of generation and gateway receipt. A future or missing clock sample yields no age. A fresh publication can coexist with an absent socket or an expired credential. A live lease reports age since confirmation and whether an envelope awaits admission. It says nothing about provider availability or a person's presence.
+
+The operator backlog counts unexpired requests without a reservation or result and reports the oldest such age. Reservations awaiting results can outlast the request deadline. Unknown provider receipts remain visible through the result window, even if later reconciled locally. Escalate a growing queue, uncertain delivery, stale directory, expired or ambiguous credential, or disagreement between observers. Do not infer that a second send is safe from zero counts.
+
+When revoking, stop local ingress, suspend the grant at the gateway and remove the exact local enrollment under the approved procedure. Check the registry change privately, then verify the count, new publication and refusal of further access. Aggregate counts alone cannot identify a revoked grant. Check queued and in-flight operations independently. Preserve private continuity and attempt evidence until the operator resolves any uncertainty.
+
+## Measured workload and rollout gates
+
+December 31, 2026 · Local measurement. The [isolated SDK proof](../../fixtures/quiet-staging/README.md#local-interactive-proof) ran on Bun 1.4.2 with MCP client 2.4.0, Miniflare 5.20261208.1, workerd 1.20261208.1, outbound host protocol v2 and exclusive tool manifest `8789aece74f2acc0b0ea7f0f063a59787c3e108f77802ae16564713459c2908e`. The synthetic responder handles one armed request at a time. It reserves, acknowledges admission, claims submission, checks authorization and records a simulated receipt and a correlated reply. There is no native provider.
+
+One run of 25 sequential warm operations measured wall-clock time from the gateway's persisted creation timestamp. Percentiles use nearest rank.
+
+| Last observed step | p50 | p95 |
+| --- | ---: | ---: |
+| Outbound station receives the operation on loopback | 1 ms | 2 ms |
+| Station receives the gateway acknowledgment of its reply | 11 ms | 14 ms |
+| SDK observes the reply through `message.wait` | 35 ms | 37 ms |
+
+The 25 samples produced 175 HTTP requests with 33,894 bytes of request bodies on the SDK and station bridge. The data object's SQLite allocation grew from 131,072 to 188,416 bytes. This excludes setup, the status samples, headers, responses, socket traffic, internal calls and witness storage. Allocation grows in pages. Do not extrapolate throughput or a monthly bill. The loopback run measures neither public latency nor provider response time.
+
+Proposed rollout requires an independent decision at each step.
+
+1. **Source and local rehearsal.** Clear current-head reviews including all P0–P2 findings. Pin the tool manifest, issuer, wire version and staging bundle. Rehearse permission denial, restore, interruption, retention and teardown with synthetic data. Review exposed fields and agree on allowed retention, audience and a cost ceiling before requesting any hosted action.
+2. **One approved test workspace and one opt-in station.** Start disabled. Verify enrollment and continuity, then measure synthetic warm delivery and reconnect under known load. Capture gateway, host and SDK times separately. Require p95 under one second to the host, a correlated answer for every accepted sample and zero duplicate submissions. Measure CPU, requests, reads, writes, storage, socket duration and egress including the witness. Stop if actual usage is unavailable or exceeds the approved budget.
+3. **Second station.** After separate authorization, repeat with Mini while Studio sleeps and after it wakes. Require wrong-host denial, old-incarnation fences, bounded queues and a fresh authorized operation after recovery. Preserve provider acceptance, reply and acknowledgment separately. Keep real sign-in, private data, provider actions and production release behind their own gates.
+
+On identity drift, an unexpected grant, an unknown submission, a lost checkpoint or a cost breach, halt new remote admissions and disable station ingress. Preserve both sides of the ledger. Drain known uploads only under verified authority. Reconcile held attempts without replay, retain independent local use and obtain a separate cleanup decision. Never roll the witness back with the data object.
+
 ## Local checks
 
 Run these with synthetic data in the linked checkout using Bun 1.4.2.
 
 ```sh
+bun --no-env-file test __tests__/hosted-diagnostics.test.ts __tests__/hosted-host-liveness.test.ts
 bun --no-env-file test __tests__/hosted-station*.test.ts __tests__/hosted-directory-lease.test.ts __tests__/hosted-directory-source.test.ts
 bun test __tests__/hosted-retention*.test.ts __tests__/hosted-quotas.test.ts __tests__/hosted-queued-revocation.test.ts __tests__/quiet-mcp.test.ts
 ```

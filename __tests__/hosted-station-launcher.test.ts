@@ -53,6 +53,14 @@ test('station controls are local, fail closed and can disable a station without 
   };
   try {
     writeFileSync(configPath, JSON.stringify(configuration), { mode: 0o600 });
+    const preview = operate('preview');
+    expect(preview.observer).toBe('configuration');
+    expect(preview.senderMappings).toBe(0);
+    expect(preview.directoryEntryFields).toContain('label');
+    expect(preview.directoryEntryFields).toContain('routeFingerprint');
+    expect(JSON.stringify(preview)).not.toContain(f.host.hostId);
+    expect(JSON.stringify(preview)).not.toContain('staging.example.test');
+    expect(existsSync(controlPath)).toBe(false);
     expect(call('control', 'status').exitCode).not.toBe(0);
     expect(call('control', 'enroll', 'extra').exitCode).not.toBe(0);
     writeFileSync(

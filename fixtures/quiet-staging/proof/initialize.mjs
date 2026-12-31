@@ -20,4 +20,7 @@ export const initializeFixture = async (request, resource, operator) => {
   await check('/operator/initialize', 'PUT', 200, true);
   await check('/operator/initialize', 'PUT', 409, true);
   await check('/private/continuity', 'POST', 404, true);
+  await check('/operator/status', 'GET', 401);
+  await check('/operator/status', 'POST', 405, true);
+  await check('/operator/status', 'GET', 200, true);
 };

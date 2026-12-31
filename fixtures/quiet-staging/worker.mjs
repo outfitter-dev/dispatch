@@ -4,6 +4,7 @@ import { createHostedSessionLinks } from '../../src/hosted/session-links.js';
 import { createHostedCorrespondence } from '../../src/hosted/correspondence.js';
 import { createHostedJwtVerifier } from '../../src/hosted/jwt.js';
 import { createQuietMcp } from '../../src/hosted/quiet-mcp.js';
+import { gatewayDiagnostics } from './diagnostics.js';
 import { authorizedOperator, stagingContinuity } from './continuity.mjs';
 import { createStagingGrantRegistry, resolveStagingGrant } from './grants.js';
 import {
@@ -56,6 +57,22 @@ export class QuietStaging extends DurableObject {
       'CREATE TABLE IF NOT EXISTS staging_directory (host TEXT PRIMARY KEY, publication TEXT NOT NULL) STRICT'
     );
     this.replaceGrants = replaceGrants;
+    const publicationFor = (host) => {
+      const row = db
+        .query('SELECT publication FROM staging_directory WHERE host = ?')
+        .get(hostScope(host));
+      return row ? JSON.parse(row.publication) : null;
+    };
+    this.diagnostics = () =>
+      gatewayDiagnostics({
+        authorities: read(env.DIRECTORY_AUTHORITIES_JSON),
+        credentials: credentials(),
+        database: db,
+        grants: grants(),
+        now: Date.now(),
+        observe: this.relay.observe,
+        publication: publicationFor,
+      });
     const publications = () =>
       db
         .query('SELECT publication FROM staging_directory')
@@ -170,11 +187,8 @@ export class QuietStaging extends DurableObject {
         }
         return db
           .transaction(() => {
-            const old = db
-              .query('SELECT publication FROM staging_directory WHERE host = ?')
-              .get(hostScope(host));
             const publication = acceptDirectorySnapshot(
-              old ? JSON.parse(old.publication) : null,
+              publicationFor(host),
               snapshot,
               authority,
               Date.now()
@@ -248,9 +262,23 @@ export class QuietStaging extends DurableObject {
   }
   async #dispatch(request) {
     const path = new URL(request.url).pathname;
-    if (path === '/operator/grants') {
+    if (path === '/operator/grants' || path === '/operator/status') {
       if (!authorizedOperator(request, this.env)) {
         return new Response(null, { status: 401 });
+      }
+      if (path === '/operator/status') {
+        if (request.method !== 'GET') {
+          return new Response(null, { status: 405 });
+        }
+        return Response.json(
+          {
+            ...this.diagnostics(),
+            sqliteBytes: this.ctx.storage.sql.databaseSize,
+          },
+          {
+            headers: { 'cache-control': 'no-store' },
+          }
+        );
       }
       if (request.method !== 'PUT') {
         return new Response(null, { status: 405 });

@@ -105,6 +105,16 @@ const latestPublications = (publications: readonly DirectoryPublication[]) => {
   return [...latest.values()];
 };
 
+export const publicationFresh = (
+  publication: DirectoryPublication,
+  now: number,
+  freshnessMs: number
+) =>
+  now >= publication.receivedAt &&
+  now - publication.receivedAt < freshnessMs &&
+  now >= publication.snapshot.generatedAt &&
+  now - publication.snapshot.generatedAt < freshnessMs;
+
 const scopedTargets = (
   publications: readonly DirectoryPublication[],
   authorities: readonly DirectoryAuthority[],
@@ -129,11 +139,7 @@ const scopedTargets = (
     if (!authority || !granted(principal, authority)) {
       return [];
     }
-    const fresh =
-      now >= publication.receivedAt &&
-      now - publication.receivedAt < freshnessMs &&
-      now >= publication.snapshot.generatedAt &&
-      now - publication.snapshot.generatedAt < freshnessMs;
+    const fresh = publicationFresh(publication, now, freshnessMs);
     return publication.snapshot.entries
       .filter(
         (entry) =>

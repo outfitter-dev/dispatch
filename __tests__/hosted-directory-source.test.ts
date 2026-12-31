@@ -55,7 +55,14 @@ test('source exports only explicitly granted current managed routes and persists
       })
       .unwrap();
     source.enroll({ ...grant, expectedGeneration: 2 });
+    expect(source.preview()).toEqual({
+      active: 1,
+      enrolled: 1,
+      omitted: 0,
+      relinkRequired: 0,
+    });
     const first = source.publish(1000);
+    expect(first.sequence).toBe(1);
     expect(first.entries).toHaveLength(1);
     const enrolledIdentity = identity;
     const control = new Database(':memory:');
@@ -153,6 +160,12 @@ test('source exports only explicitly granted current managed routes and persists
         renewGeneration: true,
       })
       .unwrap();
+    expect(source.preview()).toEqual({
+      active: 0,
+      enrolled: 1,
+      omitted: 1,
+      relinkRequired: 0,
+    });
     expect(source.publish(3000).entries).toEqual([]);
     expect(() =>
       source.resolveLocalTarget(
@@ -170,6 +183,7 @@ test('source exports only explicitly granted current managed routes and persists
       grantId: 'grant',
       operatorReference: 'revoke-test',
     });
+    expect(source.preview().enrolled).toBe(0);
     expect(source.publish(5000).entries).toEqual([]);
   } finally {
     identity.close();

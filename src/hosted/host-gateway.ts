@@ -46,11 +46,14 @@ interface BoundLease {
   readonly token: string;
   isLive(): boolean;
 }
-export const createHostGateway = (options: {
-  hostId: string;
-  origin: string;
-  token: string;
-}) => {
+export const createHostGateway = (
+  options: {
+    hostId: string;
+    origin: string;
+    token: string;
+  },
+  request: (url: URL, init: RequestInit) => Promise<Response> = fetch
+) => {
   const origin = new URL(options.origin);
   if (
     (origin.protocol !== 'https:' &&
@@ -77,7 +80,7 @@ export const createHostGateway = (options: {
     if (Buffer.byteLength(body) > maximum) {
       throw new Error('request_too_large');
     }
-    const response = await fetch(new URL(`${path}/${method}`, origin), {
+    const response = await request(new URL(`${path}/${method}`, origin), {
       body,
       headers: {
         authorization: `Bearer ${options.token}`,
