@@ -151,6 +151,32 @@ test('a final incomplete JSON record is replayed when its bytes are finished', (
   ]);
 });
 
+test('continuation preserves the replay offset of an unfinished record whose start the tail missed', () => {
+  const complete = '{"a":123}\n'.repeat(9000);
+  const unfinished = `{"text":"${'x'.repeat(205 * 1024)}`;
+  const f = fixture(`${complete}${unfinished}`);
+  const first = f.read();
+  expect(first.state.partialLine).toBeNull();
+  const continued = f.read(first.state);
+  expect(continued.lines.at(-1)).toEqual({
+    line: unfinished,
+    offset: Buffer.byteLength(complete),
+  });
+  expect(continued.state.partialLine).toBe(Buffer.byteLength(complete));
+  expect(continued.state.offset).toBe(continued.state.tailStart);
+  f.append('"}\n');
+  const appended = f.read(continued.state);
+  expect(appended.lines).toEqual([
+    {
+      line: `${unfinished}"}`,
+      offset: Buffer.byteLength(complete),
+    },
+  ]);
+  expect(appended.state.partialLine).toBeNull();
+  expect(appended.gaps).toBe(0);
+  expect(appended.bytesRead).toBeLessThanOrEqual(512 * 1024);
+});
+
 test('an empty file and a complete newline-terminated file have no partial line', () => {
   const f = fixture('');
   const empty = f.read();

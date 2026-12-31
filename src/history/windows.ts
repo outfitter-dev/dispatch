@@ -194,6 +194,9 @@ export const readHistoryWindows = (
     );
     add(middle);
     state.offset = middle.next;
+    if (middle.next === size) {
+      state.partialLine = middle.partialLine;
+    }
   }
   if (state.offset === state.tailStart) {
     state.offset = size;
