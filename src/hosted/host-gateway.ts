@@ -1,9 +1,6 @@
 import { z } from 'zod';
 
-import {
-  hostedCorrespondenceClaimSchema,
-  hostedCorrespondenceReceiptSchema,
-} from './correspondence-types.js';
+import { hostedCorrespondenceClaimSchema } from './correspondence-types.js';
 import type {
   HostedCorrespondenceRejectionReason,
   HostedCorrespondenceReply,
@@ -67,6 +64,14 @@ export const createHostGateway = (options: {
       .parse(await readHostJson(response, maximum));
     return wrapped.result;
   };
+  const acknowledge = async (
+    method: string,
+    operationId: string,
+    input: object
+  ) =>
+    z
+      .strictObject({ id: z.literal(operationId) })
+      .parse(await call(method, { operationId, ...input }));
   const socketUrl = new URL(`${path}/connect`, origin);
   socketUrl.protocol = origin.protocol === 'https:' ? 'wss:' : 'ws:';
   return {
@@ -105,35 +110,25 @@ export const createHostGateway = (options: {
       return receipt;
     },
     async recordReceipt(operationId: string, receipt: HostedProviderReceipt) {
-      return hostedCorrespondenceReceiptSchema.parse(
-        await call('receipt', { operationId, receipt })
-      );
+      return await acknowledge('receipt', operationId, { receipt });
     },
     async recordReply(operationId: string, reply: HostedCorrespondenceReply) {
-      return hostedCorrespondenceReceiptSchema.parse(
-        await call('reply', { operationId, reply })
-      );
+      return await acknowledge('reply', operationId, { reply });
     },
     async recoverReservation(
       operationId: string,
       target: HostedCorrespondenceTarget
     ) {
-      return hostedCorrespondenceReceiptSchema.parse(
-        await call('recover', { operationId, target })
-      );
+      return await acknowledge('recover', operationId, { target });
     },
     async reject(
       operationId: string,
       reason: HostedCorrespondenceRejectionReason
     ) {
-      return hostedCorrespondenceReceiptSchema.parse(
-        await call('reject', { operationId, reason })
-      );
+      return await acknowledge('reject', operationId, { reason });
     },
     async reserve(operationId: string, target: HostedCorrespondenceTarget) {
-      return hostedCorrespondenceReceiptSchema.parse(
-        await call('reserve', { operationId, target })
-      );
+      return await acknowledge('reserve', operationId, { target });
     },
     socketUrl,
     token: options.token,

@@ -1,0 +1,197 @@
+import { expect, test } from 'bun:test';
+import { hostIntentDigest } from '../src/hosted/host-queue.js';
+import { setup } from './local-correspondence-fixture.js';
+
+import { relayFixture, station } from './hosted-relay-fixture.js';
+
+for (const reason of ['revoked', 'expired']) {
+  test(`a queued ${reason} grant recovers without disclosing the envelope or blocking a sibling`, () => {
+    const f = relayFixture();
+    try {
+      const one = f.request('first', 'one', 1000);
+      const sibling = f.request('later', 'two');
+      const before = f.connect();
+      before.resume();
+      expect(before.frames[0]?.type).toBe('delivery');
+      before.connection.close();
+      if (reason === 'revoked') {
+        f.blocked.add('one');
+      } else {
+        f.advance(1000);
+      }
+      const after = f.connect();
+      after.resume();
+      const frame = after.frames.shift();
+      expect(frame).toMatchObject({
+        operationId: one.id,
+        sequence: 1,
+        type: 'reconcile',
+      });
+      expect(JSON.stringify(frame)).not.toContain('private-first');
+      expect(frame).not.toHaveProperty('envelope');
+      after.receive({
+        admission: null,
+        operationId: one.id,
+        sequence: 1,
+        type: 'admitted',
+      });
+      expect(after.frames.at(-1)).toMatchObject({
+        envelope: { receipt: { id: sibling.id } },
+        sequence: 2,
+        type: 'delivery',
+      });
+      expect(after.closed).toEqual([]);
+      after.connection.close();
+      const replay = f.connect();
+      replay.resume(true);
+      expect(replay.frames[0]?.type).toBe('reconcile');
+      expect(JSON.stringify(replay.frames)).not.toContain('private-first');
+    } finally {
+      f.database.close();
+    }
+  });
+}
+
+test('a revocation between two acknowledgments does not release the next body', () => {
+  const f = relayFixture();
+  try {
+    const first = f.request('a', 'first');
+    const second = f.request('b', 'second');
+    const socket = f.connect();
+    socket.resume();
+    f.blocked.add('second');
+    socket.receive({
+      admission: {
+        localMessageId: 'local',
+        reference: 'ref',
+        state: 'admitted',
+      },
+      operationId: first.id,
+      sequence: 1,
+      type: 'admitted',
+    });
+    expect(socket.frames.at(-1)).toMatchObject({
+      operationId: second.id,
+      type: 'reconcile',
+    });
+    expect(JSON.stringify(socket.frames)).not.toContain('private-b');
+  } finally {
+    f.database.close();
+  }
+});
+
+test('closed sockets and invented empty ACKs cannot advance the durable cursor', () => {
+  const f = relayFixture();
+  try {
+    const first = f.request('one');
+    const socket = f.connect();
+    socket.resume();
+    socket.connection.close();
+    socket.receive({
+      admission: {
+        localMessageId: 'local',
+        reference: 'ref',
+        state: 'admitted',
+      },
+      operationId: first.id,
+      sequence: 1,
+      type: 'admitted',
+    });
+    const next = f.connect();
+    next.resume();
+    expect(next.frames[0]?.type).toBe('delivery');
+    next.receive({
+      admission: null,
+      operationId: first.id,
+      sequence: 1,
+      type: 'admitted',
+    });
+    expect(next.closed).toEqual([1008]);
+    f.relay.notify(station);
+    const last = f.connect();
+    last.resume();
+    expect(last.frames[0]?.type).toBe('delivery');
+  } finally {
+    f.database.close();
+  }
+});
+
+test('a host that expires during a streamed request cannot finish a write', async () => {
+  const f = relayFixture();
+  try {
+    const data = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        f.advance(60_000);
+        controller.enqueue(new TextEncoder().encode('{}'));
+        controller.close();
+      },
+    });
+    const result = await f.relay.fetch(
+      new Request(`${f.url}directory`, {
+        body: data,
+        headers: f.headers,
+        method: 'POST',
+      })
+    );
+    expect(result.status).toBe(401);
+    expect(await result.text()).not.toContain('private');
+  } finally {
+    f.database.close();
+  }
+});
+
+test('the original host restores a lost result by digest and never submits a new turn', async () => {
+  const f = setup();
+  try {
+    const message = f.request('A');
+    const { id } = message.receipt;
+    const digest = hostIntentDigest(message);
+    const restore = f.backUpRemote();
+    const prior = await f.adapter.admit(message);
+    await f.adapter.flush();
+    const original = f.inspect(id);
+    restore();
+    f.controls.allowRemote = false;
+    f.controls.reserveDenied = true;
+    const local = f.reopen();
+    expect(await local.reconcile('unknown', digest)).toBeNull();
+    await expect(local.reconcile(id, '0'.repeat(64))).rejects.toThrow(
+      'operation_conflict'
+    );
+    expect(await local.reconcile(id, digest)).toEqual(prior);
+    await local.flush();
+    expect(f.inspect(id).providerReceipt).toEqual(original.providerReceipt);
+    expect(f.controls.nativeCalls).toBe(1);
+  } finally {
+    f.close();
+  }
+});
+
+test('host recovery after actor revocation returns only the ID, and never authorizes work', async () => {
+  const f = relayFixture();
+  try {
+    const { id, target } = f.request('recovery', 'old');
+    f.blocked.add('old');
+    const socket = f.connect();
+    socket.resume();
+    expect(socket.frames[0]?.type).toBe('reconcile');
+    const call = (method: string, input: object) =>
+      f.relay.fetch(
+        new Request(new URL(method, f.url), {
+          body: JSON.stringify({ operationId: id, ...input }),
+          headers: f.headers,
+          method: 'POST',
+        })
+      );
+    const recovered = await call('recover', { target });
+    expect(await recovered.json()).toEqual({ result: { id } });
+    const denied = await call('authorize', {});
+    expect(denied.status).toBe(409);
+    const claim = await call('claim', { claimant: 'other' });
+    expect(await claim.json()).toEqual({
+      result: { claimed: false, providerReceipt: null },
+    });
+  } finally {
+    f.database.close();
+  }
+});

@@ -8,6 +8,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createStagingGrantRegistry, resolveStagingGrant } from './grants.js';
 import {
   createHostAuthenticator,
+  eligibleHosts,
   hostScope,
 } from '../../src/hosted/host-auth.js';
 import { createHostRelay } from '../../src/hosted/host-relay.js';
@@ -32,8 +33,13 @@ export class QuietStaging extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     const db = durableObjectDatabase(ctx.storage);
-    const authorities = () => read(env.DIRECTORY_AUTHORITIES_JSON);
     const credentials = () => read(env.HOST_CREDENTIALS_JSON);
+    const authorities = () =>
+      eligibleHosts(
+        read(env.DIRECTORY_AUTHORITIES_JSON),
+        credentials(),
+        Date.now()
+      );
     const { grants, replaceGrants } = createStagingGrantRegistry(
       db,
       env.AUTH_ISSUER,

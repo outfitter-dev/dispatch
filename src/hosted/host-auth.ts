@@ -59,3 +59,23 @@ export const hostScope = (host: HostIdentity) =>
   createHash('sha256')
     .update(JSON.stringify([host.tenantId, host.hostId, host.incarnation]))
     .digest('hex');
+
+/** A directory publication cannot extend a credential or resolve an ambiguous verifier. */
+export const eligibleHosts = <T extends HostIdentity>(
+  authorities: readonly T[],
+  records: readonly HostCredential[],
+  now: number
+) => {
+  const scopes = new Map<string, string | null>();
+  for (const raw of records) {
+    const record = credentialSchema.parse(raw);
+    if (record.expiresAt > now) {
+      scopes.set(
+        record.tokenHash,
+        scopes.has(record.tokenHash) ? null : hostScope(record.host)
+      );
+    }
+  }
+  const current = new Set(scopes.values());
+  return authorities.filter((host) => current.has(hostScope(host)));
+};

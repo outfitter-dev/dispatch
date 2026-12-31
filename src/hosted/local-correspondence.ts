@@ -12,15 +12,13 @@ import {
   hostedProviderReceiptSchema,
 } from './correspondence-types.js';
 import { hostScope } from './host-auth.js';
+import { hostIntentDigest } from './host-queue.js';
 import type { HostAdmission } from './host-queue.js';
 import {
   createLocalCorrespondenceAuthority,
   LocalCorrespondencePolicyError,
 } from './local-correspondence-authority.js';
-import {
-  createLocalCorrespondenceStore,
-  localIntentDigest,
-} from './local-correspondence-store.js';
+import { createLocalCorrespondenceStore } from './local-correspondence-store.js';
 import type { LocalCorrespondenceRow } from './local-correspondence-store.js';
 import type { LocalCorrespondenceOptions } from './local-correspondence-types.js';
 
@@ -50,7 +48,7 @@ export const createLocalCorrespondenceHost = (
   const operationKey = (id: string) => `hosted-delivery:${key(id)}`;
   const prior = (envelope: HostedCorrespondenceEnvelope) => {
     const row = store.find(envelope.receipt.id);
-    if (row && row.digest !== localIntentDigest(envelope)) {
+    if (row && row.digest !== hostIntentDigest(envelope)) {
       throw new Error('operation_conflict');
     }
     return row;
@@ -531,6 +529,28 @@ export const createLocalCorrespondenceHost = (
             state: row.state,
           }
         : null;
+    },
+    /** Settle prior work after revocation without receiving or admitting a new payload. */
+    async reconcile(id: string, digest: string) {
+      const row = store.find(id);
+      if (!row) {
+        return null;
+      }
+      if (row.digest !== digest) {
+        throw new Error('operation_conflict');
+      }
+      const admission = savedAdmission(row);
+      if (
+        admission.state === 'admitted' &&
+        (row.state === 'submitting' || row.receipt !== null)
+      ) {
+        await options.gateway.recoverReservation(
+          id,
+          savedEnvelope(row).receipt.target
+        );
+      }
+      store.resetUploads(id);
+      return admission;
     },
   };
 };

@@ -15,6 +15,10 @@ export const startCorrespondenceHost = (options: {
   local: {
     admit: (envelope: HostedCorrespondenceEnvelope) => Promise<HostAdmission>;
     flush: () => Promise<void>;
+    reconcile?: (
+      operationId: string,
+      digest: string
+    ) => Promise<HostAdmission | null>;
   };
   /** Ask once for every operation again, after the gateway was restored. */
   replay?: boolean;
@@ -110,12 +114,21 @@ export const startCorrespondenceHost = (options: {
             current.close(1008, 'Stale frame');
             return;
           }
-          if (frame.type === 'delivery') {
-            const admission = await options.local.admit(frame.envelope);
+          if (frame.type === 'delivery' || frame.type === 'reconcile') {
+            const admission =
+              frame.type === 'delivery'
+                ? await options.local.admit(frame.envelope)
+                : ((await options.local.reconcile?.(
+                    frame.operationId,
+                    frame.digest
+                  )) ?? null);
             send(current, {
               admission,
               generation: frame.generation,
-              operationId: frame.envelope.receipt.id,
+              operationId:
+                frame.type === 'delivery'
+                  ? frame.envelope.receipt.id
+                  : frame.operationId,
               sequence: frame.sequence,
               type: 'admitted',
               version: 1,

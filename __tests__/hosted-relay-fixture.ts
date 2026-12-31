@@ -1,0 +1,131 @@
+import { Database } from 'bun:sqlite';
+import { expect } from 'bun:test';
+import { createHash, randomUUID } from 'node:crypto';
+
+import { createHostedCorrespondence } from '../src/hosted/correspondence.js';
+import { createHostAuthenticator } from '../src/hosted/host-auth.js';
+import { createHostRelay } from '../src/hosted/host-relay.js';
+import type { HostServerFrame } from '../src/hosted/host-wire.js';
+import { hostServerFrameSchema } from '../src/hosted/host-wire.js';
+
+export const station = {
+  hostId: 'fixture',
+  incarnation: 'generation-1',
+  tenantId: 'synthetic',
+};
+export const caller = {
+  actorId: 'actor',
+  grantId: 'grant',
+  sessionMarker: 'marker',
+  tenantId: station.tenantId,
+};
+export const origin = {
+  bindingGeneration: 1,
+  conversationId: 'outbox',
+  routeFingerprint: 'original',
+};
+export const recipient = {
+  bindingGeneration: 1,
+  contractHash: 'contract',
+  hostId: station.hostId,
+  hostIncarnation: station.incarnation,
+  id: 'target',
+  routeFingerprint: 'a'.repeat(64),
+};
+
+export const relayFixture = () => {
+  const database = new Database(':memory:');
+  const token = randomUUID();
+  let time = Date.now();
+  let current = true;
+  const blocked = new Set<string>();
+  const now = () => time;
+  const expiresAt = time + 60_000;
+  const authenticate = createHostAuthenticator(
+    () => [
+      {
+        expiresAt,
+        host: station,
+        tokenHash: createHash('sha256').update(token).digest('hex'),
+      },
+    ],
+    now
+  );
+  const mailbox = createHostedCorrespondence({
+    database,
+    now,
+    resolveSender: () => origin,
+    resolveTarget: () => recipient,
+  });
+  const relay = createHostRelay({
+    authenticate,
+    authorizeOperation: (_host, envelope) => !blocked.has(envelope.grantId),
+    database,
+    isHostCurrent: () => current,
+    mailbox,
+    now,
+    publishDirectory: () => ({}),
+  });
+  const url = 'https://relay.example.test/hosts/fixture/';
+  const headers = { authorization: `Bearer ${token}` };
+  const connect = () => {
+    const frames: HostServerFrame[] = [];
+    const closed: number[] = [];
+    const session = authenticate(new Request(url, { headers }));
+    if (!session) {
+      throw new Error('missing_host_session');
+    }
+    const connection = relay.accept(session, {
+      close: (code) => closed.push(code),
+      send: (data) =>
+        frames.push(hostServerFrameSchema.parse(JSON.parse(data))),
+    });
+    const receive = (frame: object) =>
+      connection.receive(
+        JSON.stringify({
+          generation: connection.generation,
+          version: 1,
+          ...frame,
+        })
+      );
+    return {
+      closed,
+      connection,
+      frames,
+      receive,
+      resume(replay = false) {
+        connection.receive(
+          JSON.stringify({
+            ...(replay ? { replay } : {}),
+            type: 'resume',
+            version: 1,
+          })
+        );
+        expect(frames.shift()?.type).toBe('welcome');
+      },
+    };
+  };
+  return {
+    advance: (ms: number) => {
+      time += ms;
+    },
+    blocked,
+    connect,
+    database,
+    headers,
+    mailbox,
+    relay,
+    request(operationKey: string, grantId = caller.grantId, ttl = 10_000) {
+      return mailbox.admit({ ...caller, grantId }, 'cap', {
+        body: `private-${operationKey}`,
+        expiresAt: new Date(time + ttl).toISOString(),
+        operationKey,
+        targetId: recipient.id,
+      });
+    },
+    retire: () => {
+      current = false;
+    },
+    url,
+  };
+};
