@@ -161,6 +161,14 @@ export const queryHistory = (
         )
       : [];
     const { skip, next } = pageCursor(hostId, rows, input);
+    if (
+      input.mode === 'read' &&
+      rows.some((row) => row.provider !== rows[0]?.provider)
+    ) {
+      throw new ValidationError(
+        'This native ID matches multiple providers. Select a provider or source ID to read.'
+      );
+    }
     const summaries = rows.map(summarize);
     // Report gaps across the entire search scope even if no item matched.
     const inventory = ready

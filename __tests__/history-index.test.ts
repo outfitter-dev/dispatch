@@ -258,6 +258,35 @@ test('reads report stale content without refreshing it and replacement does not 
   });
 });
 
+test('reading a shared native ID requires a provider or a source', async () => {
+  const f = setup();
+  writeFileSync(f.transcript, claude('claude only'));
+  writeFileSync(f.rollout, codex('codex only'));
+  await f.index();
+  f.reopen();
+  const read = { agentId: native, mode: 'read' };
+  await expect(f.query(read)).rejects.toThrow(/provider or source ID/);
+  await expect(f.query({ ...read, text: 'claude only' })).rejects.toThrow(
+    /provider or source ID/
+  );
+
+  const list = await f.query({ agentId: native, mode: 'list' });
+  expect(list.sources).toHaveLength(2);
+  for (const { id, provider } of list.sources) {
+    const expected = {
+      items: [{ sourceId: id, text: `${provider} only` }],
+      sources: [{ id, provider }],
+    };
+    expect(await f.query({ ...read, provider })).toMatchObject(expected);
+    expect(await f.query({ ...read, sourceId: id })).toMatchObject(expected);
+  }
+  const search = await f.query({ agentId: native, mode: 'search' });
+  expect(search.items.map((item) => item.text).toSorted()).toEqual([
+    'claude only',
+    'codex only',
+  ]);
+});
+
 test('pagination binds filters, preserves stable ordering and refuses a changed snapshot', async () => {
   const f = setup();
   writeFileSync(f.transcript, claude('one') + claude('two') + claude('three'));

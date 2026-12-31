@@ -14,7 +14,7 @@ dispatch history query --mode search --provider codex --text "regression" --item
 dispatch history index --source-id 1 --json
 ```
 
-Replace `1` with a returned source ID. Use `--agent-id` for an exact native session ID or a Dispatch conversation ID associated through the host's existing default-profile native key. Discovery cannot register an agent or grant it authority. Claude subagent files have distinct source IDs and do not inherit their parent's identity. A native ID can exist in both providers. Add `--provider` or select a source to disambiguate.
+Replace `1` with a returned source ID. Use `--agent-id` for an exact native session ID or a Dispatch conversation ID associated through the host's existing default-profile native key. Discovery cannot register an agent or grant it authority. Claude subagent files have distinct source IDs and do not inherit their parent's identity. When a native ID matches both providers, `read` requires `--provider` or `--source-id` to select one conversation. Item filters cannot disambiguate a read. List and search can still span both providers.
 
 `history.query` is the single read contract for the CLI and bearer-authenticated `dispatch_next_history_query`. Plain stdio, agent channels and hosted MCP have no history access. MCP uses the JSON fields `agentId`, `sourceId`, `itemType` and `filePath`. The CLI alone can run `history.index`.
 
