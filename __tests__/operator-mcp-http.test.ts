@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -545,6 +545,161 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
       expect(await call(show)).toEqual(runCli(show));
       expect(runCli(complete)).toEqual(completed);
       expect(await call(show)).toMatchObject({ fireCount: 1, state: 'fired' });
+    } finally {
+      await closeServer?.();
+      identity.close();
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  test('reads indexed local history identically through CLI and operator MCP', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dispatch-history-surface-'));
+    const database = join(directory, 'dispatch.sqlite');
+    const identity = openIdentityStore(database).unwrap();
+    let closeServer: (() => Promise<void>) | undefined;
+    try {
+      const host = identity.ensureHost({ name: 'history-test' }).unwrap();
+      const source = registerAgent(identity, {
+        hostId: host.id,
+        nativeSessionId: WORKER_UUID,
+        profileKey: 'default',
+        provider: 'claude',
+      }).unwrap();
+      const claudeDirectory = join(directory, '.claude');
+      const projectDirectory = join(
+        claudeDirectory,
+        'projects',
+        '-synthetic-workspace'
+      );
+      const codexDirectory = join(directory, '.codex');
+      mkdirSync(projectDirectory, { recursive: true });
+      mkdirSync(join(codexDirectory, 'sessions'), { recursive: true });
+      const answer = 'synthetic-history-complete';
+      writeFileSync(
+        join(projectDirectory, `${WORKER_UUID}.jsonl`),
+        `${JSON.stringify({
+          message: {
+            content: [{ text: answer, type: 'text' }],
+            role: 'assistant',
+          },
+          sessionId: WORKER_UUID,
+          timestamp: '2026-12-31T17:00:00.000Z',
+          type: 'assistant',
+        })}\n`
+      );
+      const arbitraryFile = join(directory, 'unregistered.jsonl');
+      writeFileSync(
+        arbitraryFile,
+        `${JSON.stringify({ content: 'unregistered-history', role: 'user' })}\n`
+      );
+      const runCli = (args: readonly string[]): unknown => {
+        const result = Bun.spawnSync(
+          [process.execPath, 'bin/cli.ts', 'history', ...args, '--json'],
+          {
+            cwd: fileURLToPath(new URL('..', import.meta.url)),
+            env: {
+              CLAUDE_CONFIG_DIR: claudeDirectory,
+              CODEX_HOME: codexDirectory,
+              DISPATCH_CONFIG_DIR: directory,
+              DISPATCH_HOST_NAME: host.name,
+              DISPATCH_NEXT_DB: database,
+              DISPATCH_NO_UPDATE_CHECK: '1',
+              HOME: directory,
+              PATH: process.env.PATH,
+            },
+            stderr: 'pipe',
+            stdout: 'pipe',
+          }
+        );
+        expect(result.stderr.toString()).toBe('');
+        expect(result.success).toBe(true);
+        return JSON.parse(result.stdout.toString()) as unknown;
+      };
+      runCli(['index', '--provider', 'claude']);
+      const cli = runCli([
+        'query',
+        '--mode',
+        'search',
+        '--agent-id',
+        source.canonicalConversationId,
+        '--text',
+        answer,
+      ]);
+      expect(cli).toMatchObject({
+        items: [{ kind: 'assistant', text: answer }],
+        partial: false,
+        sources: [expect.objectContaining({ provider: 'claude' })],
+        stale: false,
+      });
+      const server = startOperatorMcpHttpServer({
+        bearerToken: TEST_BEARER_TOKEN,
+        hostId: host.id,
+        identity,
+        port: 0,
+      }).unwrap();
+      closeServer = () => server.stop();
+      const initialize = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'initialize',
+          params: {
+            capabilities: {},
+            clientInfo: { name: 'history-test', version: '1' },
+            protocolVersion: '2025-03-26',
+          },
+        },
+        { bearerToken: TEST_BEARER_TOKEN }
+      );
+      expect(initialize.status).toBe(200);
+      expect(initialize.body.error).toBeUndefined();
+      const authentication = {
+        bearerToken: TEST_BEARER_TOKEN,
+        sessionId: initialize.sessionId ?? undefined,
+      };
+      const queried = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 2,
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: {
+            arguments: {
+              agentId: source.canonicalConversationId,
+              mode: 'search',
+              text: answer,
+            },
+            name: 'dispatch_next_history_query',
+          },
+        },
+        authentication
+      );
+      expect(queried.status).toBe(200);
+      expect(queried.body.error).toBeUndefined();
+      const queriedResult = queried.body.result as {
+        isError?: boolean;
+        structuredContent?: unknown;
+      };
+      expect(queriedResult.isError).not.toBe(true);
+      expect(queriedResult.structuredContent).toEqual(cli);
+      const refused = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 3,
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: {
+            arguments: { filePath: arbitraryFile, provider: 'claude' },
+            name: 'dispatch_next_history_index',
+          },
+        },
+        authentication
+      );
+      const refusedResult = refused.body.result as
+        | { isError?: boolean }
+        | undefined;
+      expect(Boolean(refused.body.error || refusedResult?.isError)).toBe(true);
     } finally {
       await closeServer?.();
       identity.close();

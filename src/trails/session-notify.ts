@@ -1,7 +1,6 @@
-import { Result, SURFACE_KEY, ValidationError, trail } from '@ontrails/core';
+import { Result, ValidationError, trail } from '@ontrails/core';
 
-import { readDispatchConfig } from '../cli/config.js';
-
+import { localHostEnv } from '../services/host-env.js';
 import {
   notifyInput,
   notifyRequest,
@@ -31,23 +30,15 @@ export const sessionNotify = trail('session.notify', {
         )
       );
     }
-    const env = { ...context.env };
-    if (
-      context.extensions?.[SURFACE_KEY] === 'cli' &&
-      ![
-        env.DISPATCH_HOST_ID,
-        env.DISPATCH_STATION_ID,
-        env.DISPATCH_HOST_NAME,
-        env.DISPATCH_STATION_NAME,
-      ].some((value) => value?.trim())
-    ) {
-      const configured = readDispatchConfig(env);
-      if (configured.isErr()) {
-        return configured;
-      }
-      env.DISPATCH_HOST_NAME = configured.value.hostName;
+    const env = localHostEnv(context);
+    if (env.isErr()) {
+      return env;
     }
-    return notifySession(identityStoreResource.from(context), env, parsed.data);
+    return notifySession(
+      identityStoreResource.from(context),
+      env.value,
+      parsed.data
+    );
   },
   input: notifyInput,
   intent: 'write',
