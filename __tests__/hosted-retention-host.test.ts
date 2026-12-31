@@ -1,6 +1,65 @@
 import { expect, test } from 'bun:test';
 import { setup } from './local-correspondence-fixture.js';
 
+test('valid redelivery recovers a receipt from an unreadable host cache without repeating the call', async () => {
+  const f = setup();
+  try {
+    const message = f.request('A');
+    const { id } = message.receipt;
+    const reset = f.backUpRemote();
+    const prior = await f.adapter.admit(message);
+    await f.adapter.flush();
+    const receipt = f.inspect(id).providerReceipt;
+    expect(receipt?.state).toBe('accepted');
+    reset();
+    f.database.run(
+      "UPDATE hosted_local_correspondence SET envelope='{' WHERE operation_id=?",
+      [id]
+    );
+    const local = f.reopen();
+    expect(await local.admit(message)).toEqual(prior);
+    await local.flush();
+    expect(f.inspect(id).providerReceipt).toEqual(receipt);
+    expect(local.inspect(id)?.receiptUploaded).toBe(true);
+    expect(f.controls.nativeCalls).toBe(1);
+    const next = f.request('B');
+    await local.admit(next);
+    await local.flush();
+    expect(f.inspect(next.receipt.id).providerReceipt?.state).toBe('accepted');
+    expect(f.controls.nativeCalls).toBe(2);
+  } finally {
+    f.close();
+  }
+});
+
+test('a damaged pre-submission backup still checks for an expired spent claim before releasing its recipient', async () => {
+  const f = setup();
+  try {
+    const message = f.request('A');
+    const { id } = message.receipt;
+    await f.adapter.admit(message);
+    const restore = f.backUpHost();
+    await f.adapter.flush();
+    f.expireResults();
+    const local = restore();
+    f.database.run(
+      "UPDATE hosted_local_correspondence SET envelope='{}' WHERE operation_id=?",
+      [id]
+    );
+    await local.flush();
+    expect(local.inspect(id)).toMatchObject({
+      lastError: 'result_expired',
+      providerState: 'unknown',
+      state: 'complete',
+    });
+    const sibling = await local.admit(f.request('B'));
+    expect(sibling.state).toBe('held');
+    expect(f.controls.nativeCalls).toBe(1);
+  } finally {
+    f.close();
+  }
+});
+
 test('a host restored after result expiry sees a spent claim as unknown and holds the same recipient', async () => {
   const f = setup();
   try {

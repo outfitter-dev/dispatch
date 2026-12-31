@@ -279,12 +279,13 @@ export const createLocalCorrespondenceHost = (
   );
   /** Submits admitted work, unless the gateway knows that it was submitted before. */
   const submitOnce = async (
-    envelope: HostedCorrespondenceEnvelope,
+    envelope: HostedCorrespondenceEnvelope | null,
     row: LocalCorrespondenceRow
   ) => {
-    // Blocked work may never start, so it only looks and keeps its claim.
+    // Even an unreadable backup may have a spent claim. Probe without
+    // consuming a fresh claim or trusting the damaged payload.
     const blocked = store.blocked(row.operation_id);
-    const claim = await askClaim(row, blocked);
+    const claim = await askClaim(row, blocked || !envelope);
     if (!claim) {
       throw new FinalRefusalError('claim_refused');
     }
@@ -293,6 +294,8 @@ export const createLocalCorrespondenceHost = (
       store.retirePayload(row.operation_id);
     } else if (!claim.claimed) {
       adoptEarlierSubmission.immediate(row, claim.providerReceipt);
+    } else if (!envelope) {
+      throw new FinalRefusalError('envelope_unreadable');
     } else if (blocked) {
       store.hold(row.operation_id);
     } else {
@@ -342,22 +345,21 @@ export const createLocalCorrespondenceHost = (
           replyToLocalMessageId: found.replyTo,
         })
       );
-  const savedEnvelope = (row: LocalCorrespondenceRow) => {
-    try {
-      return hostedCorrespondenceEnvelopeSchema.parse(JSON.parse(row.envelope));
-    } catch (error) {
-      throw new FinalRefusalError('envelope_unreadable', { cause: error });
-    }
-  };
-  const retired = async (row: LocalCorrespondenceRow, beforeUpload = false) => {
+  const retired = async (
+    row: LocalCorrespondenceRow,
+    beforeUpload = false,
+    incoming?: HostedCorrespondenceEnvelope
+  ) => {
     if (!row.envelope) {
       return true;
     }
-    const { receipt } = savedEnvelope(row);
-    // The gateway owns the cutoff. A fast host may check early, but cannot
-    // discard data on its own clock. Check before private uploads even if slow.
-    if (!beforeUpload && receipt.expiresAt > resultCutoff(now())) {
-      return false;
+    // A matching incoming envelope can supply a missing deadline. Without
+    // one, ask the gateway. Never infer expiry from a damaged host cache.
+    if (!beforeUpload) {
+      const receipt = (incoming ?? cachedEnvelope(row))?.receipt;
+      if (receipt && receipt.expiresAt > resultCutoff(now())) {
+        return false;
+      }
     }
     const status = await askClaim(row, true);
     if (!status && beforeUpload) {
@@ -439,7 +441,7 @@ export const createLocalCorrespondenceHost = (
     row: LocalCorrespondenceRow
   ) => {
     const admission = savedAdmission(row);
-    if (await retired(row)) {
+    if (await retired(row, false, envelope)) {
       return admission;
     }
     if (admission.state === 'admitted' && !envelope.receipt.reservedAt) {
@@ -480,11 +482,7 @@ export const createLocalCorrespondenceHost = (
       }
       try {
         if (row.state === 'admitted' && !waiting.has(row.recipient_id)) {
-          const envelope = cachedEnvelope(row);
-          if (!envelope) {
-            throw new FinalRefusalError('envelope_unreadable');
-          }
-          await submitOnce(envelope, row);
+          await submitOnce(cachedEnvelope(row), row);
         } else if (row.state === 'submitting' && row.receipt === null) {
           await settleInterrupted(row);
         }
