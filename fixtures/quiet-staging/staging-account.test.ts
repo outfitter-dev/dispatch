@@ -1,0 +1,182 @@
+import { expect, test } from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { recordUpload } from './staging-upload.js';
+import { stagingAccount } from './staging-account.js';
+
+const plan = {
+  accountId: '1'.repeat(32),
+  name: 'dispatch-quiet-0123456789abcdef',
+  subdomain: 'example',
+};
+const receipt = {
+  namespaceId: 'n',
+  version_id: 'v',
+  worker_name: plan.name,
+  worker_tag: 't',
+};
+
+const ok = (result: unknown, result_info?: unknown) =>
+  Response.json({ result, result_info, success: true });
+
+const namespacePage = (url: string, deleted: boolean, drift: string) => {
+  const page = Number(new URL(url).searchParams.get('page'));
+  const clear = drift === 'missing' || (deleted && drift !== 'leftover');
+  const list = clear
+    ? []
+    : [
+        {
+          class: 'QuietStaging',
+          id: drift === 'duplicate-page' ? 'other' : 'n',
+          script: plan.name,
+          use_sqlite: true,
+        },
+      ];
+  return ok(page === 1 ? [{ id: 'other', script: 'unrelated' }] : list, {
+    page,
+    per_page: 1,
+    total_count:
+      1 + list.length + (page === 1 && drift === 'changed-count' ? 1 : 0),
+    ...(drift === 'no-pages' ? {} : { total_pages: 1 + list.length }),
+  });
+};
+
+const triggerResponse = (path: string, drift: string) => {
+  if (path.includes('/routes?')) {
+    return ok(drift === 'route' ? [{}] : []);
+  }
+  if (path.startsWith('domains/records?')) {
+    return ok(drift === 'domain' ? [{}] : []);
+  }
+  if (path.endsWith('/schedules')) {
+    return ok({ schedules: drift === 'cron' ? [{}] : [] });
+  }
+  if (path.endsWith('/subdomain')) {
+    return ok({ enabled: true, previews_enabled: drift === 'preview' });
+  }
+  return null;
+};
+
+const simulate = (drift = '') => {
+  let deleted = false;
+  const requests: string[] = [];
+  const respond = (url: string, init: RequestInit) => {
+    const root = `https://api.cloudflare.com/client/v4/accounts/${plan.accountId}/workers/`;
+    expect(url.startsWith(root)).toBe(true);
+    expect(init.redirect).toBe('error');
+    const path = url.slice(root.length);
+    requests.push(`${init.method} ${path}`);
+    if (init.method === 'DELETE') {
+      expect(path).toBe(`services/${plan.name}?force=false`);
+      deleted = true;
+      return ok(null);
+    }
+    if (path === 'subdomain') {
+      return ok({
+        subdomain: drift === 'subdomain' ? 'other' : plan.subdomain,
+      });
+    }
+    const trigger = triggerResponse(path, drift);
+    if (trigger) {
+      return trigger;
+    }
+    if (path.startsWith('services/')) {
+      if (deleted || ['missing', 'forbidden', 'unknown'].includes(drift)) {
+        return Response.json(
+          {
+            errors: [{ code: drift === 'unknown' ? 7003 : 10_090 }],
+            success: false,
+          },
+          { status: drift === 'forbidden' ? 403 : 404 }
+        );
+      }
+      return ok({
+        default_environment: {
+          script: { tag: drift === 'replaced' ? 'other' : 't' },
+        },
+      });
+    }
+    if (path.includes('/deployments')) {
+      return ok({
+        deployments: [{ versions: [{ percentage: 100, version_id: 'v' }] }],
+      });
+    }
+    if (path.includes('/references')) {
+      return ok({ services: { incoming: drift === 'used' ? [{}] : [] } });
+    }
+    if (path.startsWith('tails/')) {
+      return ok([]);
+    }
+    if (path.startsWith('durable_objects/namespaces')) {
+      return namespacePage(url, deleted, drift);
+    }
+    throw new Error('Unexpected API call');
+  };
+  const api = stagingAccount(plan, 'test', (url, init) =>
+    Promise.resolve(respond(url, init))
+  );
+  return { api, requests };
+};
+test('preflight requires the intended subdomain and a specific missing-service response', async () => {
+  await simulate('missing').api.requireFresh();
+  for (const condition of ['', 'forbidden', 'unknown', 'subdomain']) {
+    await expect(simulate(condition).api.requireFresh()).rejects.toThrow();
+  }
+});
+test('teardown must verify the receipt, dependencies and post-delete absence on every page', async () => {
+  await simulate('no-pages').api.teardown(receipt);
+  const approved = simulate();
+  await approved.api.teardown(receipt);
+  expect(approved.requests.filter((r) => r.startsWith('DELETE'))).toHaveLength(
+    1
+  );
+  for (const condition of [
+    'route',
+    'domain',
+    'cron',
+    'preview',
+    'changed-count',
+    'duplicate-page',
+    'subdomain',
+    'replaced',
+    'used',
+    'unknown',
+    'forbidden',
+    'missing',
+  ]) {
+    const changed = simulate(condition);
+    await expect(changed.api.teardown(receipt)).rejects.toThrow();
+    expect(changed.requests.some((r) => r.startsWith('DELETE'))).toBe(false);
+  }
+  await expect(simulate('leftover').api.teardown(receipt)).rejects.toThrow();
+});
+
+test('an uncertain upload keeps a private recovery record and cannot run twice', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dispatch-attempt-'));
+  try {
+    const path = join(root, 'plan.receipt');
+    let uploads = 0;
+    const attempt = () =>
+      recordUpload(
+        path,
+        plan.name,
+        'plan-hash',
+        () => {
+          uploads += 1;
+          expect(readFileSync(`${path}.attempt`, 'utf-8')).toContain(plan.name);
+          return { ...receipt, privateField: 'omit', worker_tag: null };
+        },
+        () => Promise.reject(new Error('readback unavailable'))
+      );
+    await expect(attempt()).rejects.toThrow('readback unavailable');
+    await expect(attempt()).rejects.toThrow();
+    expect(uploads).toBe(1);
+    const trail = readFileSync(`${path}.attempt`, 'utf-8');
+    expect(trail).toContain(plan.name);
+    expect(trail).toContain('"version_id":"v"');
+    expect(trail).not.toContain('privateField');
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});

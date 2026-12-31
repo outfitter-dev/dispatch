@@ -196,7 +196,7 @@ export const createLocalIssuer = async ({ resource, scopes }) => {
       mcpOnboarding: true,
       origin,
       ownerId: crypto.randomUUID(),
-      resources: [{ resource, scopes }],
+      resources: [{ defaultScopes: scopes, resource, scopes }],
       secret: crypto.randomUUID(),
     });
     const migrations = await getMigrations(auth.options);

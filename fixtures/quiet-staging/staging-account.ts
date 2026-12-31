@@ -1,0 +1,170 @@
+import { z } from 'zod';
+
+import { pinDeployment, verifyDetached } from './staging.js';
+import type { createPlan } from './staging.js';
+
+type Target = Pick<
+  ReturnType<typeof createPlan>,
+  'accountId' | 'name' | 'subdomain'
+>;
+type Transport = (url: string, init: RequestInit) => Promise<Response>;
+const envelope = z.object({
+  result: z.unknown(),
+  result_info: z.unknown().optional(),
+  success: z.literal(true),
+});
+const missing = z.object({
+  errors: z.tuple([
+    z.object({ code: z.union([z.literal(10_007), z.literal(10_090)]) }),
+  ]),
+  success: z.literal(false),
+});
+const service = z.object({
+  default_environment: z.object({ script: z.object({ tag: z.string() }) }),
+});
+const deployment = z.object({
+  deployments: z.array(z.object({ versions: z.unknown() })),
+});
+const pagination = z.object({
+  page: z.number().int().positive(),
+  per_page: z.number().int().positive(),
+  total_count: z.number().int().nonnegative(),
+  total_pages: z.number().int().nonnegative().optional(),
+});
+
+// No account discovery, redirects, automatic retries or force-delete fallback.
+export const stagingAccount = (
+  { accountId, name, subdomain }: Target,
+  token: string,
+  request: Transport
+) => {
+  const base = `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/`;
+  const worker = `services/${name}`;
+  const call = async (path: string, method = 'GET') => {
+    const response = await request(base + path, {
+      headers: { authorization: `Bearer ${token}` },
+      method,
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (method === 'DELETE' && response.status === 204) {
+      return;
+    }
+    const body: unknown = await response.json();
+    if (
+      path === worker &&
+      response.status === 404 &&
+      missing.safeParse(body).success
+    ) {
+      return;
+    }
+    if (!response.ok) {
+      throw new Error(`Cloudflare request refused (${response.status})`);
+    }
+    return envelope.parse(body);
+  };
+
+  const namespaces = async (expected?: string) => {
+    const owned: unknown[] = [];
+    const ids = new Set<string>();
+    let total: number | undefined;
+    for (let page = 1; ; page += 1) {
+      const data = await call(
+        `durable_objects/namespaces?per_page=1000&page=${page}`
+      );
+      const info = pagination.parse(data?.result_info);
+      const rows = z
+        .array(z.looseObject({ id: z.string(), script: z.string().optional() }))
+        .parse(data?.result);
+      total ??= info.total_count;
+      const pages = Math.ceil(total / info.per_page);
+      if (
+        info.page !== page ||
+        total !== info.total_count ||
+        (info.total_pages !== undefined &&
+          total > 0 &&
+          pages !== info.total_pages) ||
+        (!rows.length && page < pages)
+      ) {
+        throw new Error('Incomplete namespace inventory');
+      }
+      for (const row of rows) {
+        if (ids.has(row.id)) {
+          throw new Error('Duplicate namespace');
+        }
+        ids.add(row.id);
+      }
+      owned.push(
+        ...rows.filter((row) => row.script === name || row.id === expected)
+      );
+      if (page >= pages) {
+        if (ids.size !== total) {
+          throw new Error('Namespace inventory changed');
+        }
+        return owned;
+      }
+    }
+  };
+  const checkDomain = async () => {
+    const domain = await call('subdomain');
+    z.object({ subdomain: z.literal(subdomain) }).parse(domain?.result);
+  };
+  const requireFresh = async (prior?: string) => {
+    await checkDomain();
+    const exists = await call(worker);
+    const owned = await namespaces(prior);
+    if (exists || owned.length !== 0) {
+      throw new Error('Worker or namespace still exists');
+    }
+  };
+  const identify = async (output: unknown, expected?: string) => {
+    const current = await call(worker);
+    const { tag } = service.parse(current?.result).default_environment.script;
+    const active = await call(`scripts/${name}/deployments`);
+    const { deployments } = deployment.parse(active?.result);
+    return pinDeployment(
+      name,
+      output,
+      {
+        namespaces: await namespaces(expected),
+        tag,
+        versions: deployments[0]?.versions,
+      },
+      expected
+    );
+  };
+  // Triggers can change without creating a Worker version.
+  const checkTriggers = async () => {
+    const routes = await call(
+      `${worker}/environments/production/routes?show_zonename=true`
+    );
+    const domains = await call(
+      `domains/records?service=${name}&environment=production`
+    );
+    const cron = await call(`scripts/${name}/schedules`);
+    const endpoint = await call(`scripts/${name}/subdomain`);
+    const empty = z.array(z.never());
+    empty.parse(routes?.result);
+    empty.parse(domains?.result);
+    z.object({ schedules: empty }).parse(cron?.result);
+    z.object({
+      enabled: z.literal(true),
+      previews_enabled: z.literal(false),
+    }).parse(endpoint?.result);
+  };
+  const teardown = async (receipt: ReturnType<typeof pinDeployment>) => {
+    if (!receipt.namespaceId || !receipt.worker_tag) {
+      throw new Error('Missing ownership receipt');
+    }
+    await checkDomain();
+    await checkTriggers();
+    const refs = await call(`scripts/${name}/references`);
+    const tails = await call(`tails/by-consumer/${name}`);
+    verifyDetached(name, refs?.result, tails?.result);
+    await identify(receipt, receipt.namespaceId);
+    // Wrangler delete may also remove legacy Workers Sites KV namespaces.
+    await call(`${worker}?force=false`, 'DELETE');
+    await requireFresh(receipt.namespaceId);
+  };
+  return { identify, requireFresh, teardown };
+};
