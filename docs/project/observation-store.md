@@ -52,6 +52,7 @@ can establish interrupted. SessionStart/End are lifecycle evidence, not continuo
 process probes. Notifications record observed attention without claiming a human
 is blocked. Task state stays unknown. Older captured evidence remains in history
 without overwriting fresher dimension state. Staleness and gaps expose uncertainty.
+When a session end arrives late, its presence record can still say absent. Newer work, interruption or a blocking prompt keeps the turn unsafe to stop. Capture time orders these events, with journal sequence breaking ties.
 Each dimension expires using its own capture timestamp. Overall feed freshness
 is reported separately: a new notification cannot refresh old working evidence.
 A later qualified record from the source that owns a gap can restore that
