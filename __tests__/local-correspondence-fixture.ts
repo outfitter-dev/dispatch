@@ -113,7 +113,9 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     claimFailures: 0,
     claimUnavailable: false,
     denyAuthorizationAt: 0,
+    duringAuthorization: null as (() => void) | null,
     duringNative: null as (() => void) | null,
+    hostClock: 0,
     nativeCalls: 0,
     nativeThrowRemaining: 0,
     nativeThrows: false,
@@ -130,6 +132,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
   const gateway = {
     authorize(id: string) {
       controls.authorizationCalls += 1;
+      controls.duringAuthorization?.();
       const caller = callers.get(id);
       if (
         !caller ||
@@ -149,16 +152,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
         controls.claimFailures -= 1;
         return Promise.reject(new TypeError('Unable to connect'));
       }
-      let claim;
-      try {
-        claim = remote.claimSubmission(host, id, claimant, probe);
-      } catch (error) {
-        // Match the host relay's final refusal for an unclaimed expired slot.
-        if (error instanceof Error && error.message === 'result_expired') {
-          return Promise.reject(new Error('host_request_rejected'));
-        }
-        throw error;
-      }
+      const claim = remote.claimSubmission(host, id, claimant, probe);
       if (controls.claimAnswerLost) {
         controls.claimAnswerLost = false;
         return Promise.reject(new Error('host_request_retryable'));
@@ -216,7 +210,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       host,
       identity,
       inbox,
-      now,
+      now: () => now() + controls.hostClock,
       resolveSender(envelope) {
         const label = envelope.actorId === 'actor-A' ? 'A' : 'B';
         return envelope.grantId === `grant-${label}` &&

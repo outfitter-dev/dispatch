@@ -17,7 +17,7 @@ After the window, authorized sends with the original key, inspections and waits 
 
 The gateway removes both payload copies in the same SQLite transaction. A new staging admission or an overdue replay slot can reclaim up to 100 entries at a time through `purgeExpired()`. A heartbeat can continue a backlog. Read checks apply immediately even when physical cleanup lags. A purged in-flight slot forces a reconnect. A late ACK cannot populate a retired slot. An idle deployment has no background deletion guarantee.
 
-The host stops uploading past the result window and clears the payload and cached reply on its next eligible flush. Local inbox messages, provider transcripts, unresolved attempt evidence and backups have separate owners. The fixture does not erase those records or guarantee physical erasure of SQLite pages. Choose retention and backup policy before accepting real data.
+The host checks the gateway before uploading private results. Only gateway-confirmed expiry retires the host's cached copy. Clock skew, failed requests and missing responses cannot authorize cleanup. A restored host with a spent claim and no surviving result retains the recipient hold until local evidence resolves it. Local inbox messages, provider transcripts, unresolved attempt evidence and backups have separate owners. The fixture does not erase those records or guarantee physical erasure of SQLite pages. Choose retention and backup policy before accepting real data.
 
 ## Saturation and observation
 

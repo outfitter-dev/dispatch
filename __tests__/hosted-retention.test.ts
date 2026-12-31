@@ -91,6 +91,7 @@ test('expiry scrubs both gateway copies, fences late results and preserves scope
     );
     expect(reopened.claimSubmission(station, id, 'copy')).toEqual({
       claimed: false,
+      expiration: 'spent',
       providerReceipt: null,
     });
     expect(() => reopened.recoverReservation(station, id, recipient)).toThrow(

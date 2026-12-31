@@ -319,10 +319,14 @@ export const createHostedCorrespondence = (options: {
       if (stored.expired === 1 || stored.expiresAt <= resultCutoff(now())) {
         // A copied host must still honor an uncertain earlier attempt. Do not
         // reveal its result or allow even the same claimant to submit again.
-        if (earlier || stored.providerReceipt?.localMessageId) {
-          return { claimed: false, providerReceipt: null };
-        }
-        throw new MailboxRefusalError('result_expired');
+        return {
+          claimed: false,
+          expiration:
+            earlier || stored.providerReceipt?.localMessageId
+              ? 'spent'
+              : 'unclaimed',
+          providerReceipt: null,
+        };
       }
       const { providerReceipt, reservedAt } =
         hostedCorrespondenceReceiptSchema.parse(stored);

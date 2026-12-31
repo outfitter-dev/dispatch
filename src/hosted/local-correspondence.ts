@@ -286,16 +286,12 @@ export const createLocalCorrespondenceHost = (
     const blocked = store.blocked(row.operation_id);
     const claim = await askClaim(row, blocked);
     if (!claim) {
-      // This host lacks a claim and cannot make a new submission. Preserve
-      // admission evidence, without converting refusal into a provider result.
-      if (envelope.receipt.expiresAt <= resultCutoff(now())) {
-        store.hold(row.operation_id);
-        store.retirePayload(row.operation_id);
-        return;
-      }
       throw new FinalRefusalError('claim_refused');
     }
-    if (!claim.claimed) {
+    if (claim.expiration === 'unclaimed') {
+      store.hold(row.operation_id);
+      store.retirePayload(row.operation_id);
+    } else if (!claim.claimed) {
       adoptEarlierSubmission.immediate(row, claim.providerReceipt);
     } else if (blocked) {
       store.hold(row.operation_id);
@@ -308,8 +304,10 @@ export const createLocalCorrespondenceHost = (
     // This ledger may be a copy from before the result reached the gateway.
     const claim = await askClaim(row, true);
     const recorded = claim?.providerReceipt;
-    if (recorded) {
-      adoptEarlierSubmission.immediate(row, recorded);
+    if (recorded || claim?.expiration === 'spent') {
+      // A backup can predate the native invocation even though the gateway
+      // recorded acceptance. An expired result is no proof of rejection.
+      adoptEarlierSubmission.immediate(row, recorded ?? null);
     } else {
       store.receipt(row.operation_id, JSON.stringify(recoveredReceipt(row)));
     }
@@ -351,19 +349,28 @@ export const createLocalCorrespondenceHost = (
       throw new FinalRefusalError('envelope_unreadable', { cause: error });
     }
   };
-  const retired = (row: LocalCorrespondenceRow) => {
+  const retired = async (row: LocalCorrespondenceRow, beforeUpload = false) => {
     if (!row.envelope) {
       return true;
     }
     const { receipt } = savedEnvelope(row);
-    if (receipt.expiresAt > resultCutoff(now())) {
+    // The gateway owns the cutoff. A fast host may check early, but cannot
+    // discard data on its own clock. Check before private uploads even if slow.
+    if (!beforeUpload && receipt.expiresAt > resultCutoff(now())) {
+      return false;
+    }
+    const status = await askClaim(row, true);
+    if (!status && beforeUpload) {
+      throw new FinalRefusalError('claim_refused');
+    }
+    if (!status?.expiration) {
       return false;
     }
     store.retirePayload(row.operation_id);
     return true;
   };
   const upload = async (row: LocalCorrespondenceRow) => {
-    if (retired(row)) {
+    if (await retired(row)) {
       return;
     }
     const receipt = row.receipt
@@ -371,9 +378,12 @@ export const createLocalCorrespondenceHost = (
       : null;
     // A rejection for an oversized reply is only valid after its receipt.
     if (receipt && row.receipt_uploaded === 0) {
+      if (await retired(row, true)) {
+        return;
+      }
       await options.gateway.recordReceipt(row.operation_id, receipt);
       store.receiptUploaded(row.operation_id);
-      if (retired(row)) {
+      if (await retired(row)) {
         return;
       }
       store.noteError(row.operation_id, null);
@@ -414,6 +424,9 @@ export const createLocalCorrespondenceHost = (
       reply = JSON.stringify(fitting.data);
       store.reply(row.operation_id, reply);
     }
+    if (await retired(row, true)) {
+      return;
+    }
     await options.gateway.recordReply(
       row.operation_id,
       hostedCorrespondenceReplySchema.parse(JSON.parse(reply))
@@ -426,7 +439,7 @@ export const createLocalCorrespondenceHost = (
     row: LocalCorrespondenceRow
   ) => {
     const admission = savedAdmission(row);
-    if (retired(row)) {
+    if (await retired(row)) {
       return admission;
     }
     if (admission.state === 'admitted' && !envelope.receipt.reservedAt) {
@@ -586,7 +599,7 @@ export const createLocalCorrespondenceHost = (
         throw new Error('operation_conflict');
       }
       const admission = savedAdmission(row);
-      if (retired(row)) {
+      if (await retired(row)) {
         return admission;
       }
       if (
