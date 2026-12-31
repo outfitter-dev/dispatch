@@ -184,13 +184,16 @@ export class ObservationProjectionRepository {
   ): void {
     this.ensure(conversationId, event.sequence);
     if (changes.activity !== undefined) {
-      // Increment monotonic completion_seq only when transitioning from active
-      // work to a turn boundary (never on startup, restore, or duplicate Stop).
+      // Lifecycle changes invalidate older work without clearing its evidence.
+      // Match the read projection's capture-time and sequence ordering.
       const incrementCompletion = changes.activity === 'boundary';
       this.database.run(
         `UPDATE observation_projections
          SET completion_seq = CASE
-               WHEN ? = 1 AND activity = 'working' THEN completion_seq + 1
+               WHEN ? = 1 AND activity = 'working'
+                 AND (presence_at IS NULL OR
+                      (activity_at, activity_sequence) > (presence_at, presence_sequence))
+               THEN completion_seq + 1
                ELSE completion_seq
              END,
              activity = ?, activity_at = ?, activity_sequence = ?
