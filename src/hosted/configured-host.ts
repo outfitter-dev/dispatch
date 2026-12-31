@@ -131,38 +131,39 @@ export const startConfiguredCorrespondenceHost = async (options: {
       },
       submit,
     });
-    await gateway.publishDirectory(directory.publish(Date.now()));
+    let stopped = false;
+    // A lost answer must retry the same snapshot, never step over a stale sequence.
+    let pending: ReturnType<typeof directory.publish> | undefined;
+    let directoryState = 'unavailable';
+    const publish = async () => {
+      directoryState = 'publishing';
+      try {
+        pending ??= directory.publish(Date.now());
+        await gateway.publishDirectory(pending);
+        pending = undefined;
+        directoryState = 'current';
+      } catch (error) {
+        directoryState = 'unavailable';
+        throw error;
+      }
+    };
     const client = startCorrespondenceHost({
       gateway,
       local,
+      publish,
       replay: options.replay,
     });
-    let stopped = false;
-    let publication: Promise<void> | undefined;
-    let directoryState = 'current';
-    let publishing = false;
-    const publish = async () => {
-      publishing = true;
-      try {
-        await gateway.publishDirectory(directory.publish(Date.now()));
-        directoryState = 'current';
-      } catch {
-        directoryState = 'unavailable';
-      } finally {
-        publishing = false;
-      }
-    };
-    const timer = setInterval(() => {
-      if (!stopped && !publishing) {
-        publication = publish();
-      }
-    }, 60_000);
+    // Wait for one handshake or refusal before reporting startup.
+    await client.initial;
     return {
       directory,
       inspect: local.inspect,
       status: () => ({
         ...client.status(),
-        directory: directoryState,
+        directory:
+          client.status().state === 'connected'
+            ? directoryState
+            : 'unavailable',
         hostId: host.hostId,
       }),
       async stop() {
@@ -170,10 +171,8 @@ export const startConfiguredCorrespondenceHost = async (options: {
           return;
         }
         stopped = true;
-        clearInterval(timer);
         try {
           await client.stop();
-          await publication;
         } finally {
           releaseOwner();
         }

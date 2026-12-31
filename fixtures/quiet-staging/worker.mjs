@@ -274,7 +274,18 @@ export class QuietStaging extends DurableObject {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       server.accept();
-      const connection = this.relay.accept(session, server);
+      let connection;
+      try {
+        connection = this.relay.accept(session, server);
+      } catch (error) {
+        server.close(
+          error instanceof Error && error.message === 'host_already_connected'
+            ? 1008
+            : 1011,
+          'Host unavailable'
+        );
+        return new Response(null, { status: 101, webSocket: client });
+      }
       server.addEventListener('message', (event) => {
         if (typeof event.data === 'string') {
           connection.receive(event.data);

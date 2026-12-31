@@ -13,6 +13,7 @@ test('gateway transient HTTP failures remain retryable and definitive denials st
     origin: server.url.origin,
     token: 'synthetic-test-token',
   });
+  gateway.bindLease(crypto.randomUUID());
   try {
     for (const transient of [408, 429, 500, 502, 503]) {
       status = transient;

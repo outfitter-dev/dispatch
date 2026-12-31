@@ -5,13 +5,13 @@ import { setup } from './local-correspondence-fixture.js';
 import { relayFixture, station } from './hosted-relay-fixture.js';
 
 for (const reason of ['revoked', 'expired']) {
-  test(`a queued ${reason} grant recovers without disclosing the envelope or blocking a sibling`, () => {
+  test(`a queued ${reason} grant recovers without disclosing the envelope or blocking a sibling`, async () => {
     const f = relayFixture();
     try {
       const one = f.request('first', 'one', 1000);
       const sibling = f.request('later', 'two');
       const before = f.connect();
-      before.resume();
+      await before.resume();
       expect(before.frames[0]?.type).toBe('delivery');
       before.connection.close();
       if (reason === 'revoked') {
@@ -20,7 +20,7 @@ for (const reason of ['revoked', 'expired']) {
         f.advance(1000);
       }
       const after = f.connect();
-      after.resume();
+      await after.resume();
       const frame = after.frames.shift();
       expect(frame).toMatchObject({
         operationId: one.id,
@@ -43,7 +43,7 @@ for (const reason of ['revoked', 'expired']) {
       expect(after.closed).toEqual([]);
       after.connection.close();
       const replay = f.connect();
-      replay.resume(true);
+      await replay.resume(true);
       expect(replay.frames[0]?.type).toBe('reconcile');
       expect(JSON.stringify(replay.frames)).not.toContain('private-first');
     } finally {
@@ -52,13 +52,13 @@ for (const reason of ['revoked', 'expired']) {
   });
 }
 
-test('a revocation between two acknowledgments does not release the next body', () => {
+test('a revocation between two acknowledgments does not release the next body', async () => {
   const f = relayFixture();
   try {
     const first = f.request('a', 'first');
     const second = f.request('b', 'second');
     const socket = f.connect();
-    socket.resume();
+    await socket.resume();
     f.blocked.add('second');
     socket.receive({
       admission: {
@@ -80,12 +80,12 @@ test('a revocation between two acknowledgments does not release the next body', 
   }
 });
 
-test('closed sockets and invented empty ACKs cannot advance the durable cursor', () => {
+test('closed sockets and invented empty ACKs cannot advance the durable cursor', async () => {
   const f = relayFixture();
   try {
     const first = f.request('one');
     const socket = f.connect();
-    socket.resume();
+    await socket.resume();
     socket.connection.close();
     socket.receive({
       admission: {
@@ -98,7 +98,7 @@ test('closed sockets and invented empty ACKs cannot advance the durable cursor',
       type: 'admitted',
     });
     const next = f.connect();
-    next.resume();
+    await next.resume();
     expect(next.frames[0]?.type).toBe('delivery');
     next.receive({
       admission: null,
@@ -109,7 +109,7 @@ test('closed sockets and invented empty ACKs cannot advance the durable cursor',
     expect(next.closed).toEqual([1008]);
     f.relay.notify(station);
     const last = f.connect();
-    last.resume();
+    await last.resume();
     expect(last.frames[0]?.type).toBe('delivery');
   } finally {
     f.database.close();
@@ -119,6 +119,8 @@ test('closed sockets and invented empty ACKs cannot advance the durable cursor',
 test('a host that expires during a streamed request cannot finish a write', async () => {
   const f = relayFixture();
   try {
+    const socket = f.connect();
+    await socket.resume();
     const data = new ReadableStream<Uint8Array>({
       pull(controller) {
         f.advance(60_000);
@@ -129,7 +131,7 @@ test('a host that expires during a streamed request cannot finish a write', asyn
     const result = await f.relay.fetch(
       new Request(`${f.url}directory`, {
         body: data,
-        headers: f.headers,
+        headers: socket.headers,
         method: 'POST',
       })
     );
@@ -232,13 +234,13 @@ test('host recovery after actor revocation returns only the ID, and never author
     const { id, target } = f.request('recovery', 'old');
     f.blocked.add('old');
     const socket = f.connect();
-    socket.resume();
+    await socket.resume();
     expect(socket.frames[0]?.type).toBe('reconcile');
     const call = (method: string, input: object) =>
       f.relay.fetch(
         new Request(new URL(method, f.url), {
           body: JSON.stringify({ operationId: id, ...input }),
-          headers: f.headers,
+          headers: socket.headers,
           method: 'POST',
         })
       );

@@ -254,7 +254,7 @@ test('an out-of-order expiry after page one does not trap an observer on the fir
   }
 });
 
-test('a backlogged purge never asks a host to re-upload an irreversibly expired result', () => {
+test('a backlogged purge never asks a host to re-upload an irreversibly expired result', async () => {
   const f = relayFixture(day * 2);
   try {
     for (let i = 0; i < 101; i += 1) {
@@ -266,7 +266,7 @@ test('a backlogged purge never asks a host to re-upload an irreversibly expired 
     f.advance(day + 10_000);
     const fresh = f.request('fresh');
     const socket = f.connect();
-    socket.resume(true);
+    await socket.resume(true);
     socket.receive({ type: 'ping' });
     const work = socket.frames.filter(
       (frame) => frame.type === 'delivery' || frame.type === 'reconcile'
@@ -282,12 +282,12 @@ test('a backlogged purge never asks a host to re-upload an irreversibly expired 
   }
 });
 
-test('a connected host with a purged in-flight slot reconnects without a late ACK stalling its sibling', () => {
+test('a connected host with a purged in-flight slot reconnects without a late ACK stalling its sibling', async () => {
   const f = relayFixture(day * 2);
   try {
     const first = f.request('silent');
     const stale = f.connect();
-    stale.resume();
+    await stale.resume();
     expect(stale.frames[0]).toMatchObject({ sequence: 1, type: 'delivery' });
     f.advance(day + 10_000);
     expect(f.mailbox.purgeExpired()).toBe(1);
@@ -295,7 +295,7 @@ test('a connected host with a purged in-flight slot reconnects without a late AC
     f.relay.notify(station);
     expect(stale.closed).toEqual([1011]);
     const resumed = f.connect();
-    resumed.resume();
+    await resumed.resume();
     expect(resumed.frames[0]).toMatchObject({
       envelope: { receipt: { id: fresh.id } },
       sequence: 2,

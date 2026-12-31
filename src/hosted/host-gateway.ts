@@ -8,7 +8,11 @@ import type {
   HostedProviderReceipt,
 } from './correspondence-types.js';
 import type { DirectorySnapshot } from './directory.js';
-import { HOST_WIRE_LIMIT, readHostJson } from './host-wire.js';
+import {
+  HOST_LEASE_HEADER,
+  HOST_WIRE_LIMIT,
+  readHostJson,
+} from './host-wire.js';
 
 export const createHostGateway = (options: {
   hostId: string;
@@ -30,7 +34,12 @@ export const createHostGateway = (options: {
     throw new Error('invalid_host_gateway');
   }
   const path = `/hosts/${options.hostId}`;
+  let lease: string | null = null;
   const call = async (method: string, input: unknown) => {
+    const current = lease;
+    if (!current) {
+      throw new Error('host_unavailable');
+    }
     const body = JSON.stringify(input);
     const maximum = method === 'directory' ? 1_048_576 : HOST_WIRE_LIMIT;
     if (Buffer.byteLength(body) > maximum) {
@@ -41,11 +50,16 @@ export const createHostGateway = (options: {
       headers: {
         authorization: `Bearer ${options.token}`,
         'content-type': 'application/json',
+        [HOST_LEASE_HEADER]: current,
       },
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(5000),
     });
+    if (current !== lease) {
+      await response.body?.cancel();
+      throw new Error('host_unavailable');
+    }
     if (response.status === 401 || response.status === 403) {
       throw new Error('host_unavailable');
     }
@@ -61,8 +75,14 @@ export const createHostGateway = (options: {
     }
     const wrapped = z
       .strictObject({ result: z.unknown() })
-      .parse(await readHostJson(response, maximum));
-    return wrapped.result;
+      .safeParse(await readHostJson(response, maximum));
+    if (!wrapped.success) {
+      throw new Error('host_request_rejected');
+    }
+    if (current !== lease) {
+      throw new Error('host_unavailable');
+    }
+    return wrapped.data.result;
   };
   const acknowledge = async (
     method: string,
@@ -79,6 +99,9 @@ export const createHostGateway = (options: {
       z.strictObject({ authorized: z.literal(true) }).parse(
         await call('authorize', { operationId })
       );
+    },
+    bindLease(value: string | null) {
+      lease = value;
     },
     async claimSubmission(
       operationId: string,
@@ -99,15 +122,16 @@ export const createHostGateway = (options: {
           incarnation: z.string(),
           sequence: z.number().int().positive(),
         })
-        .parse(await call('directory', snapshot));
+        .safeParse(await call('directory', snapshot));
       if (
-        receipt.hostId !== snapshot.hostId ||
-        receipt.incarnation !== snapshot.incarnation ||
-        receipt.sequence !== snapshot.sequence
+        !receipt.success ||
+        receipt.data.hostId !== snapshot.hostId ||
+        receipt.data.incarnation !== snapshot.incarnation ||
+        receipt.data.sequence !== snapshot.sequence
       ) {
         throw new Error('directory_ack_mismatch');
       }
-      return receipt;
+      return receipt.data;
     },
     async recordReceipt(operationId: string, receipt: HostedProviderReceipt) {
       return await acknowledge('receipt', operationId, { receipt });

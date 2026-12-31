@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { startProofStation } from './station.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
@@ -123,10 +124,13 @@ export const startLocalWorker = async (auth, resource, exclusive = false) => {
     }
     return response;
   };
-  const write = async (path, method, bearer, data) => {
+  let station;
+  let snapshot;
+  const write = async (path, method, bearer, data, extra = {}) => {
     const init = {
       body: JSON.stringify(data),
       headers: {
+        ...extra,
         authorization: `Bearer ${bearer}`,
         'content-type': 'application/json',
       },
@@ -137,7 +141,13 @@ export const startLocalWorker = async (auth, resource, exclusive = false) => {
     assert.equal(response.status, 200, path);
   };
   return {
-    close: () => local.dispose(),
+    async close() {
+      try {
+        await station?.stop();
+      } finally {
+        await local.dispose();
+      }
+    },
     contractHash: () => contractHash,
     enroll: (grants) =>
       write(
@@ -151,8 +161,9 @@ export const startLocalWorker = async (auth, resource, exclusive = false) => {
           ...grant,
         }))
       ),
-    publish: (sequence = 1) =>
-      write('/hosts/fixture/directory', 'POST', token, {
+    async publish(sequence = 1) {
+      assert.ok(exclusive);
+      snapshot = {
         ...host,
         entries: [
           { ...entry(originId), bindingGeneration: sequence },
@@ -160,7 +171,15 @@ export const startLocalWorker = async (auth, resource, exclusive = false) => {
         ],
         generatedAt: Date.now(),
         sequence,
-      }),
+      };
+      const publish = (headers) =>
+        write('/hosts/fixture/directory', 'POST', token, snapshot, headers);
+      if (station) {
+        await publish(station.headers());
+      } else {
+        station = await startProofStation(await local.ready, token, publish);
+      }
+    },
     request,
   };
 };

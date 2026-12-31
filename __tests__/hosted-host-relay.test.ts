@@ -67,7 +67,11 @@ test('actual host socket recovers lost admission ACK and uploads scoped receipt/
     database,
     isHostCurrent: () => true,
     mailbox,
-    publishDirectory: () => ({}),
+    publishDirectory: () => ({
+      hostId: host.hostId,
+      incarnation: host.incarnation,
+      sequence: 1,
+    }),
   });
   interface SocketData {
     connection: ReturnType<typeof relay.accept> | null;
@@ -166,7 +170,19 @@ test('actual host socket recovers lost admission ACK and uploads scoped receipt/
       }
     },
   };
-  const client = startCorrespondenceHost({ gateway, local, replay: true });
+  const client = startCorrespondenceHost({
+    gateway,
+    local,
+    publish: async () => {
+      await gateway.publishDirectory({
+        ...host,
+        entries: [],
+        generatedAt: Date.now(),
+        sequence: 1,
+      });
+    },
+    replay: true,
+  });
   try {
     await wait(() => uploaded);
     expect(lost).toBe(true);
@@ -204,7 +220,21 @@ test('actual host socket recovers lost admission ACK and uploads scoped receipt/
   }
 });
 
-test('a replayed resume delivers acknowledged operations again and then continues', () => {
+const publish = async (
+  relay: ReturnType<typeof createHostRelay>,
+  lease: string
+) => {
+  const response = await relay.fetch(
+    new Request('http://localhost/hosts/studio/directory', {
+      body: '{}',
+      headers: { 'x-dispatch-host-lease': lease },
+      method: 'POST',
+    })
+  );
+  expect(response.status).toBe(200);
+};
+
+test('a replayed resume delivers acknowledged operations again and then continues', async () => {
   const database = new Database(':memory:');
   const host = { hostId: 'studio', incarnation: 'first', tenantId: 'tenant' };
   const target = {
@@ -241,7 +271,7 @@ test('a replayed resume delivers acknowledged operations again and then continue
       }
     ).id;
   const relay = createHostRelay({
-    authenticate: () => null,
+    authenticate: () => ({ assertCurrent: () => null, host }),
     authorizeOperation: () => true,
     database,
     isHostCurrent: () => true,
@@ -249,7 +279,7 @@ test('a replayed resume delivers acknowledged operations again and then continue
     publishDirectory: () => ({}),
   });
   /** One connection. Every delivery gets the same answer as before. */
-  const connect = (replay: boolean) => {
+  const connect = async (replay: boolean) => {
     const delivered: string[] = [];
     const closed: string[] = [];
     const frames: string[] = [];
@@ -264,11 +294,21 @@ test('a replayed resume delivers acknowledged operations again and then continue
       JSON.stringify({
         ...(replay ? { replay } : {}),
         type: 'resume',
-        version: 1,
+        version: 2,
       })
     );
     for (let text = frames.shift(); text; text = frames.shift()) {
       const frame = hostServerFrameSchema.parse(JSON.parse(text));
+      if (frame.type === 'welcome') {
+        await publish(relay, frame.lease);
+        connection.receive(
+          JSON.stringify({
+            generation: frame.generation,
+            type: 'ready',
+            version: 2,
+          })
+        );
+      }
       if (frame.type === 'delivery') {
         const { id } = frame.envelope.receipt;
         delivered.push(id);
@@ -283,7 +323,7 @@ test('a replayed resume delivers acknowledged operations again and then continue
             operationId: id,
             sequence: frame.sequence,
             type: 'admitted',
-            version: 1,
+            version: 2,
           })
         );
       }
@@ -295,11 +335,11 @@ test('a replayed resume delivers acknowledged operations again and then continue
   try {
     const first = admit('one');
     const second = admit('two');
-    expect(connect(false)).toEqual([first, second]);
-    expect(connect(false)).toEqual([]);
+    expect(await connect(false)).toEqual([first, second]);
+    expect(await connect(false)).toEqual([]);
     const third = admit('three');
-    expect(connect(true)).toEqual([first, second, third]);
-    expect(connect(false)).toEqual([]);
+    expect(await connect(true)).toEqual([first, second, third]);
+    expect(await connect(false)).toEqual([]);
   } finally {
     database.close();
   }
@@ -321,10 +361,36 @@ test('a claim is refused for good only when the operation itself is refused', as
     }),
     publishDirectory: () => ({}),
   });
+  const frames: string[] = [];
+  const connection = relay.accept(
+    { assertCurrent: () => null, host },
+    {
+      close: () => {
+        throw new Error('unexpected_close');
+      },
+      send: (data) => frames.push(data),
+    }
+  );
+  connection.receive(JSON.stringify({ type: 'resume', version: 2 }));
+  const welcome = hostServerFrameSchema.parse(
+    JSON.parse(frames.shift() ?? 'null')
+  );
+  if (welcome.type !== 'welcome') {
+    throw new Error('missing_welcome');
+  }
+  await publish(relay, welcome.lease);
+  connection.receive(
+    JSON.stringify({
+      generation: welcome.generation,
+      type: 'ready',
+      version: 2,
+    })
+  );
   const claim = async () => {
     const response = await relay.fetch(
       new Request('http://localhost/hosts/studio/claim', {
         body: JSON.stringify({ claimant: 'process', operationId: 'missing' }),
+        headers: { 'x-dispatch-host-lease': welcome.lease },
         method: 'POST',
       })
     );

@@ -1,86 +1,32 @@
 import { resultCutoff } from './correspondence-retention.js';
-import type { createHostedCorrespondence } from './correspondence.js';
-import {
-  hostedCorrespondenceEnvelopeSchema,
-  hostedCorrespondenceRejectionReasonSchema,
-  hostedCorrespondenceReplySchema,
-  hostedCorrespondenceTargetSchema,
-  hostedProviderReceiptSchema,
-} from './correspondence-types.js';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { hostedCorrespondenceEnvelopeSchema } from './correspondence-types.js';
+import { createHostRpc } from './host-rpc.js';
+import type { RelayMailbox } from './host-rpc.js';
 import type { HostIdentity, HostSession } from './host-auth.js';
 import { hostScope } from './host-auth.js';
 import { openHostQueue } from './host-queue.js';
 import {
   HOST_WIRE_LIMIT,
   hostClientFrameSchema,
-  readHostJson,
+  HOST_HANDSHAKE_MS,
+  HOST_LEASE_MS,
+  HOST_LEASE_HEADER,
 } from './host-wire.js';
 import type { HostServerFrame } from './host-wire.js';
 import type { HostedSqlDatabase } from './sql.js';
 import { z } from 'zod';
 
-type Mailbox = Pick<
-  ReturnType<typeof createHostedCorrespondence>,
-  | 'claimSubmission'
-  | 'pending'
-  | 'purgeExpired'
-  | 'recoverReservation'
-  | 'reserve'
-  | 'recordReceipt'
-  | 'recordReply'
-  | 'reject'
->;
 export interface HostSocket {
   send(frame: string): void;
   close(code: number, reason: string): void;
 }
-const operationId = z.string().min(1).max(256);
-const claimSchema = z.strictObject({
-  claimant: z.string().min(1).max(256),
-  operationId,
-  probe: z.boolean().default(false),
-});
-/** The only answers to a claim that a host may treat as settled. */
-const claimRefusals = new Set([
-  'operation_unavailable',
-  'operation_unreserved',
-  'result_expired',
-]);
-const isFinalRefusal = (method: string, error: unknown) =>
-  method !== 'claim' ||
-  // A bad request or an unreadable stored record stays that way.
-  error instanceof z.ZodError ||
-  error instanceof SyntaxError ||
-  (error instanceof Error && claimRefusals.has(error.message));
-const refusal = (method: string, error: unknown) => {
-  if (
-    method !== 'claim' &&
-    error instanceof Error &&
-    error.message === 'host_unavailable'
-  ) {
-    return Response.json({ error: 'unauthorized' }, { status: 401 });
-  }
-  return isFinalRefusal(method, error)
-    ? Response.json({ error: 'host_request_rejected' }, { status: 409 })
-    : Response.json({ error: 'host_request_retryable' }, { status: 503 });
-};
-const reserveSchema = z.strictObject({
-  operationId,
-  target: hostedCorrespondenceTargetSchema,
-});
-const receiptSchema = z.strictObject({
-  operationId,
-  receipt: hostedProviderReceiptSchema,
-});
-const replySchema = z.strictObject({
-  operationId,
-  reply: hostedCorrespondenceReplySchema,
-});
-const rejectSchema = z.strictObject({
-  operationId,
-  reason: hostedCorrespondenceRejectionReasonSchema,
-});
 interface Connection {
+  deadline: number;
+  lease: string;
+  published: boolean;
+  ready: boolean;
+  replay: boolean;
   generation: number;
   queue: ReturnType<typeof openHostQueue>;
   resumed: boolean;
@@ -116,7 +62,7 @@ export const createHostRelay = (options: {
   ) => boolean;
   database: HostedSqlDatabase;
   isHostCurrent: (host: HostIdentity) => boolean;
-  mailbox: Mailbox;
+  mailbox: RelayMailbox;
   now?: () => number;
   publishDirectory: (host: HostIdentity, input: unknown) => unknown;
 }) => {
@@ -144,6 +90,41 @@ export const createHostRelay = (options: {
       throw new Error('host_unavailable');
     }
   };
+  const assertOwner = (connection: Connection) => {
+    assertCurrent(connection.session);
+    if (connection.queue.current().generation !== connection.generation) {
+      throw new Error('connection_superseded');
+    }
+    if (connection.deadline <= now()) {
+      throw new Error('lease_expired');
+    }
+  };
+  const assertLease = (
+    session: HostSession,
+    request: Request,
+    method: string
+  ) => {
+    assertCurrent(session);
+    const connection = connections.get(hostScope(session.host));
+    const supplied = request.headers.get(HOST_LEASE_HEADER);
+    if (
+      !connection?.resumed ||
+      (!connection.ready && method !== 'directory') ||
+      !supplied ||
+      supplied.length !== connection.lease.length ||
+      !timingSafeEqual(
+        Buffer.from(supplied, 'latin1'),
+        Buffer.from(connection.lease, 'latin1')
+      )
+    ) {
+      throw new Error('host_lease_unavailable');
+    }
+    try {
+      assertOwner(connection);
+    } catch {
+      throw new Error('host_lease_unavailable');
+    }
+  };
   const send = (connection: Connection, frame: HostServerFrame) => {
     const encoded = JSON.stringify(frame);
     if (encoded.length > HOST_WIRE_LIMIT) {
@@ -161,9 +142,9 @@ export const createHostRelay = (options: {
       : null;
   };
   const synchronize = (connection: Connection) => {
-    assertCurrent(connection.session);
-    if (connection.queue.current().generation !== connection.generation) {
-      throw new Error('connection_superseded');
+    assertOwner(connection);
+    if (!connection.ready) {
+      return;
     }
     connection.queue.enqueue(
       options.mailbox.pending(
@@ -197,7 +178,7 @@ export const createHostRelay = (options: {
       const header = {
         generation: connection.generation,
         sequence: next.sequence,
-        version: 1 as const,
+        version: 2 as const,
       };
       connection.sent = {
         expiresAt: envelope.receipt.expiresAt,
@@ -224,12 +205,36 @@ export const createHostRelay = (options: {
     accept(session: HostSession, socket: HostSocket) {
       assertCurrent(session);
       const scope = hostScope(session.host);
-      const queue = openHostQueue(options.database, session.host);
+      const previous = connections.get(scope);
+      if (previous) {
+        try {
+          assertOwner(previous);
+          throw new Error('host_already_connected');
+        } catch (error) {
+          if (
+            !(error instanceof Error) ||
+            ![
+              'host_unavailable',
+              'lease_expired',
+              'connection_superseded',
+            ].includes(error.message)
+          ) {
+            throw error;
+          }
+          connections.delete(scope);
+          disconnect(previous.socket, error);
+        }
+      }
+      const queue = openHostQueue(options.database, session.host, now);
       const generation = queue.claim();
-      connections.get(scope)?.socket.close(1008, 'Superseded');
       const connection: Connection = {
+        deadline: now() + HOST_HANDSHAKE_MS,
         generation,
+        lease: randomUUID(),
+        published: false,
         queue,
+        ready: false,
+        replay: false,
         resumed: false,
         sent: null,
         session,
@@ -249,11 +254,8 @@ export const createHostRelay = (options: {
             return;
           }
           try {
-            assertCurrent(session);
-            if (
-              text.length > HOST_WIRE_LIMIT ||
-              queue.current().generation !== generation
-            ) {
+            assertOwner(connection);
+            if (text.length > HOST_WIRE_LIMIT) {
               throw new Error('invalid_frame');
             }
             const frame = hostClientFrameSchema.parse(JSON.parse(text));
@@ -262,15 +264,32 @@ export const createHostRelay = (options: {
                 throw new Error('invalid_resume');
               }
               connection.resumed = true;
-              if (frame.replay) {
-                queue.rewind();
-              }
-              send(connection, { generation, type: 'welcome', version: 1 });
-              synchronize(connection);
+              connection.replay = frame.replay === true;
+              send(connection, {
+                generation,
+                lease: connection.lease,
+                type: 'welcome',
+                version: 2,
+              });
               return;
             }
             if (!connection.resumed || frame.generation !== generation) {
               throw new Error('connection_superseded');
+            }
+            if (frame.type === 'ready') {
+              if (connection.ready || !connection.published) {
+                throw new Error('invalid_frame');
+              }
+              connection.ready = true;
+              if (connection.replay) {
+                queue.rewind();
+              }
+            } else if (!connection.ready) {
+              throw new Error('invalid_frame');
+            }
+            connection.deadline = now() + HOST_LEASE_MS;
+            if (frame.type === 'ping' || frame.type === 'ready') {
+              send(connection, { generation, type: 'pong', version: 2 });
             }
             if (frame.type === 'admitted') {
               if (
@@ -291,7 +310,7 @@ export const createHostRelay = (options: {
                 operationId: frame.operationId,
                 sequence: frame.sequence,
                 type: 'acknowledged',
-                version: 1,
+                version: 2,
               });
             }
             synchronize(connection);
@@ -303,101 +322,27 @@ export const createHostRelay = (options: {
       };
     },
     authenticate: options.authenticate,
-    async fetch(request: Request): Promise<Response> {
-      const session = options.authenticate(request);
-      if (!session) {
-        return Response.json({ error: 'unauthorized' }, { status: 401 });
-      }
-      const path = new URL(request.url).pathname;
-      const base = `/hosts/${encodeURIComponent(session.host.hostId)}`;
-      if (request.method !== 'POST' || !path.startsWith(`${base}/`)) {
-        return new Response(null, { status: 404 });
-      }
-      const method = path.slice(base.length + 1);
-      try {
-        assertCurrent(session);
-        const input = await readHostJson(
-          request,
-          method === 'directory' ? 1_048_576 : HOST_WIRE_LIMIT
-        );
-        assertCurrent(session);
-        let result: unknown;
-        if (method === 'authorize') {
-          const value = z.strictObject({ operationId }).parse(input);
-          authorize(session, value.operationId);
-          result = { authorized: true };
-        } else if (method === 'claim') {
-          // No grant check: a host whose grant was revoked must still learn that
-          // the work was already submitted. Submission itself needs `authorize`.
-          const value = claimSchema.parse(input);
-          result = options.mailbox.claimSubmission(
-            session.host,
-            value.operationId,
-            value.claimant,
-            value.probe
-          );
-        } else if (method === 'reserve') {
-          const value = reserveSchema.parse(input);
-          authorize(session, value.operationId);
-          options.mailbox.reserve(
-            session.host,
-            value.operationId,
-            value.target
-          );
-          result = { id: value.operationId };
-        } else if (method === 'recover') {
-          // No grant or current target check: the work was already submitted,
-          // and this cannot permit another submission.
-          const value = reserveSchema.parse(input);
-          options.mailbox.recoverReservation(
-            session.host,
-            value.operationId,
-            value.target
-          );
-          result = { id: value.operationId };
-        } else if (method === 'receipt') {
-          const value = receiptSchema.parse(input);
-          const admission = openHostQueue(
-            options.database,
-            session.host
-          ).admission(value.operationId);
-          if (
-            admission?.state !== 'admitted' ||
-            admission.localMessageId !== value.receipt.localMessageId
-          ) {
-            throw new Error('admission_unavailable');
-          }
-          options.mailbox.recordReceipt(
-            session.host,
-            value.operationId,
-            value.receipt
-          );
-          result = { id: value.operationId };
-        } else if (method === 'reply') {
-          const value = replySchema.parse(input);
-          options.mailbox.recordReply(
-            session.host,
-            value.operationId,
-            value.reply
-          );
-          result = { id: value.operationId };
-        } else if (method === 'reject') {
-          const value = rejectSchema.parse(input);
-          options.mailbox.reject(session.host, value.operationId, value.reason);
-          result = { id: value.operationId };
-        } else if (method === 'directory') {
-          result = options.publishDirectory(session.host, input);
-        } else {
-          return new Response(null, { status: 404 });
+    fetch: createHostRpc({
+      ...options,
+      assertLease,
+      authorize,
+      publishDirectory(host, input) {
+        const scope = hostScope(host);
+        const owner = connections.get(scope);
+        if (!owner) {
+          throw new Error('host_lease_unavailable');
         }
-        return Response.json(
-          { result },
-          { headers: { 'cache-control': 'no-store' } }
-        );
-      } catch (error) {
-        return refusal(method, error);
-      }
-    },
+        try {
+          const receipt = options.publishDirectory(host, input);
+          owner.published = true;
+          return receipt;
+        } catch (error) {
+          connections.delete(scope);
+          owner.socket.close(1008, 'Directory refused');
+          throw error;
+        }
+      },
+    }),
     notify(host: HostIdentity) {
       const connection = connections.get(hostScope(host));
       if (connection) {
