@@ -2,6 +2,20 @@
 
 December 31, 2026 · DIS-93 · Synthetic staging policy. No public rollout or live client qualification.
 
+## Gateway continuity before recovery
+
+December 31, 2026 · Implemented for disposable staging. This supersedes the earlier instruction to restart directly on a restored gateway. A local reproduction with a backup older than admission, identical request key and fixed expiry produced a second operation and two synthetic submissions. Post-admission replay alone cannot cover that gap.
+
+One named SQLite Durable Object stores correspondence. A different named object in the same namespace keeps a single checkpoint outside the data object's restore set. The public Worker can route only to the data object. Explicit operator initialization is allowed on an empty namespace once. The data object must prove its most recent checkpoint before it can initialize services, read private data, update grants, accept a connection or apply socket input. It refuses absent or incompatible hosted tables and missing registry or link settings on reopen.
+
+Each group of overlapping calls shares one exclusive claim so a waiting client can receive a reply. The independent object consumes the previous checkpoint before work starts. The active claim stays outside the backed-up database. When the last call returns, the data object writes a new random checkpoint and schema digest, then seals it with the independent object. The claim and seal add two internal requests per non-overlapping group, including discovery and heartbeats. Both storage and internal requests count toward the staging budget.
+
+An unmatched checkpoint, interrupted transition, lost witness response or crash while active can hold the workspace even when no work was lost. Expect HTTP 503 with `continuity_unavailable`. Do not clear the checkpoint, reinitialize over prior data, edit the witness or retry the original send. Preserve both ledgers, stop ingress and reconcile each operation with its owner. Use a fresh namespace, new incarnation and explicit grants after separate approval when continuity cannot be proved.
+
+The guarantee covers whole transactional data-object snapshots with a current independent object. A simultaneous rollback or loss of both objects cannot be detected from their contents. Selectively replacing rows, copying an entire namespace or trusting a previous operator credential after loss is unsupported. Never serve such a copy. A schema mismatch or missing singleton check catches some interrupted migrations, not arbitrary corruption.
+
+`bun --no-env-file fixtures/quiet-staging/proof/restore.mjs` exercises pinned workerd with disposable local storage and no allowed outbound service. It starts clean, enrolls and revokes a synthetic grant, combines only the old data object with the current witness, and tests refusal of reads, writes, reinitialization and damaged table or singleton state. Real Durable Object point-in-time recovery, resource consumption in a deployed account and operational re-enrollment remain untested.
+
 ## Message lifetime
 
 The caller chooses a fixed UTC deadline no more than 24 hours after admission. A retry must use the same operation key, content, destination and deadline. Renewing a login does not transfer ownership. The logical sender, tenant, grant, actor and frozen origin binding must still match. A change to the request under that key conflicts.
