@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { lstatSync } from 'node:fs';
 import { createContinuityGate, openContinuityWitness } from './continuity.js';
 import { assertLocalHostIdle } from './host-owner.js';
-import { hostScope } from './host-auth.js';
+import { hostIdentitySchema, hostScope } from './host-auth.js';
 import type { HostIdentity } from './host-auth.js';
 
 const fileKey = (db: Database) => {
@@ -29,7 +29,8 @@ export const createStationControl = (
   control: Database,
   configuration: { gatewayOrigin: string; host: HostIdentity }
 ) => {
-  const scope = hostScope(configuration.host);
+  const host = hostIdentitySchema.parse(configuration.host);
+  const scope = hostScope(host);
   const { origin } = new URL(configuration.gatewayOrigin);
   const controlKey = fileKey(control);
   const witness = openContinuityWitness(control);
@@ -130,12 +131,12 @@ export const createStationControl = (
       if (!file) {
         throw new Error('identity_file_required');
       }
-      assertLocalHostIdle(data, configuration.host);
+      assertLocalHostIdle(data, host);
       const has = (table: string) =>
         data
           .query("SELECT 1 FROM sqlite_master WHERE name=? AND type='table'")
           .get(table);
-      const { hostId, tenantId, incarnation } = configuration.host;
+      const { hostId, tenantId, incarnation } = host;
       if (
         (has('hosted_local_correspondence') &&
           data

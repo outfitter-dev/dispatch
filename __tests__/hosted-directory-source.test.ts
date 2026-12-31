@@ -2,6 +2,10 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Database } from 'bun:sqlite';
+import { createStationControl } from '../src/hosted/station-control.js';
+import { hostIdentitySchema } from '../src/hosted/host-auth.js';
+import { directorySnapshotSchema } from '../src/hosted/directory.js';
 import { createStudioDirectorySource } from '../src/hosted/directory-source.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 
@@ -53,6 +57,49 @@ test('source exports only explicitly granted current managed routes and persists
     source.enroll({ ...grant, expectedGeneration: 2 });
     const first = source.publish(1000);
     expect(first.entries).toHaveLength(1);
+    const enrolledIdentity = identity;
+    const control = new Database(':memory:');
+    try {
+      for (const field of ['hostId', 'incarnation', 'tenantId'] as const) {
+        const padded = {
+          hostId: config.hostId,
+          incarnation: config.incarnation,
+          tenantId: config.tenantId,
+          [field]: `${config[field]} `,
+        };
+        expect(() =>
+          createStudioDirectorySource(enrolledIdentity, {
+            ...config,
+            ...padded,
+          })
+        ).toThrow();
+        expect(() =>
+          createStationControl(control, {
+            gatewayOrigin: 'https://fixture.example.test',
+            host: padded,
+          })
+        ).toThrow();
+        expect(hostIdentitySchema.safeParse(padded).success).toBe(false);
+        expect(
+          directorySnapshotSchema.safeParse({ ...first, ...padded }).success
+        ).toBe(false);
+      }
+      expect(() =>
+        source.revoke({
+          actorId: grant.actorId,
+          conversationId: grant.conversationId,
+          grantId: `${grant.grantId} `,
+          operatorReference: 'padded',
+        })
+      ).toThrow();
+      expect(
+        control
+          .query("SELECT name FROM sqlite_master WHERE name='hosted_ingress'")
+          .get()
+      ).toBeNull();
+    } finally {
+      control.close();
+    }
     const replacement = createStudioDirectorySource(identity, {
       ...config,
       incarnation: 'replacement',

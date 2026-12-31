@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const identifier = z.string().trim().min(1).max(256);
+import { hostedIdentifierSchema as identifier } from './host-auth.js';
 const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
 export const directoryScopeSchema = z.strictObject({
   actorId: identifier,

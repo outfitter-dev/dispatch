@@ -6,20 +6,18 @@ import type { RuntimeBinding } from '../store/identity/types.js';
 import { directoryScopeSchema, directorySnapshotSchema } from './directory.js';
 import type { DirectoryScope } from './directory.js';
 
-const text = z.string().trim().min(1).max(256);
-const configurationSchema = z.strictObject({
+import { hostIdentitySchema, hostedIdentifierSchema } from './host-auth.js';
+
+const configurationSchema = hostIdentitySchema.extend({
   contractHash: z.string().regex(/^[a-f0-9]{64}$/),
-  hostId: text,
-  incarnation: text,
-  tenantId: text,
 });
 const enrollmentSchema = z.strictObject({
-  actorId: text,
-  conversationId: text,
+  actorId: hostedIdentifierSchema,
+  conversationId: hostedIdentifierSchema,
   expectedGeneration: z.number().int().positive(),
-  grantId: text,
+  grantId: hostedIdentifierSchema,
   label: z.string().trim().min(1).max(128),
-  operatorReference: text,
+  operatorReference: z.string().trim().min(1).max(256),
 });
 interface GrantRow {
   actor_id: string;

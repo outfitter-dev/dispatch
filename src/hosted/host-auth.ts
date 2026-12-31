@@ -2,11 +2,16 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 
 import { z } from 'zod';
 
-const identifier = z.string().min(1).max(256);
+// An identity must have the same bytes for lookup, ownership and publication.
+export const hostedIdentifierSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine((value) => value.trim() === value);
 export const hostIdentitySchema = z.strictObject({
-  hostId: identifier,
-  incarnation: identifier,
-  tenantId: identifier,
+  hostId: hostedIdentifierSchema,
+  incarnation: hostedIdentifierSchema,
+  tenantId: hostedIdentifierSchema,
 });
 export type HostIdentity = z.infer<typeof hostIdentitySchema>;
 const credentialSchema = z.strictObject({
