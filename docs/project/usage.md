@@ -20,4 +20,4 @@ The report discards unrelated JSON, credentials, paths, emails, IDs and conversa
 
 ## Verification
 
-Use `bun test __tests__/usage.test.ts __tests__/claude-usage.test.ts` for synthetic profiles, reset handling, account isolation, malformed data and bounds. Use `bun test __tests__/operator-mcp-http.test.ts -t 'reports usage'` to compare real CLI and operator MCP responses over isolated loopback and verify that provider files are unchanged. No live profile is needed.
+Use `bun test __tests__/usage.test.ts __tests__/claude-usage.test.ts` for synthetic profiles, reset handling, account isolation, malformed data and bounds. Use `bun test __tests__/operator-mcp-http.test.ts -t 'reports usage'` to compare the CLI and a separate `bin/server.ts mcp-http` process over authenticated loopback and verify that provider files are unchanged. The standalone server and worker share this startup path. No live profile is needed.

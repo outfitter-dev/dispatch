@@ -107,6 +107,7 @@ try {
           identity,
           port: parseOptionalNonNegativeInt(mcpPortRaw),
           tls,
+          usageEnv: process.env,
         }).unwrap();
         process.stdout.write(
           `Dispatch operator MCP listening on ${mcpServer.mcpUrl}\n`

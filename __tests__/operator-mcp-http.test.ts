@@ -717,7 +717,6 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
   test('reports usage identically through CLI and operator MCP without changing provider files', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'dispatch-usage-surface-'));
     const database = join(directory, 'dispatch.sqlite');
-    const identity = openIdentityStore(database).unwrap();
     let closeServer: (() => Promise<void>) | undefined;
     try {
       const codexHome = join(directory, '.codex');
@@ -787,10 +786,11 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
         HOME: directory,
         PATH: '/usr/bin:/bin',
       };
+      const cwd = fileURLToPath(new URL('..', import.meta.url));
       const processResult = Bun.spawnSync(
-        [process.execPath, 'bin/cli.ts', 'usage', '--json'],
+        [process.execPath, '--no-env-file', 'bin/cli.ts', 'usage', '--json'],
         {
-          cwd: fileURLToPath(new URL('..', import.meta.url)),
+          cwd,
           env: usageEnv,
           stderr: 'pipe',
           stdout: 'pipe',
@@ -799,7 +799,7 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
       expect(processResult.stderr.toString()).toBe('');
       expect(processResult.success).toBe(true);
       const cli = JSON.parse(processResult.stdout.toString()) as unknown;
-      expect(cli).toMatchObject({
+      expect(structuredClone(cli)).toMatchObject({
         partial: expect.any(Boolean),
         profiles: expect.arrayContaining([
           expect.objectContaining({
@@ -829,16 +829,34 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
           }),
         ]),
       });
-      const options = {
-        bearerToken: TEST_BEARER_TOKEN,
-        identity,
-        port: 0,
-        usageEnv,
+      // Start the operator entry point so a missing profile handoff cannot
+      // pass by injecting the reader directly into the test server.
+      const server = Bun.spawn(
+        [process.execPath, '--no-env-file', 'bin/server.ts', 'mcp-http'],
+        {
+          cwd,
+          env: {
+            ...usageEnv,
+            DISPATCH_MCP_BEARER_TOKEN: TEST_BEARER_TOKEN,
+            DISPATCH_MCP_BIND: '127.0.0.1',
+            DISPATCH_MCP_PORT: '0',
+          },
+          stderr: 'inherit',
+          stdin: 'ignore',
+          stdout: 'pipe',
+          timeout: 15_000,
+        }
+      );
+      closeServer = async () => {
+        server.kill('SIGTERM');
+        await server.exited;
       };
-      const server = startOperatorMcpHttpServer(options).unwrap();
-      closeServer = () => server.stop();
+      const { value } = await server.stdout.getReader().read();
+      const mcpUrl =
+        new TextDecoder().decode(value).trim().split(' ').at(-1) ?? '';
+      expect(mcpUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
       const initialized = await postMcpJsonRpc(
-        server.mcpUrl,
+        mcpUrl,
         {
           id: 1,
           jsonrpc: '2.0',
@@ -854,7 +872,7 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
       expect(initialized.status).toBe(200);
       expect(initialized.body.error).toBeUndefined();
       const response = await postMcpJsonRpc(
-        server.mcpUrl,
+        mcpUrl,
         {
           id: 2,
           jsonrpc: '2.0',
@@ -888,10 +906,9 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
       }
     } finally {
       await closeServer?.();
-      identity.close();
       rmSync(directory, { force: true, recursive: true });
     }
-  });
+  }, 20_000);
 
   test('refuses plaintext bearer bind on non-loopback host without TLS or explicit override', () => {
     const identity = openIdentityStore(':memory:').unwrap();
