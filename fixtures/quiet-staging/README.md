@@ -14,4 +14,17 @@ At the end of the test, delete the Worker and its owned namespace, revoke the de
 
 Copy the fixture config into an ignored private operator directory and supply an explicit account and a fresh Worker name before deployment. Set the entrypoint to this file, then configure `AUTH_ISSUER`, `AUTH_JWKS_URL`, `MCP_AUDIENCE`, `DIRECTORY_AUTHORITIES_JSON`, and `HOST_CREDENTIALS_JSON` for that disposable environment. Keep `GRANTS_JSON` empty for bootstrap and use the separately authenticated operator route to enroll the exact issuer-verified identity. `OPERATOR_TOKEN_HASH` is a SHA-256 verifier, and the raw operator credential belongs only in the private test driver.
 
-The private registry accepts only explicit subject/client pairs and an optional exact OAuth grant identifier. A machine flow without an OAuth grant identifier must use a unique client and subject dedicated to one disposable actor. Scope changes and revocation are read from the persisted registry on every call and immediately before provider I/O.
+The private registry accepts only explicit subject/client pairs. Pin the optional signed grant ID and the lowercase SHA-256 digest of the signed session ID as `oauthGrantId` and `oauthSessionHash` whenever the issuer supplies them. For the interactive proof the operator derives the digest from the authenticated issuer session, never from model input. A machine flow without either claim must use a unique client and subject dedicated to one disposable actor. Scope changes and revocation are read from the persisted registry on every call and immediately before provider I/O. Replacement is atomic. Removing an entry retires its local mailbox key for the lifetime of the namespace. For temporary suspension keep the entry and set `active` to false. A legacy grant list has no verified issuer history. Keep it offline for reconciliation and use a fresh namespace for enrollment, including after a change of issuer.
+
+## Local interactive proof
+
+Use Bun 1.4.2 and a trusted, already prepared local Outfitter Auth source tree (tested at `0a87c5f184faca6f65b5b9eacbe0c4551aa50c4a` with its locked dependencies). The proof imports the issuer and its test adapter read-only. It runs in a separate process because it overrides outbound fetch for the intercepted identity provider. From the Dispatch root with dependencies installed, run
+
+```sh
+(cd fixtures/quiet-staging/proof && bun install --frozen-lockfile --ignore-scripts)
+OUTFITTER_AUTH_DIR=/absolute/path/to/auth bun --no-env-file fixtures/quiet-staging/proof/local.mjs
+```
+
+The opt-in proof uses the MCP TypeScript client 2.4.0 and Miniflare 5.20261208.1 with workerd 1.20261208.1. It builds this Worker and uses ephemeral Durable Object SQLite and in-memory issuer storage. Only loopback HTTP is used. The Worker can fetch only the issuer's in-memory public keys. The issuer enables human sign-in and MCP onboarding for the exact test resource. The SDK uses dynamic registration once, then reuses that public client ID with the sole callback `https://claude.ai/api/mcp/auth_callback`. No callback is followed to Claude. Dispatch has no registration endpoint.
+
+Success prints the manifest hash and a PASS line. Checks include consent denial, invalid PKCE, `offline_access`, token rotation and reuse refusal, missing or mismatched enrollment, four tools, one local admission, reconnect, idempotent retry, inspect, timeout and enrollment removal. The grant scopes are `dispatch:inventory:read`, `dispatch:message:read` and `dispatch:message:send`. No host or provider runs. See [authentication evidence and limits](../../docs/project/hosted-authentication.md#interactive-connector-proof) before planning an approved hosted proof.

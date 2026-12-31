@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
+import { deriveMcpToolName } from '@ontrails/core';
+
+import { authorizeClient } from './client.mjs';
+import { createLocalIssuer } from './issuer.mjs';
+import { startLocalWorker } from './worker.mjs';
+
+const resource = 'https://dispatch.example.test/mcp';
+const scopes = [
+  'dispatch:inventory:read',
+  'dispatch:message:read',
+  'dispatch:message:send',
+];
+const tool = (id) => deriveMcpToolName('dispatch-hosted', `hosted.${id}`);
+
+const connect = async (worker, token) => {
+  const client = new Client({ name: 'dispatch-reference', version: '1' });
+  const transport = new StreamableHTTPClientTransport(new URL(resource), {
+    fetch: (url, init) => worker.request(new Request(url, init)),
+    requestInit: { headers: { authorization: `Bearer ${token}` } },
+  });
+  await client.connect(transport);
+  return client;
+};
+
+const run = async (issuer, worker) => {
+  const client = await authorizeClient(issuer, worker, resource, scopes);
+  const refused = async (token) => {
+    const response = await worker.request(
+      new Request(resource, {
+        headers: { authorization: `Bearer ${token}` },
+      })
+    );
+    assert.equal(response.status, 401);
+    await response.body?.cancel();
+  };
+  await refused(client.access);
+  await worker.enroll([
+    { ...client.grant, grantId: 'machine', oauthSessionHash: undefined },
+  ]);
+  await refused(client.access);
+  await worker.enroll([
+    {
+      ...client.grant,
+      grantId: 'another-login',
+      oauthSessionHash: 'f'.repeat(64),
+    },
+  ]);
+  await refused(client.access);
+  await worker.enroll([client.grant]);
+  await worker.publish();
+  const initial = await connect(worker, client.access);
+  const payload = {
+    body: 'Synthetic connector check',
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    operationKey: crypto.randomUUID(),
+    targetId: 'recipient',
+  };
+  let id;
+  try {
+    const { tools } = await initial.listTools();
+    assert.deepEqual(
+      tools.map(({ name }) => name).toSorted(),
+      ['inventory.list', 'message.inspect', 'message.send', 'message.wait']
+        .map(tool)
+        .toSorted()
+    );
+    const list = await initial.callTool({
+      arguments: {},
+      name: tool('inventory.list'),
+    });
+    assert.deepEqual(
+      list.structuredContent.entries.map((entry) => entry.id),
+      [payload.targetId]
+    );
+    const self = await initial.callTool({
+      arguments: { ...payload, targetId: 'test-outbox' },
+      name: tool('message.send'),
+    });
+    assert.equal(self.isError, true);
+    const sent = await initial.callTool({
+      arguments: payload,
+      name: tool('message.send'),
+    });
+    ({ id } = sent.structuredContent.receipt);
+    assert.ok(id);
+  } finally {
+    await initial.close();
+  }
+  const refreshed = await client.refresh();
+  const resumed = await connect(worker, refreshed);
+  try {
+    for (const [operation, args] of [
+      ['send', payload],
+      ['inspect', { id }],
+      ['wait', { id, timeoutMs: 0 }],
+    ]) {
+      const result = await resumed.callTool({
+        arguments: args,
+        name: tool(`message.${operation}`),
+      });
+      assert.equal(result.structuredContent.receipt.id, id);
+      if (operation === 'wait') {
+        assert.equal(result.structuredContent.timedOut, true);
+      }
+    }
+  } finally {
+    await resumed.close();
+  }
+  await client.replay();
+  // Refresh reuse revokes the refresh family. Confirm the same signed access
+  // token works immediately before testing local enrollment removal.
+  const prior = await connect(worker, refreshed);
+  try {
+    const available = await prior.listTools();
+    assert.equal(available.tools.length, 4);
+  } finally {
+    await prior.close();
+  }
+  await worker.enroll([]);
+  await refused(refreshed);
+  await refused(client.access);
+  assert.ok(worker.contractHash());
+  console.log('Manifest SHA-256', worker.contractHash());
+  console.log(
+    'PASS local workerd / SDK connector: consent, denial, PKCE, four tools, grant checks, reconnect, rotation, reuse denial, removal'
+  );
+};
+
+const issuer = await createLocalIssuer({ resource, scopes });
+let worker;
+try {
+  worker = await startLocalWorker(issuer, resource);
+  await run(issuer, worker);
+} finally {
+  issuer.close();
+  await worker?.close();
+}
