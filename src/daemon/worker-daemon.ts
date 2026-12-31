@@ -4,6 +4,10 @@ import { join } from 'node:path';
 import { deliverCodexMessage } from '../delivery/codex.js';
 import type { CodexQueueSubmitter } from '../delivery/codex.js';
 import type { LifecycleWebhookEmitter } from '../events/webhooks.js';
+import {
+  captureLifecycleNotification,
+  initializeSubscriptions,
+} from '../events/notification-journal.js';
 import { dailyHookFiles } from '../ingress/daily-hook-files.js';
 import {
   canonicalHookSourceKey,
@@ -49,7 +53,7 @@ import { isBlockingNotificationType } from '../store/observations/records.js';
 import { ObservationStore } from '../store/observations/store.js';
 import { createArmedTeardownRetry } from './armed-teardown-retry.js';
 import { HumanDraftWaitGuard } from './draft-wait.js';
-import { createExitReports } from './exit-reports.js';
+import { createExitReports, ensureCursorTable } from './exit-reports.js';
 import { createHeldBackDeliveries } from './held-back-deliveries.js';
 import type { DeliveryTick } from './held-back-deliveries.js';
 import { createLaunchInventory } from './launch-inventory.js';
@@ -312,18 +316,6 @@ export const startWorkerDaemon = (
 
   const observeOnly = options.observeOnly === true;
 
-  const ensureCursorTable = (): void => {
-    database.run(`
-      CREATE TABLE IF NOT EXISTS worker_event_cursors (
-        host_id TEXT NOT NULL,
-        source TEXT NOT NULL,
-        last_cursor INTEGER NOT NULL CHECK(last_cursor >= 0),
-        updated_at TEXT NOT NULL,
-        PRIMARY KEY(host_id, source)
-      ) STRICT
-    `);
-  };
-
   const loadOrInitCursor = (
     source: 'observations' | 'replies',
     currentMax: number
@@ -374,7 +366,8 @@ export const startWorkerDaemon = (
   };
 
   if (!observeOnly) {
-    ensureCursorTable();
+    ensureCursorTable(database);
+    initializeSubscriptions(database);
   }
   const exitReports = observeOnly
     ? null
@@ -485,6 +478,7 @@ export const startWorkerDaemon = (
     claim?: () => boolean
   ): Promise<void> => {
     if (
+      !observeOnly ||
       cursorUpdate !== undefined ||
       claim !== undefined ||
       options.webhookEmitter !== undefined
@@ -494,6 +488,15 @@ export const startWorkerDaemon = (
         claimed = claim?.() ?? true;
         if (!claimed) {
           return;
+        }
+        if (!observeOnly) {
+          captureLifecycleNotification(
+            database,
+            event,
+            cursorUpdate?.source === 'observations'
+              ? cursorUpdate.value
+              : undefined
+          );
         }
         if (options.webhookEmitter !== undefined) {
           options.webhookEmitter.enqueue(event);
@@ -931,6 +934,7 @@ export const startWorkerDaemon = (
           detail: {
             exitCode: item.exitCode,
             idempotencyKey: item.idempotencyKey,
+            launchGeneration: item.generation,
             state: item.state,
             trigger,
           },

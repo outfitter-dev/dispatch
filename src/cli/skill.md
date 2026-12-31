@@ -27,6 +27,16 @@ An option such as `--idempotency-key` on the command line is `idempotencyKey` in
 - When a result is `unknown`, look at the current state before you try again. Do not assume that it failed.
 - Never put a token or another secret in a message.
 
+## Report a finished task
+
+If an operator gave you a notification subscription for this session, call completion once you have verified the requested outcome. Use the assigned subscription, source and run IDs and a short result that is safe for the enrolled thread. Use the same operation key for the same result. A turn ending, waiting for input or exiting does not establish completion.
+
+```sh
+dispatch session notify review-1 --action complete --source-id "$SOURCE" --operation-key review-pass --result "The review passed all checks." --json
+```
+
+Supply `--run-id` for a subscription scoped to a run. A firing records the event locally. Check delivery separately.
+
 ## Start a worker
 
 1. Run `dispatch doctor` once to check the setup, and `dispatch up` if the server is stopped.

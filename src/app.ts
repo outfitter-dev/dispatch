@@ -20,6 +20,7 @@ import { operatorMessagingTrails } from './trails/operator-messaging.js';
 import * as rexActivity from './trails/rex-activity.js';
 import * as rexBlockLifecycle from './trails/rex-block-lifecycle.js';
 import * as runtimeAdmin from './trails/runtime-admin.js';
+import * as sessionNotify from './trails/session-notify.js';
 import * as hostAdmin from './trails/host-admin.js';
 import * as systemStatus from './trails/system-status.js';
 import * as systemUpdate from './trails/system-update.js';
@@ -45,6 +46,7 @@ export const app = topo(
   antigravity,
   hostAdmin,
   runtimeAdmin,
+  sessionNotify,
   rexActivity,
   rexBlockLifecycle,
   codexStart,

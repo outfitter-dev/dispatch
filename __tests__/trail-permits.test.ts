@@ -45,6 +45,7 @@ const expectedScopes: Readonly<Record<string, string>> = {
   'runtime.workspace.ensure': dispatchScopes.runtime,
   'runtime.workspace.jump': dispatchScopes.runtime,
   'runtime.workspace.reconcile': dispatchScopes.runtime,
+  'session.notify': dispatchScopes.runtime,
   'system.status': dispatchScopes.read,
   'system.update': dispatchScopes.admin,
   'system.versions': dispatchScopes.read,

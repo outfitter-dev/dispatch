@@ -1,8 +1,13 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { deriveMcpToolName } from '@ontrails/core';
 
 import { registerAgent } from '../src/admin/store.js';
+import { enrollClaudeProjectTarget } from '../src/delivery/claude-project-targets.js';
 import {
   startOperatorMcpHttpServer,
   validateBindHostname,
@@ -339,6 +344,160 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
     } finally {
       await server.stop();
       identity.close();
+    }
+  });
+
+  test('persists session notifications through the real CLI and authenticated operator MCP', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dispatch-notify-surface-'));
+    const database = join(directory, 'dispatch.sqlite');
+    const identity = openIdentityStore(database).unwrap();
+    const host = identity.ensureHost({ name: 'notification-test' }).unwrap();
+    const source = registerAgent(identity, {
+      hostId: host.id,
+      nativeSessionId: WORKER_UUID,
+      profileKey: 'default',
+      provider: 'codex',
+    }).unwrap();
+    const target = enrollClaudeProjectTarget(identity, {
+      expectedGeneration: 0,
+      hostId: host.id,
+      nativeSessionId: 'session_0000000000000000000001',
+      operatorReference: 'synthetic/notification-test',
+      projectId: 'chan_0000000000000000000001',
+      role: 'thread',
+      threadId: 'cmsg_0000000000000000000001',
+    }).unwrap();
+    let closeServer: (() => Promise<void>) | undefined;
+    const show = { action: 'show', subscriptionId: 'test-watch' };
+    const complete = {
+      action: 'complete',
+      operationKey: 'review-one',
+      result: 'Review passed.',
+      sourceId: source.canonicalConversationId,
+      subscriptionId: 'test-watch',
+    };
+    const runCli = (input: object): unknown => {
+      const result = Bun.spawnSync(
+        [
+          process.execPath,
+          'bin/cli.ts',
+          'session',
+          'notify',
+          '--input-json',
+          JSON.stringify(input),
+          '--json',
+        ],
+        {
+          cwd: fileURLToPath(new URL('..', import.meta.url)),
+          env: {
+            DISPATCH_NEXT_DB: database,
+            DISPATCH_NO_UPDATE_CHECK: '1',
+            PATH: process.env.PATH,
+          },
+          stderr: 'pipe',
+          stdout: 'pipe',
+        }
+      );
+      expect(result.stderr.toString()).toBe('');
+      expect(result.success).toBe(true);
+      return JSON.parse(result.stdout.toString()) as unknown;
+    };
+    try {
+      const subscribed = runCli({
+        action: 'subscribe',
+        confirm: true,
+        name: 'Review',
+        sourceId: source.canonicalConversationId,
+        subscriptionId: 'test-watch',
+        targetId: target.conversationId,
+      });
+      expect(subscribed).toMatchObject({
+        fireCount: 0,
+        latest: null,
+        state: 'active',
+        subscriptionId: 'test-watch',
+      });
+      const server = startOperatorMcpHttpServer({
+        bearerToken: TEST_BEARER_TOKEN,
+        identity,
+        port: 0,
+      }).unwrap();
+      closeServer = () => server.stop();
+      const initialize = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'initialize',
+          params: {
+            capabilities: {},
+            clientInfo: { name: 'notification-test', version: '1' },
+            protocolVersion: '2025-03-26',
+          },
+        },
+        { bearerToken: TEST_BEARER_TOKEN }
+      );
+      expect(initialize.status).toBe(200);
+      expect(initialize.body.error).toBeUndefined();
+      let nextId = 2;
+      const call = async (input: object): Promise<unknown> => {
+        nextId += 1;
+        const response = await postMcpJsonRpc(
+          server.mcpUrl,
+          {
+            id: nextId,
+            jsonrpc: '2.0',
+            method: 'tools/call',
+            params: {
+              arguments: input,
+              name: 'dispatch_next_session_notify',
+            },
+          },
+          {
+            bearerToken: TEST_BEARER_TOKEN,
+            sessionId: initialize.sessionId ?? undefined,
+          }
+        );
+        expect(response.status).toBe(200);
+        expect(response.body.error).toBeUndefined();
+        const result = response.body.result as {
+          isError?: boolean;
+          structuredContent?: unknown;
+        };
+        expect(result.isError).not.toBe(true);
+        expect(result.structuredContent).toBeDefined();
+        return result.structuredContent;
+      };
+      const denied = await postMcpJsonRpc(server.mcpUrl, {
+        id: 2,
+        jsonrpc: '2.0',
+        method: 'tools/call',
+        params: {
+          arguments: complete,
+          name: 'dispatch_next_session_notify',
+        },
+      });
+      expect(denied.status).toBe(401);
+      expect(await call(show)).toEqual(runCli(show));
+      expect(await call(show)).toMatchObject({ fireCount: 0, state: 'active' });
+      const completed = await call(complete);
+      expect(completed).toMatchObject({
+        fireCount: 1,
+        latest: {
+          correlationId: expect.any(String),
+          result: 'Review passed.',
+          signal: 'session.completed',
+        },
+        state: 'fired',
+        subscriptionId: 'test-watch',
+      });
+      expect(await call(show)).toEqual(runCli(show));
+      expect(runCli(complete)).toEqual(completed);
+      expect(await call(show)).toMatchObject({ fireCount: 1, state: 'fired' });
+    } finally {
+      await closeServer?.();
+      identity.close();
+      rmSync(directory, { force: true, recursive: true });
     }
   });
 

@@ -43,6 +43,7 @@ Start with [Project status](status.md), then use:
 - [Durable correspondence](messaging.md) for addressed inboxes, actor-bound MCP,
   explicit read/reply/ACK facts, and operator reconciliation.
 - [Claude Project delivery](claude-project-delivery.md) for explicit cloud-thread enrollment, native submissions, and coordinator relink holds.
+- [Session notifications](session-notifications.md) for local subscriptions, explicit completion and recovery across worker restarts.
 - [Native provider delivery](native-delivery.md) for the CLI-only Codex/Claude
   exact-target contracts, receipt semantics, retry holds, and proof boundary.
 - [Local ACP and first-class Antigravity](acp-antigravity.md) for the shared client and provider delivery plan.

@@ -5,12 +5,42 @@ import type { ManagedReconciliation } from '../runtime/managed-reconcile.js';
 
 const BASELINE_SOURCE = 'exit-reports';
 
+export const ensureCursorTable = (database: Database): void => {
+  database.run(`
+    CREATE TABLE IF NOT EXISTS worker_event_cursors (
+      host_id TEXT NOT NULL,
+      source TEXT NOT NULL,
+      last_cursor INTEGER NOT NULL CHECK(last_cursor >= 0),
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY(host_id, source)
+    ) STRICT
+  `);
+};
+
 const tableExists = (database: Database, name: string): boolean =>
   database
     .query<{ present: number }, [string]>(
       "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?"
     )
     .get(name) !== null;
+
+/** An unreported exit can predate a new subscription even when the worker is down. */
+export const lastClosedGeneration = (
+  database: Database,
+  hostId: string,
+  conversationId: string
+): number => {
+  if (!tableExists(database, 'managed_rex_launches')) {
+    return 0;
+  }
+  return (
+    database
+      .query<{ generation: number | null }, [string, string]>(
+        "SELECT max(generation) AS generation FROM managed_rex_launches WHERE host_id=? AND conversation_id=? AND state='closed'"
+      )
+      .get(hostId, conversationId)?.generation ?? 0
+  );
+};
 
 /** A closed launch with the block it ran in, from the launch's own record. */
 export type ClosedLaunch = ManagedReconciliation &

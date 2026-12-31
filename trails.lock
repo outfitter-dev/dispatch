@@ -1,6 +1,6 @@
 {
   "scope": {"app":"dispatch-next"},
-  "summary": {"entities":0,"resources":5,"signals":0,"trails":39},
+  "summary": {"entities":0,"resources":5,"signals":0,"trails":40},
   "topoGraph": {
     "activationGraph": {"edgeCount":0,"edges":[],"sourceCount":0,"sourceKeys":[],"trailIds":[]},
     "activationSources": {},
@@ -2333,6 +2333,61 @@
         "resources": ["provider.archive","store.identity"],
         "surfaces": []
       },
+      {
+        "allowedSurfaces": ["cli","mcp"],
+        "cli": {"path":["session","notify"],"routes":[{"kind":"canonical","path":["session","notify"],"source":"derived","target":"session.notify"}]},
+        "description": "Subscribe a local session to notify an enrolled Claude Project thread, report explicit completion, show status or cancel. A stopped turn alone does not complete a task.",
+        "exampleCount": 0,
+        "id": "session.notify",
+        "input": {
+          "properties": {
+            "action": {"enum":["subscribe","show","cancel","complete"],"type":"string"},
+            "confirm": {"type":"boolean"},
+            "links": {"items":{"type":"string"},"type":"array"},
+            "name": {"description":"Short public session name","type":"string"},
+            "operationKey": {"description":"Stable completion key. Reuse only when replaying the same result.","type":"string"},
+            "repeat": {"type":"boolean"},
+            "result": {"type":"string"},
+            "runId": {"description":"Restrict to an exact run correlation or managed launch key. Unattributed events do not match.","type":"string"},
+            "signals": {"items":{"enum":["session.completed","session.blocked","session.exited","session.turn_stopped"],"type":"string"},"type":"array"},
+            "sourceId": {"description":"Canonical Dispatch session ID","type":"string"},
+            "subscriptionId": {"description":"A stable local name for this subscription. Reuse it only for the same request.","type":"string"},
+            "targetId": {"description":"Canonical ID of the enrolled Claude Project thread","type":"string"}
+          },
+          "required": ["action","subscriptionId"],
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "fireCount": {"type":"number"},
+            "latest": {
+              "anyOf": [
+                {
+                  "properties": {"correlationId":{"type":"string"},"links":{"items":{"type":"string"},"type":"array"},"occurredAt":{"type":"string"},"result":{"type":"string"},"signal":{"enum":["session.completed","session.blocked","session.exited","session.turn_stopped"],"type":"string"}},
+                  "required": ["correlationId","links","occurredAt","result","signal"],
+                  "type": "object"
+                },
+                {"type":"null"}
+              ]
+            },
+            "links": {"default":[],"items":{"type":"string"},"type":"array"},
+            "name": {"description":"Short public session name","type":"string"},
+            "repeat": {"default":false,"type":"boolean"},
+            "runId": {"type":"string"},
+            "signals": {"default":["session.completed","session.blocked","session.exited"],"items":{"enum":["session.completed","session.blocked","session.exited","session.turn_stopped"],"type":"string"},"type":"array"},
+            "sourceId": {"description":"Canonical Dispatch session ID","type":"string"},
+            "state": {"enum":["active","cancelled","fired"],"type":"string"},
+            "subscriptionId": {"description":"A stable local name for this subscription. Reuse it only for the same request.","type":"string"},
+            "targetId": {"description":"Canonical ID of the enrolled Claude Project thread","type":"string"}
+          },
+          "required": ["subscriptionId","name","sourceId","targetId","fireCount","latest","state"],
+          "type": "object"
+        },
+        "permit": {"scopes":["dispatch:local:runtime"]},
+        "resources": ["store.identity"],
+        "surfaces": []
+      },
       {"exampleCount":0,"healthcheck":true,"id":"store.identity","kind":"resource","surfaces":[]},
       {
         "cli": {"path":["system","status"],"routes":[{"kind":"canonical","path":["system","status"],"source":"derived","target":"system.status"}]},
@@ -3604,6 +3659,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "ac75a5df8e55c68c5be8768b22aa40192d756c9e4069b31399c5dd5f3b229113",
+  "topoGraphHash": "d88b04af811a4eddf6ba62317efc84291d4a7ed93059e1f25d5e01f21bb08417",
   "version": 5
 }
