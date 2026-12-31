@@ -20,8 +20,8 @@ const unwrapResponse = (
   payload: unknown
 ) => {
   if (!response.ok) {
-    // Only a relay refusal can settle a restored claim. A proxy error
-    // or damaged reply cannot prove that a provider attempt never ran.
+    // Only an explicit relay refusal can deny a claim. A proxy error
+    // or damaged reply leaves its status unresolved.
     const refused =
       response.status === 409 &&
       z

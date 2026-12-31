@@ -11,6 +11,7 @@ import { hostServerFrameSchema } from '../src/hosted/host-wire.js';
 import type { HostedCorrespondenceEnvelope } from '../src/hosted/correspondence-types.js';
 import type { HostSession } from '../src/hosted/host-auth.js';
 import type { HostAdmission } from '../src/hosted/host-queue.js';
+import { relayFixture, station } from './hosted-relay-fixture.js';
 
 const wait = async (predicate: () => boolean) => {
   const deadline = Date.now() + 5000;
@@ -345,6 +346,46 @@ test('a replayed resume delivers acknowledged operations again and then continue
   }
 });
 
+test('an unreadable receipt cannot turn a spent claim into a final refusal', async () => {
+  const f = relayFixture();
+  try {
+    const peer = f.connect();
+    await peer.resume();
+    const { id, target } = f.request('before-restore');
+    const saved = f.mailbox.reserve(station, id, target);
+    f.mailbox.claimSubmission(station, id, 'earlier');
+    const probe = () =>
+      f.relay.fetch(
+        new Request(new URL('claim', f.url), {
+          body: JSON.stringify({
+            claimant: 'restored',
+            operationId: id,
+            probe: true,
+          }),
+          headers: peer.headers,
+          method: 'POST',
+        })
+      );
+    f.database.run(
+      "UPDATE hosted_correspondence SET receipt=json_remove(receipt, '$.body') WHERE id=?",
+      [id]
+    );
+    const pending = await probe();
+    expect(pending.status).toBe(503);
+    f.database.run('UPDATE hosted_correspondence SET receipt=? WHERE id=?', [
+      JSON.stringify(saved),
+      id,
+    ]);
+    const recovered = await probe();
+    expect(recovered.status).toBe(200);
+    expect(await recovered.json()).toEqual({
+      result: { claimed: false, providerReceipt: null },
+    });
+  } finally {
+    f.database.close();
+  }
+});
+
 test('a claim is refused for good only when the operation itself is refused', async () => {
   const database = new Database(':memory:');
   const host = { hostId: 'studio', incarnation: 'first', tenantId: 'tenant' };
@@ -386,10 +427,12 @@ test('a claim is refused for good only when the operation itself is refused', as
       version: 2,
     })
   );
-  const claim = async () => {
+  const claim = async (
+    body = JSON.stringify({ claimant: 'process', operationId: 'missing' })
+  ) => {
     const response = await relay.fetch(
       new Request('http://localhost/hosts/studio/claim', {
-        body: JSON.stringify({ claimant: 'process', operationId: 'missing' }),
+        body,
         headers: { 'x-dispatch-host-lease': welcome.lease },
         method: 'POST',
       })
@@ -398,6 +441,8 @@ test('a claim is refused for good only when the operation itself is refused', as
   };
   try {
     expect(await claim()).toBe(409);
+    expect(await claim('{')).toBe(503);
+    expect(await claim('{}')).toBe(503);
     current = false;
     expect(await claim()).toBe(503);
     current = true;

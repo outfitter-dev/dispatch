@@ -37,9 +37,7 @@ const claimRefusals = new Set([
 ]);
 const isFinalRefusal = (method: string, error: unknown) =>
   method !== 'claim' ||
-  // A bad request or an unreadable stored record stays that way.
-  error instanceof z.ZodError ||
-  error instanceof SyntaxError ||
+  // A parse failure says nothing about whether the claim was spent.
   (error instanceof Error && claimRefusals.has(error.message));
 const refusal = (method: string, error: unknown) => {
   if (
