@@ -16,6 +16,14 @@ The guarantee covers whole transactional data-object snapshots with a current in
 
 `bun --no-env-file fixtures/quiet-staging/proof/restore.mjs` exercises pinned workerd with disposable local storage and no allowed outbound service. It starts clean, enrolls and revokes a synthetic grant, combines only the old data object with the current witness, and tests refusal of reads, writes, reinitialization and damaged table or singleton state. Real Durable Object point-in-time recovery, resource consumption in a deployed account and operational re-enrollment remain untested.
 
+## Station continuity
+
+The launcher binds an independent local checkpoint to the gateway origin, tenant, host, incarnation and identity file. First enrollment refuses a prior directory sequence or admission for this incarnation. A clean start consumes a sealed checkpoint before recovery or opening a connection. The running process rechecks the claim and file identities as it accepts work. Shutdown must still own those files before sealing. Removing, linking or replacing a file can leave the checkpoint active and requires operator investigation.
+
+Use the [operator procedure](hosted-host-transport.md#studio-launcher) to disable ingress even if the host is offline. The local switch survives restarts. A disabled station can still use its own local inbox. Reconciliation and old receipts stay scoped to the old incarnation. An unresolved earlier attempt blocks its recipient across incarnations in the same ledger.
+
+A simultaneous restore of the station and its independent control, a copied credential presented outside this launcher or a selective change to individual ledger rows is outside this guarantee. Never copy these files together. A missing attempt cannot be reconstructed from a new incarnation. Isolate all copies and preserve evidence before separately authorizing revocation and replacement.
+
 ## Message lifetime
 
 The caller chooses a fixed UTC deadline no more than 24 hours after admission. A retry must use the same operation key, content, destination and deadline. Renewing a login does not transfer ownership. The logical sender, tenant, grant, actor and frozen origin binding must still match. A change to the request under that key conflicts.
@@ -53,6 +61,7 @@ An authorized operator can use the internal host queue's `events(afterOperationI
 Run these with synthetic data in the linked checkout using Bun 1.4.2.
 
 ```sh
+bun --no-env-file test __tests__/hosted-station*.test.ts __tests__/hosted-directory-lease.test.ts __tests__/hosted-directory-source.test.ts
 bun test __tests__/hosted-retention*.test.ts __tests__/hosted-quotas.test.ts __tests__/hosted-queued-revocation.test.ts __tests__/quiet-mcp.test.ts
 ```
 

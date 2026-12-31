@@ -53,6 +53,23 @@ test('source exports only explicitly granted current managed routes and persists
     source.enroll({ ...grant, expectedGeneration: 2 });
     const first = source.publish(1000);
     expect(first.entries).toHaveLength(1);
+    const replacement = createStudioDirectorySource(identity, {
+      ...config,
+      incarnation: 'replacement',
+    });
+    expect(replacement.publish(1001).entries).toEqual([]);
+    replacement.enroll({ ...grant, expectedGeneration: 2 });
+    const renewed = replacement.publish(1002);
+    expect(renewed.entries[0]?.routeFingerprint).not.toBe(
+      first.entries[0]?.routeFingerprint
+    );
+    replacement.revoke({
+      actorId: grant.actorId,
+      conversationId: grant.conversationId,
+      grantId: grant.grantId,
+      operatorReference: 'revoke-replacement',
+    });
+    expect(replacement.publish(1003).entries).toEqual([]);
     expect(JSON.stringify(first)).not.toContain('native-private');
     const [route] = first.entries;
     if (!route) {

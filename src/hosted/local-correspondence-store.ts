@@ -42,14 +42,13 @@ export const createLocalCorrespondenceStore = (
   const find = database.query<LocalCorrespondenceRow, [string, string]>(
     `SELECT *,rowid AS ordinal, (${retired}) AS payload_retired FROM hosted_local_correspondence WHERE scope=? AND operation_id=?`
   );
-  const uncertain = database.query<
-    { operation_id: string },
-    [string, string, number]
-  >(
+  const uncertain = database.query<{ operation_id: string }, [string, number]>(
+    // A replacement cannot read earlier operations. It must still respect
+    // uncertain native delivery to the same local recipient.
     // Resolve the conversation barrier from exact local evidence, never by
     // rewriting the historical provider receipt or making its attempt retryable.
     `SELECT h.operation_id FROM hosted_local_correspondence h
-     WHERE h.scope=? AND h.recipient_id=? AND h.rowid<?
+     WHERE h.recipient_id=? AND h.rowid<?
        AND (h.state='submitting' OR json_extract(h.receipt,'$.state')='unknown')
        AND NOT EXISTS (
          SELECT 1 FROM inbox_message_facts fact
@@ -81,7 +80,7 @@ export const createLocalCorrespondenceStore = (
   const hasEarlierUncertain = (
     recipientId: string,
     before = Number.MAX_SAFE_INTEGER
-  ) => uncertain.get(scope, recipientId, before) !== null;
+  ) => uncertain.get(recipientId, before) !== null;
   /** Whether earlier uncertain work for the same recipient blocks this work. */
   const blocked = (id: string) => {
     const row = find.get(scope, id);

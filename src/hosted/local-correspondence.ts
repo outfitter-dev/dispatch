@@ -42,6 +42,11 @@ export const createLocalCorrespondenceHost = (
   const scope = hostScope(options.host);
   const store = createLocalCorrespondenceStore(database, scope);
   const authority = createLocalCorrespondenceAuthority(options);
+  const assertIngress = () => {
+    if (!options.ingressEnabled()) {
+      throw new Error('host_unavailable');
+    }
+  };
   const key = (id: string) =>
     createHash('sha256')
       .update(JSON.stringify([scope, id]))
@@ -156,6 +161,7 @@ export const createLocalCorrespondenceHost = (
     envelope: HostedCorrespondenceEnvelope,
     row: LocalCorrespondenceRow
   ) => {
+    assertIngress();
     await options.gateway.authorize(envelope.receipt.id);
     const verified = authority(envelope);
     if (
@@ -482,6 +488,7 @@ export const createLocalCorrespondenceHost = (
       rows = store.list(cursor);
     }
     for (const row of rows) {
+      assertIngress();
       cursor = row.ordinal;
       if (waiting.get(row.recipient_id) === row.ordinal) {
         waiting.delete(row.recipient_id);
@@ -492,6 +499,7 @@ export const createLocalCorrespondenceHost = (
         } else if (row.state === 'submitting' && row.receipt === null) {
           await settleInterrupted(row);
         }
+        assertIngress();
         const current = store.find(row.operation_id);
         if (current) {
           await upload(current);
@@ -513,6 +521,7 @@ export const createLocalCorrespondenceHost = (
   };
   return {
     async admit(input: HostedCorrespondenceEnvelope): Promise<HostAdmission> {
+      assertIngress();
       const envelope = hostedCorrespondenceEnvelopeSchema.parse(input);
       const existing = prior(envelope);
       if (existing) {
@@ -564,6 +573,7 @@ export const createLocalCorrespondenceHost = (
       }
     },
     async flush() {
+      assertIngress();
       if (flushing) {
         await flushing;
         return;
@@ -595,6 +605,7 @@ export const createLocalCorrespondenceHost = (
     },
     /** Settle prior work after revocation without receiving or admitting a new payload. */
     async reconcile(id: string, digest: string) {
+      assertIngress();
       const row = store.find(id);
       if (!row) {
         return null;

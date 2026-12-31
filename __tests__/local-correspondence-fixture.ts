@@ -116,6 +116,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     duringAuthorization: null as (() => void) | null,
     duringNative: null as (() => void) | null,
     hostClock: 0,
+    ingressEnabled: () => true as boolean,
     nativeCalls: 0,
     nativeThrowRemaining: 0,
     nativeThrows: false,
@@ -210,6 +211,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       host,
       identity,
       inbox,
+      ingressEnabled: () => controls.ingressEnabled(),
       now: () => now() + controls.hostClock,
       resolveSender(envelope) {
         const label = envelope.actorId === 'actor-A' ? 'A' : 'B';
@@ -331,6 +333,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       return remote.purgeExpired();
     },
     gateway,
+    host,
     get identity() {
       return identity;
     },

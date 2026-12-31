@@ -1,0 +1,61 @@
+import { createStationControl } from '../../src/hosted/station-control.js';
+import {
+  openPrivateDatabase,
+  openStationIdentity,
+  readConfiguration,
+} from './configuration.js';
+
+const main = async () => {
+  const [command, ...extra] = process.argv.slice(2);
+  if (
+    !command ||
+    !['enroll', 'enable', 'disable', 'status'].includes(command) ||
+    extra.length
+  ) {
+    throw new Error('invalid_command');
+  }
+  const config = readConfiguration();
+  if (command === 'enroll') {
+    const identity = openStationIdentity(config.identityPath);
+    try {
+      if (!identity.hasHost(config.host.host.hostId)) {
+        throw new Error('host_unavailable');
+      }
+      const external = openPrivateDatabase(config.controlPath, true);
+      try {
+        const station = createStationControl(external, config.host);
+        await station.enroll(identity.databaseConnection());
+        console.log(JSON.stringify(station.status()));
+      } finally {
+        external.close();
+      }
+    } finally {
+      identity.close();
+    }
+    return;
+  }
+  const db = openPrivateDatabase(config.controlPath);
+  try {
+    const control = createStationControl(db, config.host);
+    if (command === 'enable') {
+      control.enable();
+    } else if (command === 'disable') {
+      control.disable();
+    }
+    const status = control.status();
+    if (status.ingress === 'unavailable') {
+      throw new Error('invalid_control');
+    }
+    console.log(JSON.stringify(status));
+  } finally {
+    db.close();
+  }
+};
+try {
+  await main();
+} catch {
+  console.error(
+    'Station control refused. Check the command, private configuration, enrollment and checkpoint.'
+  );
+  process.exitCode = 1;
+}
