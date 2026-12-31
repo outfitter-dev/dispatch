@@ -81,7 +81,7 @@ const reserve = (
   ) {
     return Result.err(new ConflictError('Claude thread enrollment changed'));
   }
-  // Revalidate stored fields before crossing the provider boundary. Only
+  // Revalidate stored fields before submitting to the provider. Only
   // explicit public fields enter the message, never hook metadata or run keys.
   const request = notifyRequest.safeParse(storedJson(job.request));
   const event = firingSchema.safeParse(storedJson(job.payload));

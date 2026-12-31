@@ -424,7 +424,7 @@ export const startWorkerDaemon = (
         });
       } catch {
         // A failed DB transaction leaves the same durable key pending.
-        // Only a reserved attempt can ever cross the provider boundary.
+        // Only a reserved attempt can be submitted to the provider.
       } finally {
         notificationInFlight = null;
       }
