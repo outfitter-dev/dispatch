@@ -25,7 +25,9 @@ import * as sessionNotify from './trails/session-notify.js';
 import * as hostAdmin from './trails/host-admin.js';
 import * as systemStatus from './trails/system-status.js';
 import * as systemUpdate from './trails/system-update.js';
+import * as systemUsage from './trails/system-usage.js';
 import * as systemVersions from './trails/system-versions.js';
+import { usageReaderResource } from './usage/reader.js';
 import { agentRestartResource } from './runtime/rex-agent-restart.js';
 import { cliVersionsResource } from './versions/inventory.js';
 import { cliUpdaterResource } from './versions/updater.js';
@@ -34,8 +36,14 @@ export const app = topo(
   'dispatch-next',
   systemStatus,
   systemUpdate,
+  systemUsage,
   systemVersions,
-  { agentRestartResource, cliUpdaterResource, cliVersionsResource },
+  {
+    agentRestartResource,
+    cliUpdaterResource,
+    cliVersionsResource,
+    usageReaderResource,
+  },
   identityResources,
   providerArchiveResources,
   agentRead,
@@ -87,6 +95,7 @@ export const trailsOverlays = [
       tail: 'runtime.agent.output',
       unarchive: 'agent.unarchive',
       update: 'system.update',
+      usage: 'system.usage',
       versions: 'system.versions',
       watch: 'event.wait',
     },

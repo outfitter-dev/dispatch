@@ -13,6 +13,7 @@ export const mcpTrailAllowlist = [
  */
 export const operatorHttpMcpAllowlist = [
   'system.status',
+  'system.usage',
   'agent.list',
   'agent.show',
   'event.list',

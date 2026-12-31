@@ -37,6 +37,10 @@ dispatch session notify review-1 --action complete --source-id "$SOURCE" --opera
 
 Supply `--run-id` for a subscription scoped to a run. A firing records the event locally. Check delivery separately.
 
+## Check remaining usage
+
+Before handing off work, use `dispatch usage --json` or `dispatch usage --provider codex --json`. Operator MCP exposes the same report as `dispatch_next_system_usage`. This reads existing local observations for the selected profile. Check `partial`, each window's `status`, `observedAt` and `resetsAt`. Only a fresh window has a current `remainingPercent`. Missing data gives no basis for assuming capacity.
+
 ## Start a worker
 
 1. Run `dispatch doctor` once to check the setup, and `dispatch up` if the server is stopped.

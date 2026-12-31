@@ -50,6 +50,7 @@ const expectedScopes: Readonly<Record<string, string>> = {
   'session.notify': dispatchScopes.runtime,
   'system.status': dispatchScopes.read,
   'system.update': dispatchScopes.admin,
+  'system.usage': dispatchScopes.read,
   'system.versions': dispatchScopes.read,
 };
 

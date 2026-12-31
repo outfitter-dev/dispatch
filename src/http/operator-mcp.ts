@@ -10,6 +10,7 @@ import { operatorHttpMcpAllowlist } from '../mcp-boundary.js';
 import { localOperatorPermit } from '../permits.js';
 import { identityStoreResource } from '../services/identity.js';
 import type { IdentityStore } from '../store/identity/store.js';
+import { usageReader, usageReaderResource } from '../usage/reader.js';
 import {
   DEFAULT_OPERATOR_MCP_HOST,
   DEFAULT_OPERATOR_MCP_PORT,
@@ -33,6 +34,7 @@ export type OperatorMcpHttpOptions = Readonly<{
   hostId?: string;
   hostname?: string;
   identity: IdentityStore;
+  usageEnv?: Readonly<Record<string, string | undefined>>;
   instanceId?: string;
   port?: number;
   tls?: Readonly<{ cert: string; key: string }>;
@@ -247,6 +249,7 @@ export const startOperatorMcpHttpServer = (
     },
     resources: {
       [identityStoreResource.id]: options.identity,
+      [usageReaderResource.id]: usageReader(options.usageEnv ?? {}),
     },
   });
 

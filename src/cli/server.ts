@@ -532,6 +532,7 @@ const startForegroundServer = async (
       instanceId,
       port: cfg.port,
       tls: readTlsConfig(env),
+      usageEnv: env,
     }).unwrap();
 
     const approvedList = parseCsvList(env.DISPATCH_AUTO_DELIVERY_SENDERS);
