@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { ConflictError, Result, ValidationError } from '@ontrails/core';
 
+import { readAgentTurn } from '../src/runtime/agent-turn.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
 import type {
   IdentityIdKind,
@@ -567,6 +568,7 @@ describe('observation journal and projection', () => {
     const endedProjection = observations
       .getProjection(ended.conversationId)
       .unwrap();
+    expect(endedProjection.completion.state).toBe('exited');
     expect(endedProjection).toMatchObject({
       activity: {
         capturedAt: activity.capturedAt,
@@ -640,6 +642,12 @@ describe('observation journal and projection', () => {
       .getProjection(activity.conversationId)
       .unwrap();
     expect(lateProjection.activity.state).toBe('working');
+    expect(
+      readAgentTurn(observations, activity.conversationId, {
+        blockId: null,
+        states: null,
+      })
+    ).toEqual({ activity: 'working', ended: false });
     expect(lateProjection.presence).toMatchObject({
       capturedAt: '2026-10-26T22:00:09.000Z',
       lastKnownState: 'absent',
@@ -668,6 +676,51 @@ describe('observation journal and projection', () => {
     });
     identity.close();
   });
+
+  test.each([
+    ['PreToolUse', 'working'],
+    ['Interrupt', 'interrupted'],
+    ['Notification', 'blocked'],
+  ] as const)(
+    'respects %s recorded after a same-time SessionEnd',
+    (event, state) => {
+      const { identity, observations, host } = setup();
+      try {
+        const provider = event === 'Notification' ? 'claude' : 'codex';
+        const key: NativeKey = { ...nativeKey(host.id), provider };
+        const time = '2026-10-26T22:00:00.000Z';
+        const record = (name: string) =>
+          observations
+            .recordNativeObservation({
+              envelope: envelope(name, time, {
+                source: provider,
+                ...(name === 'Notification'
+                  ? { notification_type: 'permission_prompt' }
+                  : {}),
+              }),
+              nativeKey: key,
+            })
+            .unwrap();
+        record('SessionEnd');
+        const { conversationId } = record(event);
+        if (conversationId === null) {
+          throw new Error('Expected a registered conversation');
+        }
+        const live = { blockId: null, states: null };
+        expect(readAgentTurn(observations, conversationId, live)).toEqual({
+          activity: state,
+          ended: false,
+        });
+        record('SessionEnd');
+        expect(readAgentTurn(observations, conversationId, live)).toEqual({
+          activity: 'exited',
+          ended: true,
+        });
+      } finally {
+        identity.close();
+      }
+    }
+  );
 
   test('rolls identity, event, projection, receipt, and cursor back on a cursor fault', () => {
     const { identity, observations, host } = setup();

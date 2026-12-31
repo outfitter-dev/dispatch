@@ -194,9 +194,6 @@ const computeCompletionState = (input: {
   if (input.degraded || input.stale) {
     return 'unknown';
   }
-  if (input.presenceState === 'absent') {
-    return 'exited';
-  }
   if (
     input.attentionState === 'observed' &&
     input.attentionNewerThanActivity &&
@@ -209,6 +206,11 @@ const computeCompletionState = (input: {
   }
   if (input.activityState === 'interrupted') {
     return 'interrupted';
+  }
+  // A newer lifecycle event already masks older activity and attention.
+  // A delayed SessionEnd must not make a newer active turn safe to stop.
+  if (input.presenceState === 'absent') {
+    return 'exited';
   }
   if (input.completionSeq > input.lastSeenCompletionSeq) {
     return 'done';
