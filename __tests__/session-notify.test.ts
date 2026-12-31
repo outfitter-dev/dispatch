@@ -177,3 +177,21 @@ test('a run-scoped completion needs the exact run even on the correct session', 
     state: 'fired',
   });
 });
+
+test('dry-run cannot persist a completion or arm a later delivery', async () => {
+  const { identity, subscribe, notify, refused, complete, subscriptionId } =
+    fixture();
+  const preview = (input: Record<string, unknown>) =>
+    executeTrail(sessionNotify, input, {
+      ctx: { permit: operatorPermit },
+      dryRun: true,
+      resources: { [identityStoreResource.id]: identity },
+    });
+  const unchanged = await preview(subscribe);
+  expect(unchanged.isErr()).toBe(true);
+  expect(await refused({ action: 'show', subscriptionId })).toBe(true);
+  const active = await notify(subscribe);
+  const simulated = await preview(complete);
+  expect(simulated.isErr()).toBe(true);
+  expect(await notify({ action: 'show', subscriptionId })).toEqual(active);
+});

@@ -14,6 +14,13 @@ export const sessionNotify = trail('session.notify', {
   description:
     'Subscribe a local session to notify an enrolled Claude Project thread, report explicit completion, show status or cancel. A stopped turn alone does not complete a task.',
   implementation: (input, context) => {
+    if (context.dryRun && input.action !== 'show') {
+      return Result.err(
+        new ValidationError(
+          'Session notifications cannot be changed in dry-run mode. Use show to inspect a subscription.'
+        )
+      );
+    }
     const parsed = notifyRequest.safeParse(input);
     if (!parsed.success) {
       return Result.err(
