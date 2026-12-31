@@ -92,6 +92,10 @@ Proposed rollout requires an independent decision at each step.
 
 On identity drift, an unexpected grant, an unknown submission, a lost checkpoint or a cost breach, halt new remote admissions and disable station ingress. Preserve both sides of the ledger. Drain known uploads only under verified authority. Reconcile held attempts without replay, retain independent local use and obtain a separate cleanup decision. Never roll the witness back with the data object.
 
+## Synthetic role scripts
+
+The [DIS-181 scripts](../../fixtures/hosted-correspondence/faults/README.md) exercise the Mini and Studio roles separately with in-process fixtures. They record scoped receipts and the last proven step for each fault. They have no live mode. Keep the actual two-host gate separate.
+
 ## Local checks
 
 Run these with synthetic data in the linked checkout using Bun 1.4.2.
