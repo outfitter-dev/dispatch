@@ -306,14 +306,17 @@ export const createLocalCorrespondenceHost = (
   const settleInterrupted = async (row: LocalCorrespondenceRow) => {
     // This ledger may be a copy from before the result reached the gateway.
     const claim = await askClaim(row, true);
-    const recorded = claim?.providerReceipt;
+    if (!claim) {
+      // Refusing this probe cannot establish a prior invocation's outcome.
+      throw new Error('recovery_pending');
+    }
     if (
-      recorded ||
-      (claim?.claimed === false && claim.expiration !== 'unclaimed')
+      claim.providerReceipt ||
+      (!claim.claimed && claim.expiration !== 'unclaimed')
     ) {
       // A backup can predate the native invocation even though the gateway
       // spent the claim. A lost or expired result cannot prove rejection.
-      adoptEarlierSubmission.immediate(row, recorded ?? null);
+      adoptEarlierSubmission.immediate(row, claim.providerReceipt);
     } else {
       store.receipt(row.operation_id, JSON.stringify(recoveredReceipt(row)));
     }

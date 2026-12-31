@@ -1,7 +1,12 @@
 import type { HostedCorrespondenceEnvelope } from './correspondence-types.js';
 import type { createHostGateway } from './host-gateway.js';
 import type { HostAdmission } from './host-queue.js';
-import { HOST_WIRE_LIMIT, hostServerFrameSchema } from './host-wire.js';
+import { hostDeadline, reconnectDelay } from './host-liveness.js';
+import {
+  HOST_PING_MS,
+  HOST_WIRE_LIMIT,
+  hostServerFrameSchema,
+} from './host-wire.js';
 import type { HostClientFrame } from './host-wire.js';
 
 const HostWebSocket = WebSocket as unknown as new (
@@ -11,7 +16,10 @@ const HostWebSocket = WebSocket as unknown as new (
 
 /** The local consumer commits a durable outcome before this client emits its transport ACK. */
 export const startCorrespondenceHost = (options: {
-  gateway: ReturnType<typeof createHostGateway>;
+  gateway: Pick<
+    ReturnType<typeof createHostGateway>,
+    'bindLease' | 'socketUrl' | 'token'
+  >;
   local: {
     admit: (envelope: HostedCorrespondenceEnvelope) => Promise<HostAdmission>;
     flush: () => Promise<void>;
@@ -20,172 +28,261 @@ export const startCorrespondenceHost = (options: {
       digest: string
     ) => Promise<HostAdmission | null>;
   };
+  now?: () => number;
+  /** Publish the current directory under the lease before pending deliveries begin. */
+  publish: () => Promise<void>;
   /** Ask once for every operation again, after the gateway was restored. */
   replay?: boolean;
 }) => {
+  const clock = options.now ?? Date.now;
+  const initial = Promise.withResolvers<null>();
   let stopped = false;
   let replay = options.replay === true;
-  let state = 'connecting';
-  let socket: WebSocket | undefined;
+  let state: 'connecting' | 'connected' | 'unavailable' | 'held' | 'stopped' =
+    'connecting';
+  let socket: { ws: WebSocket; finish: (hold: boolean) => void } | undefined;
   let generation: number | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
+  let deadline = 0;
+  let nextPing = 0;
+  let nextPublication = 0;
+  let refreshing: Promise<void> | undefined;
+  let lastSeenAt: number | null = null;
+  let nextAttemptAt: number | null = null;
   let processing = Promise.resolve();
   let flushing: Promise<void> | undefined;
-  const send = (current: WebSocket, frame: HostClientFrame) => {
-    if (stopped || current !== socket || current.readyState !== 1) {
+  const current = (ws: WebSocket) => !stopped && ws === socket?.ws;
+  const disconnect = (ws: WebSocket, hold: boolean) => {
+    if (!current(ws)) {
+      return;
+    }
+    socket?.finish(hold);
+    ws.close(hold ? 1008 : 1011, 'Host unavailable');
+  };
+  // A suspended machine can resume between a queued frame and the timer.
+  const live = (ws: WebSocket) => {
+    if (!current(ws)) {
+      return false;
+    }
+    if (clock() < deadline) {
+      return true;
+    }
+    disconnect(ws, false);
+    return false;
+  };
+  const publish = async (ws: WebSocket) => {
+    if (!live(ws)) {
+      return;
+    }
+    try {
+      await options.publish();
+      if (live(ws)) {
+        nextPublication = clock() + 60_000;
+      }
+    } catch (error) {
+      disconnect(
+        ws,
+        error instanceof SyntaxError ||
+          (error instanceof Error &&
+            [
+              'host_unavailable',
+              'host_request_rejected',
+              'directory_ack_mismatch',
+              'empty_request',
+              'request_too_large',
+            ].includes(error.message))
+      );
+    }
+  };
+  const send = (ws: WebSocket, frame: HostClientFrame) => {
+    if (!live(ws) || ws.readyState !== 1) {
       return;
     }
     const encoded = JSON.stringify(frame);
     if (encoded.length > HOST_WIRE_LIMIT) {
       throw new Error('frame_too_large');
     }
-    current.send(encoded);
+    ws.send(encoded);
   };
   const flush = () => {
-    if (stopped || state !== 'connected' || flushing) {
+    const ws = socket?.ws;
+    if (!ws || state !== 'connected' || flushing || !live(ws)) {
       return;
     }
     flushing = (async () => {
       try {
         await options.local.flush();
       } catch (error) {
-        socket?.close(
+        disconnect(
+          ws,
           error instanceof Error && error.message === 'host_unavailable'
-            ? 1008
-            : 1011,
-          'Result upload unavailable'
         );
       } finally {
         flushing = undefined;
       }
     })();
   };
+  const handle = async (ws: WebSocket, data: unknown) => {
+    if (!live(ws)) {
+      return;
+    }
+    if (typeof data !== 'string' || data.length > HOST_WIRE_LIMIT) {
+      disconnect(ws, true);
+      return;
+    }
+    const parsed = hostServerFrameSchema.safeParse(JSON.parse(data));
+    if (!parsed.success) {
+      disconnect(ws, true);
+      return;
+    }
+    const frame = parsed.data;
+    if (frame.type === 'welcome') {
+      if (generation !== undefined) {
+        disconnect(ws, true);
+        return;
+      }
+      ({ generation } = frame);
+      options.gateway.bindLease({ isLive: () => live(ws), token: frame.lease });
+      await refreshing;
+      await publish(ws);
+      send(ws, { generation: frame.generation, type: 'ready', version: 2 });
+      return;
+    }
+    if (frame.generation !== generation) {
+      disconnect(ws, true);
+      return;
+    }
+    if (frame.type === 'pong') {
+      const first = state === 'connecting';
+      lastSeenAt = clock();
+      deadline = hostDeadline('connected', lastSeenAt);
+      nextPing = lastSeenAt + HOST_PING_MS;
+      state = 'connected';
+      if (first) {
+        initial.resolve(null);
+        replay = false;
+        flush();
+      } else {
+        // A cycle of welcome then immediate disconnect must still back off.
+        failures = 0;
+      }
+      return;
+    }
+    if (state !== 'connected') {
+      disconnect(ws, true);
+      return;
+    }
+    if (frame.type === 'acknowledged') {
+      flush();
+      return;
+    }
+    const admission =
+      frame.type === 'delivery'
+        ? await options.local.admit(frame.envelope)
+        : ((await options.local.reconcile?.(frame.operationId, frame.digest)) ??
+          null);
+    send(ws, {
+      admission,
+      generation: frame.generation,
+      operationId:
+        frame.type === 'delivery'
+          ? frame.envelope.receipt.id
+          : frame.operationId,
+      sequence: frame.sequence,
+      type: 'admitted',
+      version: 2,
+    });
+  };
   const connect = () => {
     if (stopped) {
       return;
     }
-    generation = undefined;
-    const current = new HostWebSocket(options.gateway.socketUrl, {
+    state = 'connecting';
+    deadline = hostDeadline('connecting', clock());
+    nextAttemptAt = null;
+    const ws = new HostWebSocket(options.gateway.socketUrl, {
       headers: { authorization: `Bearer ${options.gateway.token}` },
     });
-    socket = current;
-    current.addEventListener('open', () =>
-      send(current, {
-        ...(replay ? { replay } : {}),
-        type: 'resume',
-        version: 1,
-      })
+    const finish = (hold: boolean) => {
+      if (!current(ws)) {
+        return;
+      }
+      options.gateway.bindLease(null);
+      socket = undefined;
+      generation = undefined;
+      state = hold ? 'held' : 'unavailable';
+      initial.resolve(null);
+      if (!hold) {
+        const delay = reconnectDelay(failures);
+        failures += 1;
+        nextAttemptAt = clock() + delay;
+        retry = setTimeout(connect, delay);
+      }
+    };
+    socket = { finish, ws };
+    ws.addEventListener('open', () =>
+      send(ws, { ...(replay ? { replay } : {}), type: 'resume', version: 2 })
     );
-    current.addEventListener('message', (event) => {
+    ws.addEventListener('message', (event) => {
       const previous = processing;
       processing = (async () => {
         await previous;
         try {
-          if (stopped || current !== socket) {
-            return;
-          }
-          if (
-            typeof event.data !== 'string' ||
-            event.data.length > HOST_WIRE_LIMIT
-          ) {
-            current.close(1008, 'Invalid frame');
-            return;
-          }
-          const parsed = hostServerFrameSchema.safeParse(
-            JSON.parse(event.data)
-          );
-          if (!parsed.success) {
-            current.close(1008, 'Invalid frame');
-            return;
-          }
-          const frame = parsed.data;
-          if (frame.type === 'welcome') {
-            if (generation !== undefined) {
-              current.close(1008, 'Invalid generation');
-              return;
-            }
-            ({ generation } = frame);
-            state = 'connected';
-            replay = false;
-            flush();
-            return;
-          }
-          if (frame.generation !== generation) {
-            current.close(1008, 'Stale frame');
-            return;
-          }
-          if (frame.type === 'delivery' || frame.type === 'reconcile') {
-            const admission =
-              frame.type === 'delivery'
-                ? await options.local.admit(frame.envelope)
-                : ((await options.local.reconcile?.(
-                    frame.operationId,
-                    frame.digest
-                  )) ?? null);
-            send(current, {
-              admission,
-              generation: frame.generation,
-              operationId:
-                frame.type === 'delivery'
-                  ? frame.envelope.receipt.id
-                  : frame.operationId,
-              sequence: frame.sequence,
-              type: 'admitted',
-              version: 1,
-            });
-          } else {
-            flush();
-          }
+          await handle(ws, event.data);
         } catch (error) {
-          current.close(
+          disconnect(
+            ws,
             error instanceof SyntaxError ||
               (error instanceof Error && error.message === 'host_unavailable')
-              ? 1008
-              : 1011,
-            'Host processing unavailable'
           );
         }
       })();
     });
-    current.addEventListener('error', () => {
-      state = 'unavailable';
-    });
-    current.addEventListener('close', (event) => {
-      if (stopped || current !== socket) {
-        return;
-      }
-      state = event.code === 1008 ? 'held' : 'unavailable';
-      if (event.code !== 1008) {
-        retry = setTimeout(connect, 250);
-      }
-    });
+    ws.addEventListener('close', (event) => finish(event.code === 1008));
   };
-  const heartbeat = setInterval(() => {
-    if (socket && generation !== undefined) {
-      send(socket, { generation, type: 'ping', version: 1 });
+  connect();
+  const tick = setInterval(() => {
+    const ws = socket?.ws;
+    if (!ws) {
+      return;
     }
-  }, 15_000);
-  const results = setInterval(flush, 500);
-  try {
-    connect();
-  } catch (error) {
-    clearInterval(heartbeat);
-    clearInterval(results);
-    throw error;
-  }
+    const now = clock();
+    if (now >= deadline) {
+      disconnect(ws, false);
+      return;
+    }
+    if (state === 'connected' && generation !== undefined && now >= nextPing) {
+      nextPing = now + HOST_PING_MS;
+      send(ws, { generation, type: 'ping', version: 2 });
+    }
+    if (state === 'connected' && now >= nextPublication && !refreshing) {
+      refreshing = (async () => {
+        try {
+          await publish(ws);
+        } finally {
+          refreshing = undefined;
+        }
+      })();
+    }
+    flush();
+  }, 500);
   return {
-    status: () => ({ generation, state }),
+    initial: initial.promise,
+    status: () => ({ generation, lastSeenAt, nextAttemptAt, state }),
     async stop() {
       if (stopped) {
         return;
       }
       stopped = true;
+      initial.resolve(null);
       state = 'stopped';
       clearTimeout(retry);
-      clearInterval(heartbeat);
-      clearInterval(results);
-      socket?.close(1000, 'Host stopped');
+      clearInterval(tick);
+      options.gateway.bindLease(null);
+      socket?.ws.close(1000, 'Host stopped');
       await processing;
+      await refreshing;
       await flushing;
     },
   };

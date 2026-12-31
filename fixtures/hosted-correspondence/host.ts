@@ -57,9 +57,7 @@ try {
   const shutdown = Promise.withResolvers<null>();
   process.once('SIGINT', () => shutdown.resolve(null));
   process.once('SIGTERM', () => shutdown.resolve(null));
-  console.log(
-    JSON.stringify({ hostId: configuration.host.host.hostId, state: 'started' })
-  );
+  console.log(JSON.stringify(host.status()));
   await shutdown.promise;
   await host.stop();
 } finally {

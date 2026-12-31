@@ -330,6 +330,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       offset += 86_460_000;
       return remote.purgeExpired();
     },
+    gateway,
     get identity() {
       return identity;
     },

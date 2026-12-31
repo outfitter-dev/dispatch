@@ -35,7 +35,7 @@ export const recipient = {
 
 export const relayFixture = (credentialLifetime = 60_000) => {
   const database = new Database(':memory:');
-  const token = randomUUID();
+  let token = randomUUID();
   let time = Date.now();
   let current = true;
   const blocked = new Set<string>();
@@ -64,7 +64,15 @@ export const relayFixture = (credentialLifetime = 60_000) => {
     isHostCurrent: () => current,
     mailbox,
     now,
-    publishDirectory: () => ({}),
+    publishDirectory: (_host, input) => {
+      if (input && typeof input === 'object' && 'fault' in input) {
+        throw new Error('simulated storage failure');
+      }
+      if (input && typeof input === 'object' && 'reject' in input) {
+        throw new Error('directory_snapshot_stale');
+      }
+      return {};
+    },
   });
   const url = 'https://relay.example.test/hosts/fixture/';
   const headers = { authorization: `Bearer ${token}` };
@@ -84,7 +92,7 @@ export const relayFixture = (credentialLifetime = 60_000) => {
       connection.receive(
         JSON.stringify({
           generation: connection.generation,
-          version: 1,
+          version: 2,
           ...frame,
         })
       );
@@ -92,16 +100,33 @@ export const relayFixture = (credentialLifetime = 60_000) => {
       closed,
       connection,
       frames,
+      headers: { ...headers } as Record<string, string>,
       receive,
-      resume(replay = false) {
+      async resume(replay = false, ready = true) {
         connection.receive(
           JSON.stringify({
             ...(replay ? { replay } : {}),
             type: 'resume',
-            version: 1,
+            version: 2,
           })
         );
-        expect(frames.shift()?.type).toBe('welcome');
+        const welcome = frames.shift();
+        expect(welcome?.type).toBe('welcome');
+        if (welcome?.type === 'welcome') {
+          this.headers['x-dispatch-host-lease'] = welcome.lease;
+          if (ready) {
+            const response = await relay.fetch(
+              new Request(new URL('directory', url), {
+                body: '{}',
+                headers: this.headers,
+                method: 'POST',
+              })
+            );
+            expect(response.status).toBe(200);
+            receive({ type: 'ready' });
+            expect(frames.shift()?.type).toBe('pong');
+          }
+        }
       },
     };
   };
@@ -126,6 +151,10 @@ export const relayFixture = (credentialLifetime = 60_000) => {
     },
     retire: () => {
       current = false;
+    },
+    rotate: () => {
+      token = randomUUID();
+      headers.authorization = `Bearer ${token}`;
     },
     url,
   };

@@ -64,9 +64,10 @@ export const hostedCorrespondenceClaimSchema = z
     /** What the gateway already recorded when the claim is refused. */
     providerReceipt: hostedProviderReceiptSchema.nullable(),
   })
-  .refine(
-    (value) =>
-      !value.expiration || (!value.claimed && value.providerReceipt === null)
+  .refine((value) =>
+    value.expiration
+      ? !value.claimed && value.providerReceipt === null
+      : !value.claimed || value.providerReceipt === null
   );
 export type HostedCorrespondenceClaim = z.infer<
   typeof hostedCorrespondenceClaimSchema
