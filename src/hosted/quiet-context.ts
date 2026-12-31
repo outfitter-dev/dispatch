@@ -1,5 +1,6 @@
 import { AuthError, Result } from '@ontrails/core';
 
+import { MailboxRefusalError } from './correspondence-retention.js';
 import type { HostedPrincipal } from './auth.js';
 
 export const QUIET_LINK_SCOPE = 'dispatch:session:link';
@@ -26,6 +27,7 @@ export interface QuietInvocation {
   readonly capability: string;
   readonly dedicatedConversationId: string | null;
   readonly validateGrant: () => Promise<boolean>;
+  readonly checkBeforeRelease: (check: () => void) => void;
   readonly requireSession: () => void;
   readonly reserveCapability: () => void;
   readonly setCapability: (value: string) => void;
@@ -45,7 +47,13 @@ export const quietSessionMarker = (
 export const quietResult = async <T>(operation: () => T | Promise<T>) => {
   try {
     return Result.ok(await operation());
-  } catch {
-    return Result.err(new AuthError('Session operation is unavailable'));
+  } catch (error) {
+    return Result.err(
+      new AuthError(
+        error instanceof MailboxRefusalError
+          ? error.code
+          : 'Session operation is unavailable'
+      )
+    );
   }
 };

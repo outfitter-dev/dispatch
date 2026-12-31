@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import { resultCutoff } from './correspondence-retention.js';
+import { hostEvents } from './host-events.js';
 import type { HostIdentity } from './host-auth.js';
 import { hostScope } from './host-auth.js';
 import type { HostedSqlDatabase } from './sql.js';
@@ -48,18 +50,23 @@ export const hostIntentDigest = (envelope: QueuedEnvelope) =>
     )
     .digest('hex');
 
+export const ensureDeliveryLog = (database: HostedSqlDatabase) => {
+  database.run(
+    `CREATE TABLE IF NOT EXISTS hosted_host_deliveries(scope TEXT NOT NULL,sequence INTEGER NOT NULL,operation_id TEXT NOT NULL,digest TEXT NOT NULL,envelope TEXT NOT NULL,outcome TEXT,PRIMARY KEY(scope,sequence),UNIQUE(scope,operation_id)) STRICT`
+  );
+};
+
 /** The log contains only committed mailbox intents. Consumer ACKs describe local admission, not provider acceptance. */
 export const openHostQueue = (
   database: HostedSqlDatabase,
-  host: HostIdentity
+  host: HostIdentity,
+  now: () => number = Date.now
 ) => {
   const scope = hostScope(host);
   database.run(
     `CREATE TABLE IF NOT EXISTS hosted_host_connections(scope TEXT PRIMARY KEY,generation INTEGER NOT NULL DEFAULT 0,cursor INTEGER NOT NULL DEFAULT 0) STRICT`
   );
-  database.run(
-    `CREATE TABLE IF NOT EXISTS hosted_host_deliveries(scope TEXT NOT NULL,sequence INTEGER NOT NULL,operation_id TEXT NOT NULL,digest TEXT NOT NULL,envelope TEXT NOT NULL,outcome TEXT,PRIMARY KEY(scope,sequence),UNIQUE(scope,operation_id)) STRICT`
-  );
+  ensureDeliveryLog(database);
   database.run(
     'INSERT OR IGNORE INTO hosted_host_connections(scope) VALUES (?)',
     [scope]
@@ -144,6 +151,16 @@ export const openHostQueue = (
       if (!row || row.operation_id !== operationId) {
         throw new Error('operation_unavailable');
       }
+      if (row.envelope === '') {
+        // A late ACK can account for a purged slot, never repopulate it.
+        if (sequence > live.cursor + 1) {
+          throw new Error('sequence_gap');
+        }
+        if (sequence === live.cursor + 1) {
+          advance(sequence);
+        }
+        return;
+      }
       // A bodyless reconciliation may find no local record. Advance over
       // this withheld slot without inventing an admission or clearing one.
       if (outcome === null) {
@@ -173,6 +190,40 @@ export const openHostQueue = (
       advance(sequence);
     }
   );
+  const next = database.transaction(() => {
+    const { cursor } = current();
+    let row = bySequence.get(scope, cursor + 1);
+    if (row?.envelope === '') {
+      const nextLive = database
+        .query<{ sequence: number }, [string, number]>(
+          "SELECT sequence FROM hosted_host_deliveries WHERE scope=? AND sequence>? AND envelope<>'' ORDER BY sequence LIMIT 1"
+        )
+        .get(scope, cursor);
+      const end = nextLive
+        ? nextLive.sequence - 1
+        : (maximum.get(scope)?.sequence ?? cursor);
+      const count = database
+        .query<{ n: number }, [string, number, number]>(
+          "SELECT count(*) AS n FROM hosted_host_deliveries WHERE scope=? AND sequence>? AND sequence<=? AND envelope=''"
+        )
+        .get(scope, cursor, end);
+      if (count?.n !== end - cursor) {
+        throw new Error('sequence_gap');
+      }
+      advance(end);
+      row = bySequence.get(scope, end + 1);
+    } else if (!row && (maximum.get(scope)?.sequence ?? 0) > cursor) {
+      throw new Error('sequence_gap');
+    }
+    return row
+      ? {
+          digest: row.digest,
+          envelope: JSON.parse(row.envelope) as unknown,
+          operationId: row.operation_id,
+          sequence: row.sequence,
+        }
+      : null;
+  });
   return {
     ack: ack.immediate,
     admission(operationId: string) {
@@ -187,23 +238,18 @@ export const openHostQueue = (
       if (!row) {
         throw new Error('operation_unavailable');
       }
+      if (row.envelope === '') {
+        throw new Error('result_expired');
+      }
       return JSON.parse(row.envelope) as unknown;
     },
+    events: (after?: string) =>
+      hostEvents(database, scope, resultCutoff(now()), after),
     lastOperationId() {
       const row = bySequence.get(scope, maximum.get(scope)?.sequence ?? 0);
       return row?.operation_id;
     },
-    next() {
-      const row = bySequence.get(scope, current().cursor + 1);
-      return row
-        ? {
-            digest: row.digest,
-            envelope: JSON.parse(row.envelope) as unknown,
-            operationId: row.operation_id,
-            sequence: row.sequence,
-          }
-        : null;
-    },
+    next: next.immediate,
     /** Delivers every operation again. A host answers a known one with the same outcome. */
     rewind() {
       advance(0);

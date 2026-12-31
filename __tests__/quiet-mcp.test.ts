@@ -467,3 +467,78 @@ test('send requires receipt-read scope because an idempotent retry may return a 
     f.db.close();
   }
 });
+
+test('a purge during final authorization withholds the buffered body and retries return an explicit expiry', async () => {
+  const db = new Database(':memory:');
+  let now = Date.now();
+  let armed = false;
+  const links = createHostedSessionLinks(db, {
+    deliverChallenge: () => Promise.resolve(),
+    resolveTarget: () => target,
+  });
+  const mailbox = createHostedCorrespondence({
+    database: db,
+    now: () => now,
+    resolveSender: () => target,
+    resolveTarget: () => destination,
+  });
+  const mcp = createQuietMcp({
+    audience: principal.audience,
+    inventory: () => [],
+    issuer: principal.issuer,
+    links,
+    mailbox: {
+      ...mailbox,
+      wait: async (...args) => {
+        const result = await mailbox.wait(...args);
+        armed = true;
+        return result;
+      },
+    },
+    resolveDedicatedSession: () => {
+      if (armed) {
+        armed = false;
+        now += 86_430_000;
+        mailbox.purgeExpired();
+      }
+      return Promise.resolve(target);
+    },
+    verifyAccessToken: () => Promise.resolve(principal),
+  });
+  try {
+    const input = {
+      body: 'sensitive-held-content',
+      expiresAt: new Date(now + 30_000).toISOString(),
+      operationKey: 'sensitive-key',
+      targetId: destination.id,
+    };
+    const sent = await parse(
+      await mcp.fetch(post('hosted.message.send', input))
+    );
+    const { id } = sent.result.structuredContent.receipt;
+    const pending = await mcp.fetch(
+      post('hosted.message.wait', { id, timeoutMs: 0 })
+    );
+    expect(pending.status).toBe(401);
+    expect(await pending.text()).not.toContain('sensitive-');
+    for (const [operation, args] of [
+      ['send', input],
+      ['inspect', { id }],
+      ['wait', { id, timeoutMs: 0 }],
+    ] as const) {
+      const denied = await parse(
+        await mcp.fetch(post(`hosted.message.${operation}`, args))
+      );
+      expect(denied.result.isError).toBe(true);
+      expect(JSON.stringify(denied)).toContain('result_expired');
+      expect(JSON.stringify(denied)).not.toContain('sensitive-');
+    }
+    const other = await parse(
+      await mcp.fetch(post('hosted.message.inspect', { id: 'missing' }))
+    );
+    expect(JSON.stringify(other)).not.toContain('result_expired');
+  } finally {
+    await mcp.close();
+    db.close();
+  }
+});

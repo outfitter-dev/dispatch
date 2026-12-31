@@ -11,6 +11,7 @@ import {
   hostedCorrespondenceReplySchema,
   hostedProviderReceiptSchema,
 } from './correspondence-types.js';
+import { resultCutoff } from './correspondence-retention.js';
 import { hostScope } from './host-auth.js';
 import { hostIntentDigest } from './host-queue.js';
 import type { HostAdmission } from './host-queue.js';
@@ -37,6 +38,7 @@ export const createLocalCorrespondenceHost = (
   options: LocalCorrespondenceOptions
 ) => {
   const database = options.identity.databaseConnection();
+  const now = options.now ?? Date.now;
   const scope = hostScope(options.host);
   const store = createLocalCorrespondenceStore(database, scope);
   const authority = createLocalCorrespondenceAuthority(options);
@@ -277,17 +279,23 @@ export const createLocalCorrespondenceHost = (
   );
   /** Submits admitted work, unless the gateway knows that it was submitted before. */
   const submitOnce = async (
-    envelope: HostedCorrespondenceEnvelope,
+    envelope: HostedCorrespondenceEnvelope | null,
     row: LocalCorrespondenceRow
   ) => {
-    // Blocked work may never start, so it only looks and keeps its claim.
+    // Even an unreadable backup may have a spent claim. Probe without
+    // consuming a fresh claim or trusting the damaged payload.
     const blocked = store.blocked(row.operation_id);
-    const claim = await askClaim(row, blocked);
+    const claim = await askClaim(row, blocked || !envelope);
     if (!claim) {
       throw new FinalRefusalError('claim_refused');
     }
-    if (!claim.claimed) {
+    if (claim.expiration === 'unclaimed') {
+      store.hold(row.operation_id);
+      store.retirePayload(row.operation_id);
+    } else if (!claim.claimed) {
       adoptEarlierSubmission.immediate(row, claim.providerReceipt);
+    } else if (!envelope) {
+      throw new FinalRefusalError('envelope_unreadable');
     } else if (blocked) {
       store.hold(row.operation_id);
     } else {
@@ -299,8 +307,13 @@ export const createLocalCorrespondenceHost = (
     // This ledger may be a copy from before the result reached the gateway.
     const claim = await askClaim(row, true);
     const recorded = claim?.providerReceipt;
-    if (recorded) {
-      adoptEarlierSubmission.immediate(row, recorded);
+    if (
+      recorded ||
+      (claim?.claimed === false && claim.expiration !== 'unclaimed')
+    ) {
+      // A backup can predate the native invocation even though the gateway
+      // spent the claim. A lost or expired result cannot prove rejection.
+      adoptEarlierSubmission.immediate(row, recorded ?? null);
     } else {
       store.receipt(row.operation_id, JSON.stringify(recoveredReceipt(row)));
     }
@@ -335,14 +348,49 @@ export const createLocalCorrespondenceHost = (
           replyToLocalMessageId: found.replyTo,
         })
       );
+  const retired = async (
+    row: LocalCorrespondenceRow,
+    beforeUpload = false,
+    incoming?: HostedCorrespondenceEnvelope
+  ) => {
+    if (row.payload_retired === 1) {
+      return true;
+    }
+    // A matching incoming envelope can supply a missing deadline. Without
+    // one, ask the gateway. Never infer expiry from a damaged host cache.
+    if (!beforeUpload) {
+      const receipt = (incoming ?? cachedEnvelope(row))?.receipt;
+      if (receipt && receipt.expiresAt > resultCutoff(now())) {
+        return false;
+      }
+    }
+    const status = await askClaim(row, true);
+    if (!status && beforeUpload) {
+      throw new FinalRefusalError('claim_refused');
+    }
+    if (!status?.expiration) {
+      return false;
+    }
+    store.retirePayload(row.operation_id);
+    return true;
+  };
   const upload = async (row: LocalCorrespondenceRow) => {
+    if (await retired(row)) {
+      return;
+    }
     const receipt = row.receipt
       ? hostedProviderReceiptSchema.parse(JSON.parse(row.receipt))
       : null;
     // A rejection for an oversized reply is only valid after its receipt.
     if (receipt && row.receipt_uploaded === 0) {
+      if (await retired(row, true)) {
+        return;
+      }
       await options.gateway.recordReceipt(row.operation_id, receipt);
       store.receiptUploaded(row.operation_id);
+      if (await retired(row)) {
+        return;
+      }
       store.noteError(row.operation_id, null);
     }
     if (row.rejection && row.rejection_uploaded === 0) {
@@ -381,6 +429,9 @@ export const createLocalCorrespondenceHost = (
       reply = JSON.stringify(fitting.data);
       store.reply(row.operation_id, reply);
     }
+    if (await retired(row, true)) {
+      return;
+    }
     await options.gateway.recordReply(
       row.operation_id,
       hostedCorrespondenceReplySchema.parse(JSON.parse(reply))
@@ -393,6 +444,9 @@ export const createLocalCorrespondenceHost = (
     row: LocalCorrespondenceRow
   ) => {
     const admission = savedAdmission(row);
+    if (await retired(row, false, envelope)) {
+      return admission;
+    }
     if (admission.state === 'admitted' && !envelope.receipt.reservedAt) {
       const { id, target } = envelope.receipt;
       const started = row.state === 'submitting' || row.receipt !== null;
@@ -431,11 +485,7 @@ export const createLocalCorrespondenceHost = (
       }
       try {
         if (row.state === 'admitted' && !waiting.has(row.recipient_id)) {
-          const envelope = cachedEnvelope(row);
-          if (!envelope) {
-            throw new FinalRefusalError('envelope_unreadable');
-          }
-          await submitOnce(envelope, row);
+          await submitOnce(cachedEnvelope(row), row);
         } else if (row.state === 'submitting' && row.receipt === null) {
           await settleInterrupted(row);
         }
@@ -550,6 +600,9 @@ export const createLocalCorrespondenceHost = (
         throw new Error('operation_conflict');
       }
       const admission = savedAdmission(row);
+      if (await retired(row)) {
+        return admission;
+      }
       if (
         admission.state === 'admitted' &&
         (row.state === 'submitting' || row.receipt !== null)

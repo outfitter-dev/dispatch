@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 
+import { hostIntentDigest } from '../src/hosted/host-queue.js';
 import { setup } from './local-correspondence-fixture.js';
 
 test('a host restored to just before submission never submits the same work again', async () => {
@@ -362,21 +363,37 @@ test('a recipient keeps its order when the next work is in a later page', async 
     const second = context.request('B');
     await context.adapter.admit(first);
     await context.adapter.admit(second);
-    // Pages hold 100 rows. Settled filler puts the two operations on either side.
+    // Retired rows are excluded from pagination. Give each settled filler
+    // its own valid intent so it cannot consume the fault meant for the first claim.
     const database = context.identity.databaseConnection();
-    database.run(
-      `WITH RECURSIVE filler(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM filler WHERE n<99)
-       INSERT INTO hosted_local_correspondence(scope,operation_id,digest,envelope,admission,recipient_id,state,rejection_uploaded)
-       SELECT scope,'filler-'||n,digest,envelope,admission,'other','held',1
-       FROM hosted_local_correspondence, filler WHERE operation_id=?`,
-      [first.receipt.id]
+    const insert = database.query(
+      `INSERT INTO hosted_local_correspondence(scope,operation_id,digest,envelope,admission,recipient_id,state,rejection_uploaded)
+       SELECT scope,?,?,?,admission,'other','held',1
+       FROM hosted_local_correspondence WHERE operation_id=?`
     );
+    database
+      .transaction(() => {
+        for (let n = 0; n < 99; n += 1) {
+          const id = `filler-${n}`;
+          const filler = { ...first, receipt: { ...first.receipt, id } };
+          insert.run(
+            id,
+            hostIntentDigest(filler),
+            JSON.stringify(filler),
+            first.receipt.id
+          );
+        }
+      })
+      .immediate();
     database.run(
       'UPDATE hosted_local_correspondence SET rowid=rowid+1000 WHERE operation_id IN (?,?)',
       [first.receipt.id, second.receipt.id]
     );
     context.controls.claimFailures = 1;
     await context.adapter.flush();
+    expect(context.adapter.inspect(first.receipt.id)?.lastError).toBe(
+      'recovery_pending'
+    );
     await context.adapter.flush();
     expect(context.controls.nativeCalls).toBe(0);
     await context.adapter.flush();
@@ -443,6 +460,9 @@ test('interrupted work settles without its saved envelope', async () => {
       );
     await context.adapter.flush();
     expect(context.controls.nativeCalls).toBe(0);
+    expect(context.inspect(first.receipt.id).providerReceipt?.state).toBe(
+      'rejected'
+    );
     expect(
       context.identity
         .databaseConnection()

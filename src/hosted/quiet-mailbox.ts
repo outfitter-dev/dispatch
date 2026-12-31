@@ -81,6 +81,7 @@ const authorized = async (
 };
 
 const privateReceipt = (
+  service: QuietMailboxService,
   call: QuietInvocation,
   receipt: HostedCorrespondenceReceipt,
   schema:
@@ -93,6 +94,11 @@ const privateReceipt = (
   ) {
     throw new AuthError('Receipt is outside the exclusive mailbox grant');
   }
+  // The handler buffers a response across an async grant lookup. A concurrent
+  // purge or rebind must also invalidate that buffered copy.
+  call.checkBeforeRelease(() =>
+    service.inspect(call.caller, call.capability, receipt.id)
+  );
   return schema.parse(receipt);
 };
 
@@ -113,6 +119,7 @@ export const createQuietMailboxTrails = (
           const call = await authorized(lookup, context.permit);
           return {
             receipt: privateReceipt(
+              service,
               call,
               service.inspect(call.caller, call.capability, input.id),
               receiptSchema
@@ -135,6 +142,7 @@ export const createQuietMailboxTrails = (
           const call = await authorized(lookup, context.permit);
           return {
             receipt: privateReceipt(
+              service,
               call,
               service.admit(call.caller, call.capability, input),
               receiptSchema
@@ -166,7 +174,7 @@ export const createQuietMailboxTrails = (
         );
         return {
           ...result,
-          receipt: privateReceipt(call, result.receipt, receiptSchema),
+          receipt: privateReceipt(service, call, result.receipt, receiptSchema),
         };
       });
       return outcome;

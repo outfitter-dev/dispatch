@@ -86,9 +86,12 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     routeFingerprint,
   };
   const targets = new Map([[target.id, target]]);
+  let offset = 0;
+  const now = () => Date.now() + offset;
   const openRemote = (database: Database) =>
     createHostedCorrespondence({
       database,
+      now,
       resolveSender: (caller, capability) =>
         capability === 'cap'
           ? {
@@ -110,7 +113,9 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     claimFailures: 0,
     claimUnavailable: false,
     denyAuthorizationAt: 0,
+    duringAuthorization: null as (() => void) | null,
     duringNative: null as (() => void) | null,
+    hostClock: 0,
     nativeCalls: 0,
     nativeThrowRemaining: 0,
     nativeThrows: false,
@@ -127,6 +132,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
   const gateway = {
     authorize(id: string) {
       controls.authorizationCalls += 1;
+      controls.duringAuthorization?.();
       const caller = callers.get(id);
       if (
         !caller ||
@@ -204,6 +210,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       host,
       identity,
       inbox,
+      now: () => now() + controls.hostClock,
       resolveSender(envelope) {
         const label = envelope.actorId === 'actor-A' ? 'A' : 'B';
         return envelope.grantId === `grant-${label}` &&
@@ -319,6 +326,10 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     get database() {
       return identity.databaseConnection();
     },
+    expireResults() {
+      offset += 86_460_000;
+      return remote.purgeExpired();
+    },
     get identity() {
       return identity;
     },
@@ -361,7 +372,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       }
       const receipt = remote.admit(caller, 'cap', {
         body,
-        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        expiresAt: new Date(now() + 60_000).toISOString(),
         operationKey,
         targetId,
       });

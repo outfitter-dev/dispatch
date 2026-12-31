@@ -56,11 +56,18 @@ export const hostedCorrespondenceReceiptSchema = z.strictObject({
   reservedAt: z.iso.datetime().nullable(),
   target: hostedCorrespondenceTargetSchema,
 });
-export const hostedCorrespondenceClaimSchema = z.strictObject({
-  claimed: z.boolean(),
-  /** What the gateway already recorded when the claim is refused. */
-  providerReceipt: hostedProviderReceiptSchema.nullable(),
-});
+export const hostedCorrespondenceClaimSchema = z
+  .strictObject({
+    claimed: z.boolean(),
+    /** Gateway-confirmed tombstone. No claim or result is available. */
+    expiration: z.enum(['spent', 'unclaimed']).optional(),
+    /** What the gateway already recorded when the claim is refused. */
+    providerReceipt: hostedProviderReceiptSchema.nullable(),
+  })
+  .refine(
+    (value) =>
+      !value.expiration || (!value.claimed && value.providerReceipt === null)
+  );
 export type HostedCorrespondenceClaim = z.infer<
   typeof hostedCorrespondenceClaimSchema
 >;
