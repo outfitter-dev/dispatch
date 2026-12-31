@@ -61,6 +61,26 @@ test('station controls are local, fail closed and can disable a station without 
     expect(JSON.stringify(preview)).not.toContain(f.host.hostId);
     expect(JSON.stringify(preview)).not.toContain('staging.example.test');
     expect(existsSync(controlPath)).toBe(false);
+    for (const change of [
+      { gatewayOrigin: 'https://staging.example.test/mcp' },
+      { gatewayOrigin: 'http://staging.example.test' },
+      { host: { ...f.host, hostId: 'invalid/id' } },
+    ]) {
+      writeFileSync(
+        configPath,
+        JSON.stringify({
+          ...configuration,
+          host: { ...configuration.host, ...change },
+        })
+      );
+      const invalid = call('control', 'preview');
+      expect(invalid.exitCode).not.toBe(0);
+      expect(invalid.stdout.toString()).toBe('');
+      expect(invalid.stderr.toString()).not.toContain('staging.example.test');
+      expect(call('control', 'enroll').exitCode).not.toBe(0);
+      expect(existsSync(controlPath)).toBe(false);
+    }
+    writeFileSync(configPath, JSON.stringify(configuration));
     expect(call('control', 'status').exitCode).not.toBe(0);
     expect(call('control', 'enroll', 'extra').exitCode).not.toBe(0);
     writeFileSync(

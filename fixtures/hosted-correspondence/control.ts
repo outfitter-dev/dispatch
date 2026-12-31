@@ -2,6 +2,7 @@ import {
   directoryEntrySchema,
   directorySnapshotSchema,
 } from '../../src/hosted/directory.js';
+import { hostGatewayOrigin } from '../../src/hosted/host-gateway.js';
 import { createStationControl } from '../../src/hosted/station-control.js';
 import {
   openPrivateDatabase,
@@ -19,6 +20,10 @@ const main = async () => {
     throw new Error('invalid_command');
   }
   const config = readConfiguration();
+  // Inspection and offline disable must remain available to older stations.
+  if (command === 'preview' || command === 'enroll' || command === 'enable') {
+    hostGatewayOrigin(config.host.gatewayOrigin, config.host.host.hostId);
+  }
   if (command === 'preview') {
     console.log(
       JSON.stringify({
