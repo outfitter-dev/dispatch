@@ -83,7 +83,7 @@ export const stagingContinuity = (ctx, env, initialize) => {
           ) {
             throw new Error('incomplete_staging_registry');
           }
-          return initialize(gate);
+          return initialize(gate, fresh);
         })
         .immediate();
     } catch {

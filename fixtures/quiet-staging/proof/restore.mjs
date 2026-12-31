@@ -124,6 +124,7 @@ try {
   });
   for (const [id, damage] of [
     ['missing-table', 'DROP TABLE staging_used_mailboxes'],
+    ['missing-retired-mailbox', 'DELETE FROM staging_used_mailboxes'],
     ['missing-issuer', 'DELETE FROM staging_registry'],
     ['missing-grants', 'DELETE FROM staging_grants'],
     ['missing-link-settings', 'DELETE FROM hosted_link_settings'],

@@ -28,15 +28,15 @@ const scopeFor = ({ tenantId, grantId, actorId }) => ({
 export class QuietStaging extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.serve = stagingContinuity(ctx, env, (gate) => {
-      this.#initialize(ctx, env, gate);
+    this.serve = stagingContinuity(ctx, env, (gate, fresh) => {
+      this.#initialize(ctx, env, gate, fresh);
       return { fetch: (request) => this.#dispatch(request) };
     });
   }
   fetch(request) {
     return this.serve(request);
   }
-  #initialize(ctx, env, gate) {
+  #initialize(ctx, env, gate, fresh) {
     this.gate = gate;
     const db = durableObjectDatabase(ctx.storage);
     const credentials = () => read(env.HOST_CREDENTIALS_JSON);
@@ -49,7 +49,8 @@ export class QuietStaging extends DurableObject {
     const { grants, replaceGrants } = createStagingGrantRegistry(
       db,
       env.AUTH_ISSUER,
-      read(env.GRANTS_JSON)
+      read(env.GRANTS_JSON),
+      fresh
     );
     db.run(
       'CREATE TABLE IF NOT EXISTS staging_directory (host TEXT PRIMARY KEY, publication TEXT NOT NULL) STRICT'
