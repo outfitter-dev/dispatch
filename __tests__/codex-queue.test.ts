@@ -37,13 +37,6 @@ const writeExecutable = (source: string): string => {
   return path;
 };
 
-const writeShellExecutable = (source: string): string => {
-  const path = join(temporaryDirectory(), 'fake codex shell');
-  writeFileSync(path, `#!/bin/sh\n${source}\n`, { mode: 0o700 });
-  chmodSync(path, 0o700);
-  return path;
-};
-
 const completedRun = (
   overrides: Partial<CodexQueueRunResult> = {}
 ): CodexQueueRunResult => ({
@@ -335,21 +328,22 @@ setInterval(() => {}, 1_000);
   });
 
   test('bounds the whole operation when a descendant retains the pipes', async () => {
-    const pidPath = join(temporaryDirectory(), 'owned-descendant.pid');
-    const executable = writeShellExecutable(`
-/bin/sleep 3 &
-printf '%s\\n' "$!" > '${pidPath}'
-exit 0
-`);
+    const pidPath = join(temporaryDirectory(), "child's process.pid");
+    // Launch a small shell directly to keep fixture startup within the deadline.
+    const shell = existsSync('/bin/dash') ? '/bin/dash' : '/bin/sh';
+    const script = `/bin/sleep 3 & printf '%s\\n' "$!" > "$1"`;
     const startedAt = performance.now();
 
     const result = await runCodexQueueCommand({
-      argv: [executable, 'queue', '--thread', THREAD_ID, '--message', 'hello'],
+      argv: [shell, '-c', script, 'queue', pidPath],
       deadlineMs: 50,
       outputLimitBytes: 1024,
     });
-    descendantPids.push(Number.parseInt(readFileSync(pidPath, 'utf-8'), 10));
+    const pid = Number.parseInt(readFileSync(pidPath, 'utf-8'), 10);
+    expect(pid).toBeGreaterThan(1);
+    descendantPids.push(pid);
 
+    expect(result.exitCode).toBe(0);
     expect(result.timedOut).toBe(true);
     expect(result.stdoutTruncated).toBe(true);
     expect(result.stderrTruncated).toBe(true);
