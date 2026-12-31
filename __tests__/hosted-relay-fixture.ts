@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { expect } from 'bun:test';
+import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { createHostedCorrespondence } from '../src/hosted/correspondence.js';
@@ -111,7 +111,7 @@ export const relayFixture = (credentialLifetime = 60_000) => {
           })
         );
         const welcome = frames.shift();
-        expect(welcome?.type).toBe('welcome');
+        assert.equal(welcome?.type, 'welcome');
         if (welcome?.type === 'welcome') {
           this.headers['x-dispatch-host-lease'] = welcome.lease;
           if (ready) {
@@ -122,9 +122,9 @@ export const relayFixture = (credentialLifetime = 60_000) => {
                 method: 'POST',
               })
             );
-            expect(response.status).toBe(200);
+            assert.equal(response.status, 200);
             receive({ type: 'ready' });
-            expect(frames.shift()?.type).toBe('pong');
+            assert.equal(frames.shift()?.type, 'pong');
           }
         }
       },
