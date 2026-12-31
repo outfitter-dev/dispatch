@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createJwtAdapter } from '@ontrails/permits/jwt';
 import { z } from 'zod';
 
@@ -7,6 +8,7 @@ const claimsSchema = z.object({
   client_id: z.string().min(1).max(2048),
   grant_id: z.string().min(1).max(256).optional(),
   jti: z.string().min(1).max(256),
+  sid: z.string().min(1).max(256).optional(),
   sub: z.string().min(1).max(256),
 });
 
@@ -14,6 +16,7 @@ export interface HostedTokenIdentity {
   readonly subject: string;
   readonly clientId: string;
   readonly oauthGrantId?: string;
+  readonly oauthSessionHash?: string;
   readonly tokenId: string;
 }
 export interface HostedGrantMapping {
@@ -77,6 +80,9 @@ export const createHostedJwtVerifier = (options: {
     const mapping = await options.resolveGrant({
       clientId: claims.data.client_id,
       oauthGrantId: claims.data.grant_id,
+      oauthSessionHash: claims.data.sid
+        ? createHash('sha256').update(claims.data.sid).digest('hex')
+        : undefined,
       subject: claims.data.sub,
       tokenId: claims.data.jti,
     });

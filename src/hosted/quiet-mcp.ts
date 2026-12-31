@@ -11,7 +11,10 @@ import { createHostedInventory, hostedPrincipalPermit } from './inventory.js';
 import type { HostedInventoryReader } from './inventory.js';
 import { createQuietLinkTrails } from './quiet-links.js';
 import type { QuietLinkService } from './quiet-links.js';
-import { createQuietMailboxTrails } from './quiet-mailbox.js';
+import {
+  connectorReceiptSchema,
+  createQuietMailboxTrails,
+} from './quiet-mailbox.js';
 import type { QuietMailboxService } from './quiet-mailbox.js';
 import {
   QUIET_CAPABILITY_HEADER,
@@ -27,6 +30,8 @@ import {
 import type { DedicatedSessionResolver } from './quiet-response.js';
 
 interface QuietMcpOptions extends HostedAuthenticationOptions {
+  /** Offer only grant-scoped address listing and redacted correspondence. */
+  readonly connector?: boolean;
   readonly inventory: HostedInventoryReader;
   readonly links: QuietLinkService;
   readonly mailbox: QuietMailboxService;
@@ -38,8 +43,21 @@ interface QuietMcpOptions extends HostedAuthenticationOptions {
 const createGraph = (
   options: QuietMcpOptions,
   lookup: (permit: BasePermit | undefined) => Promise<QuietInvocation>
-) =>
-  topo('dispatch-hosted', {
+) => {
+  if (options.connector) {
+    const inventory = createHostedInventory(options.inventory);
+    return topo('dispatch-hosted', {
+      ...Object.fromEntries(
+        [...inventory.trails].filter(([id]) => id === 'hosted.inventory.list')
+      ),
+      ...createQuietMailboxTrails(
+        options.mailbox,
+        lookup,
+        connectorReceiptSchema
+      ),
+    });
+  }
+  return topo('dispatch-hosted', {
     ...(options.resolveDedicatedSession
       ? {}
       : {
@@ -50,6 +68,7 @@ const createGraph = (
         }),
     ...createQuietMailboxTrails(options.mailbox, lookup),
   });
+};
 
 /** Portable public actor boundary. Database-backed services are injected by the runtime. */
 export const createQuietMcp = (options: QuietMcpOptions) => {
@@ -193,6 +212,13 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
           const marker =
             quietSessionMarker(_meta) ?? (dedicated ? 'dedicated-mailbox' : '');
           const credential = _meta?.[QUIET_CAPABILITY_META];
+          if (dedicated && credential !== undefined) {
+            return Result.err(
+              new PermissionError(
+                'Exclusive mailbox credentials cannot be combined'
+              )
+            );
+          }
           calls.set(permit, {
             caller: {
               actorId: current.actorId,

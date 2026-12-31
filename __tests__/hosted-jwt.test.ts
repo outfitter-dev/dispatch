@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 
 import { createHostedJwtVerifier } from '../src/hosted/jwt.js';
 
@@ -35,12 +36,14 @@ test('verifies pinned EdDSA issuer tokens and rechecks the independently enrolle
   };
   let active = true;
   let mappings = 0;
+  let session: string | undefined;
   const verify = createHostedJwtVerifier({
     audience,
     issuer,
     jwksUrl,
     resolveGrant: (identity) => {
       mappings += 1;
+      session = identity.oauthSessionHash;
       expect(identity.clientId).toBe('client');
       expect(identity.subject).toBe('owner');
       return Promise.resolve(
@@ -68,6 +71,14 @@ test('verifies pinned EdDSA issuer tokens and rechecks the independently enrolle
     active = false;
     expect(await verify(token)).toBeNull();
     expect(mappings).toBe(2);
+    expect(session).toBeUndefined();
+    active = true;
+    expect(await verify(await sign({ sid: 'interactive' }))).not.toBeNull();
+    expect(session).toBe(
+      createHash('sha256').update('interactive').digest('hex')
+    );
+    expect(await verify(await sign({ sid: '' }))).toBeNull();
+    expect(mappings).toBe(3);
     expect(
       requests.every(
         (request) =>

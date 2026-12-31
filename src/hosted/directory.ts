@@ -167,6 +167,39 @@ export const readDirectoryRows = (
     })
   );
 
+/** Both listing and sending require one current route. A fresh route does not establish readiness. */
+const addressable = (
+  publications: readonly DirectoryPublication[],
+  authorities: readonly DirectoryAuthority[],
+  principal: DirectoryScope,
+  now: number,
+  freshnessMs: number
+) => {
+  const targets = scopedTargets(
+    publications,
+    authorities,
+    principal,
+    now,
+    freshnessMs
+  ).filter((target) => target.fresh && target.state === 'active');
+  const counts = new Map<string, number>();
+  for (const { id } of targets) {
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return targets.filter(({ id }) => counts.get(id) === 1);
+};
+
+export const readDirectoryRecipients = (
+  publications: readonly DirectoryPublication[],
+  authorities: readonly DirectoryAuthority[],
+  principal: DirectoryScope,
+  now: number,
+  freshnessMs: number
+) =>
+  addressable(publications, authorities, principal, now, freshnessMs).map(
+    ({ id, label }) => ({ ...principal, id, label, state: 'unknown' as const })
+  );
+
 /** Private routing evidence is available only while station enrollment and its snapshot are current. */
 export const resolveDirectoryTarget = (
   publications: readonly DirectoryPublication[],
@@ -176,18 +209,14 @@ export const resolveDirectoryTarget = (
   now: number,
   freshnessMs: number
 ) => {
-  const matches = scopedTargets(
+  const target = addressable(
     publications,
     authorities,
     principal,
     now,
     freshnessMs
-  ).filter(
-    (target) =>
-      target.id === conversationId && target.fresh && target.state === 'active'
-  );
-  const [target] = matches;
-  if (matches.length !== 1 || !target) {
+  ).find((candidate) => candidate.id === conversationId);
+  if (!target) {
     throw new Error('directory_target_unavailable');
   }
   return {
