@@ -71,10 +71,8 @@ const services = (clock?: () => number) => {
   });
   const mailbox = createHostedCorrespondence({
     database: db,
-    resolveSender: (caller, capability) => ({
-      conversationId: links.authorize(caller, caller.sessionMarker, capability)
-        .conversationId,
-    }),
+    resolveSender: (caller, capability) =>
+      links.authorize(caller, caller.sessionMarker, capability),
     resolveTarget: () => ({
       bindingGeneration: 1,
       contractHash: 'contract',
@@ -258,7 +256,11 @@ test('OAuth revocation after protocol admission is checked again before a write 
   let admissions = 0;
   const mailbox = createHostedCorrespondence({
     database: s.db,
-    resolveSender: () => ({ conversationId: 'origin' }),
+    resolveSender: () => ({
+      bindingGeneration: 1,
+      conversationId: 'origin',
+      routeFingerprint: 'origin',
+    }),
     resolveTarget: () => ({
       bindingGeneration: 1,
       contractHash: 'contract',
@@ -279,7 +281,11 @@ test('OAuth revocation after protocol admission is checked again before a write 
       },
     },
     resolveDedicatedSession: () =>
-      Promise.resolve({ conversationId: 'origin' }),
+      Promise.resolve({
+        bindingGeneration: 1,
+        conversationId: 'origin',
+        routeFingerprint: 'origin',
+      }),
     verifyAccessToken: () => {
       verifications += 1;
       return Promise.resolve(verifications < 3 ? principal : null);

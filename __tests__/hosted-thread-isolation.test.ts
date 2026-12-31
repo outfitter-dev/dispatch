@@ -65,7 +65,7 @@ const open = (path: string) => {
   });
   const mcp = createQuietMcp({
     audience: principal.audience,
-    connector: true,
+    connector: 'correspondence',
     inventory: () => [],
     issuer: principal.issuer,
     links,

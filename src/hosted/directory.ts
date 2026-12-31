@@ -238,7 +238,7 @@ export const resolveDedicatedDirectorySession = (
   principal: DirectoryScope,
   now: number,
   freshnessMs: number
-): { conversationId: string } | null => {
+) => {
   const sessions = authorities.flatMap((authority) =>
     authority.tenantId === principal.tenantId
       ? (authority.dedicatedSessions ?? [])
@@ -256,7 +256,7 @@ export const resolveDedicatedDirectorySession = (
     return null;
   }
   try {
-    resolveDirectoryTarget(
+    const current = resolveDirectoryTarget(
       publications,
       [session.authority],
       principal,
@@ -264,7 +264,20 @@ export const resolveDedicatedDirectorySession = (
       now,
       freshnessMs
     );
-    return { conversationId: session.conversationId };
+    const {
+      bindingGeneration,
+      conversationId,
+      hostId,
+      hostIncarnation,
+      routeFingerprint,
+    } = current;
+    return {
+      bindingGeneration,
+      conversationId,
+      hostId,
+      hostIncarnation,
+      routeFingerprint,
+    };
   } catch {
     return null;
   }

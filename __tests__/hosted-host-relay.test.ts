@@ -48,7 +48,11 @@ test('actual host socket recovers lost admission ACK and uploads scoped receipt/
   let active = true;
   const mailbox = createHostedCorrespondence({
     database,
-    resolveSender: () => ({ conversationId: 'origin' }),
+    resolveSender: () => ({
+      bindingGeneration: 1,
+      conversationId: 'origin',
+      routeFingerprint: 'origin',
+    }),
     resolveTarget: () => target,
   });
   const receipt = mailbox.admit(caller, 'capability', {
@@ -213,7 +217,11 @@ test('a replayed resume delivers acknowledged operations again and then continue
   };
   const mailbox = createHostedCorrespondence({
     database,
-    resolveSender: () => ({ conversationId: 'origin' }),
+    resolveSender: () => ({
+      bindingGeneration: 1,
+      conversationId: 'origin',
+      routeFingerprint: 'origin',
+    }),
     resolveTarget: () => target,
   });
   const admit = (operationKey: string) =>

@@ -21,9 +21,13 @@ const principal = {
   tenantId: 'tenant',
 };
 
-const fixture = (exclusive: boolean) => {
+const fixture = (exclusive: boolean, inventoryOnly = false) => {
   const database = new Database(':memory:');
-  const origin = { conversationId: 'operator-selected' };
+  const origin = {
+    bindingGeneration: 1,
+    conversationId: 'operator-selected',
+    routeFingerprint: 'origin',
+  };
   const links = createHostedSessionLinks(database, {
     deliverChallenge: () => Promise.reject(new Error('unexpected challenge')),
     resolveTarget: () => {
@@ -44,7 +48,7 @@ const fixture = (exclusive: boolean) => {
   });
   const mcp = createQuietMcp({
     audience: principal.audience,
-    connector: true,
+    connector: inventoryOnly ? 'inventory' : 'correspondence',
     inventory: () => [
       { ...principal, id: 'one', label: 'One', state: 'unknown' },
       {
@@ -216,6 +220,37 @@ test('connector returns only the public receipt on retry, inspect and wait after
         /private-|routeFingerprint|operator-selected|synthetic body/
       );
     }
+  } finally {
+    await f.close();
+  }
+});
+
+test('a shared client without protected per-thread credentials can discover only the address list', async () => {
+  const f = fixture(false, true);
+  try {
+    expect(f.mcp.manifest.tools.map(({ trailId }) => trailId)).toEqual([
+      'hosted.inventory.list',
+    ]);
+    const metadata = await f.mcp.fetch(
+      new Request(
+        'https://dispatch.example/.well-known/oauth-protected-resource'
+      )
+    );
+    const data = await metadata.json();
+    expect(data.scopes_supported).toEqual(['dispatch:inventory:read']);
+    for (const id of [
+      'hosted.message.send',
+      'hosted.message.inspect',
+      'hosted.message.wait',
+      'hosted.session.link',
+    ]) {
+      const result = await f.call(id, message(), {
+        'com.anthropic/session': 'copied',
+        [QUIET_CAPABILITY_META]: 'borrowed',
+      });
+      expect(result.isError).toBe(true);
+    }
+    expect(f.pending()).toHaveLength(0);
   } finally {
     await f.close();
   }

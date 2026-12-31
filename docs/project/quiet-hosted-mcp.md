@@ -8,6 +8,10 @@ On December 31, 2026, [DIS-212](https://linear.app/outfitter/issue/DIS-212) adde
 
 ## Session credentials
 
+The staging Worker defaults to the inventory profile under [DIS-213](https://linear.app/outfitter/issue/DIS-213). A Claude login may be shared across threads. Until protected per-thread credential carriage is independently verified, the shared client sees only authorized address listing and its single read scope. A copied provider marker, transport ID, tool argument or issuer login cannot establish a private mailbox. The local shared-credential test uses two independently proved links and a client that can retain those credentials. This capability remains unverified in Claude.
+
+The four-tool profile is available to an explicitly exclusive installation. A change in the verified origin generation or route during dispatch suppresses the response. The private ledger checks the same binding on later reads and retries. Only authenticated hosts can upload replies.
+
 A shared OAuth grant requires a verified session capability in each private request's `_meta["dispatch/sessionCapability"]`. `_meta["com.anthropic/session"]` or `_meta["dispatch/session"]` supplies correlation only. A marker without the capability grants no mailbox access.
 
 Confirmation returns the newly minted capability only in the `Dispatch-Session-Capability` HTTP response header. The tool result contains the expiration and sanitized logical enrollment. The implementation buffers each bounded POST result until dispatch completes so it can set the header after the SDK finishes the operation. Clients must store the header as a credential and send it through protected request metadata. They must avoid logging credential headers and metadata. Credential renewal reuses protected metadata and creates no conversation turn. A client unable to carry this channel cannot use a shared grant for private correspondence.

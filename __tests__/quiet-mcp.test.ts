@@ -83,13 +83,7 @@ const fixture = () => {
     database: db,
     resolveSender: (caller, capability) => {
       try {
-        return {
-          conversationId: links.authorize(
-            caller,
-            caller.sessionMarker,
-            capability
-          ).conversationId,
-        };
+        return links.authorize(caller, caller.sessionMarker, capability);
       } catch {
         return null;
       }
@@ -225,8 +219,7 @@ describe('quiet authenticated MCP', () => {
 test('dedicated grant is restricted to its explicit current mailbox without a client capability channel', async () => {
   const db = new Database(':memory:');
   let enrolled = true;
-  const resolveDedicated = () =>
-    enrolled ? { conversationId: 'origin' } : null;
+  const resolveDedicated = () => (enrolled ? target : null);
   const links = createHostedSessionLinks(db, {
     deliverChallenge: () => Promise.resolve(),
     resolveTarget: () => target,
@@ -446,8 +439,7 @@ test('send requires receipt-read scope because an idempotent retry may return a 
         return f.mailbox.admit(...args);
       },
     },
-    resolveDedicatedSession: () =>
-      Promise.resolve({ conversationId: 'origin' }),
+    resolveDedicatedSession: () => Promise.resolve(target),
     verifyAccessToken: () =>
       Promise.resolve({ ...principal, scopes: ['dispatch:message:send'] }),
   });

@@ -1,8 +1,10 @@
 import type { HostedPrincipal } from './auth.js';
+import { originFingerprint } from './correspondence-origin.js';
+import type { CorrespondenceOrigin } from './correspondence-origin.js';
 
 export type DedicatedSessionResolver = (
   principal: HostedPrincipal
-) => Promise<{ conversationId: string } | null>;
+) => Promise<CorrespondenceOrigin | null>;
 
 /** A wait cannot release private output after its grant or exclusive mailbox changes. */
 export const quietResponseAuthorized = async (
@@ -12,7 +14,7 @@ export const quietResponseAuthorized = async (
   authorization: string | null,
   initial: HostedPrincipal,
   dedicated: DedicatedSessionResolver | undefined,
-  conversationId: string | undefined,
+  initialOrigin: CorrespondenceOrigin | undefined,
   sessionChecks: readonly (() => unknown)[]
 ): Promise<boolean> => {
   const current = await authenticate(authorization);
@@ -32,10 +34,13 @@ export const quietResponseAuthorized = async (
   } catch {
     return false;
   }
-  if (dedicated && conversationId) {
+  if (dedicated && initialOrigin) {
     try {
       const resolved = await dedicated(current);
-      return resolved?.conversationId === conversationId;
+      return (
+        !!resolved &&
+        originFingerprint(resolved) === originFingerprint(initialOrigin)
+      );
     } catch {
       return false;
     }
