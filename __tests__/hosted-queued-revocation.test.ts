@@ -167,6 +167,65 @@ test('the original host restores a lost result by digest and never submits a new
   }
 });
 
+test('withheld replay acknowledges a known admission even after loss of its cached envelope', async () => {
+  const f = setup();
+  try {
+    const first = f.request('A');
+    const { id } = first.receipt;
+    const prior = await f.adapter.admit(first);
+    f.database.run(
+      "UPDATE hosted_local_correspondence SET state='submitting', envelope='{}' WHERE operation_id=?",
+      [id]
+    );
+    f.controls.allowRemote = false;
+    f.controls.reserveDenied = true;
+    const local = f.reopen();
+    await expect(local.reconcile(id, '0'.repeat(64))).rejects.toThrow(
+      'operation_conflict'
+    );
+    expect(await local.reconcile(id, hostIntentDigest(first))).toEqual(prior);
+    expect(local.inspect(id)?.lastError).toBe('recovery_pending');
+    await local.flush();
+    expect(f.controls.authorizationCalls).toBe(0);
+    expect(f.controls.nativeCalls).toBe(0);
+    expect(f.inspect(id).providerReceipt?.state).toBe('rejected');
+    expect(local.inspect(id)?.receiptUploaded).toBe(true);
+    f.controls.allowRemote = true;
+    f.controls.reserveDenied = false;
+    const sibling = f.request('B');
+    await local.admit(sibling);
+    await local.flush();
+    expect(f.inspect(sibling.receipt.id).providerReceipt?.state).toBe(
+      'accepted'
+    );
+    expect(f.controls.nativeCalls).toBe(1);
+  } finally {
+    f.close();
+  }
+});
+
+test('a valid but mismatched cached envelope cannot authorize a new provider attempt', async () => {
+  const f = setup();
+  try {
+    const first = f.request('A');
+    await f.adapter.admit(first);
+    const other = f.request('B');
+    f.database.run(
+      'UPDATE hosted_local_correspondence SET envelope=? WHERE operation_id=?',
+      [JSON.stringify(other), first.receipt.id]
+    );
+    await f.adapter.flush();
+    expect(f.controls.authorizationCalls).toBe(0);
+    expect(f.controls.nativeCalls).toBe(0);
+    expect(f.adapter.inspect(first.receipt.id)?.lastError).toBe(
+      'recovery_pending'
+    );
+    expect(f.inspect(first.receipt.id).providerReceipt).toBeNull();
+  } finally {
+    f.close();
+  }
+});
+
 test('host recovery after actor revocation returns only the ID, and never authorizes work', async () => {
   const f = relayFixture();
   try {

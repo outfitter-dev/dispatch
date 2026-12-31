@@ -53,6 +53,19 @@ export const createLocalCorrespondenceHost = (
     }
     return row;
   };
+  const cachedEnvelope = (row: LocalCorrespondenceRow) => {
+    try {
+      const envelope = hostedCorrespondenceEnvelopeSchema.parse(
+        JSON.parse(row.envelope)
+      );
+      return envelope.receipt.id === row.operation_id &&
+        hostIntentDigest(envelope) === row.digest
+        ? envelope
+        : null;
+    } catch {
+      return null;
+    }
+  };
   const savedAdmission = (row: LocalCorrespondenceRow) =>
     JSON.parse(row.admission) as HostAdmission;
   const saveOutcome = database.transaction(
@@ -400,13 +413,6 @@ export const createLocalCorrespondenceHost = (
     store.resetUploads(envelope.receipt.id);
     return admission;
   };
-  const savedEnvelope = (row: LocalCorrespondenceRow) => {
-    try {
-      return hostedCorrespondenceEnvelopeSchema.parse(JSON.parse(row.envelope));
-    } catch (error) {
-      throw new FinalRefusalError('envelope_unreadable', { cause: error });
-    }
-  };
   let flushing: Promise<void> | null = null;
   let cursor = 0;
   // Per recipient, the first work that could not settle in its last try. Later
@@ -425,7 +431,11 @@ export const createLocalCorrespondenceHost = (
       }
       try {
         if (row.state === 'admitted' && !waiting.has(row.recipient_id)) {
-          await submitOnce(savedEnvelope(row), row);
+          const envelope = cachedEnvelope(row);
+          if (!envelope) {
+            throw new FinalRefusalError('envelope_unreadable');
+          }
+          await submitOnce(envelope, row);
         } else if (row.state === 'submitting' && row.receipt === null) {
           await settleInterrupted(row);
         }
@@ -544,10 +554,14 @@ export const createLocalCorrespondenceHost = (
         admission.state === 'admitted' &&
         (row.state === 'submitting' || row.receipt !== null)
       ) {
-        await options.gateway.recoverReservation(
-          id,
-          savedEnvelope(row).receipt.target
-        );
+        const envelope = cachedEnvelope(row);
+        if (envelope) {
+          await options.gateway.recoverReservation(id, envelope.receipt.target);
+        } else {
+          // The digest identifies this admission, but cannot reconstruct a
+          // target. Acknowledge the slot and try only the existing evidence.
+          store.noteError(id, 'recovery_pending');
+        }
       }
       store.resetUploads(id);
       return admission;
