@@ -49,6 +49,18 @@ const isFinalRefusal = (method: string, error: unknown) =>
   error instanceof z.ZodError ||
   error instanceof SyntaxError ||
   (error instanceof Error && claimRefusals.has(error.message));
+const refusal = (method: string, error: unknown) => {
+  if (
+    method !== 'claim' &&
+    error instanceof Error &&
+    error.message === 'host_unavailable'
+  ) {
+    return Response.json({ error: 'unauthorized' }, { status: 401 });
+  }
+  return isFinalRefusal(method, error)
+    ? Response.json({ error: 'host_request_rejected' }, { status: 409 })
+    : Response.json({ error: 'host_request_retryable' }, { status: 503 });
+};
 const reserveSchema = z.strictObject({
   operationId,
   target: hostedCorrespondenceTargetSchema,
@@ -69,7 +81,7 @@ interface Connection {
   generation: number;
   queue: ReturnType<typeof openHostQueue>;
   resumed: boolean;
-  sentSequence: number | null;
+  sent: { sequence: number; reconcile: boolean } | null;
   session: HostSession;
   socket: HostSocket;
 }
@@ -102,14 +114,22 @@ export const createHostRelay = (options: {
   database: HostedSqlDatabase;
   isHostCurrent: (host: HostIdentity) => boolean;
   mailbox: Mailbox;
+  now?: () => number;
   publishDirectory: (host: HostIdentity, input: unknown) => unknown;
 }) => {
+  const now = options.now ?? Date.now;
+  const canDeliver = (
+    host: HostIdentity,
+    envelope: z.infer<typeof hostedCorrespondenceEnvelopeSchema>
+  ) =>
+    Date.parse(envelope.receipt.expiresAt) > now() &&
+    options.authorizeOperation(host, envelope);
   const authorize = (session: HostSession, id: string) => {
     const queue = openHostQueue(options.database, session.host);
     const envelope = hostedCorrespondenceEnvelopeSchema.parse(
       queue.envelope(id)
     );
-    if (!options.authorizeOperation(session.host, envelope)) {
+    if (!canDeliver(session.host, envelope)) {
       throw new Error('operation_unauthorized');
     }
     return envelope;
@@ -144,16 +164,29 @@ export const createHostRelay = (options: {
     if (
       next &&
       connection.resumed &&
-      next.sequence !== connection.sentSequence
+      next.sequence !== connection.sent?.sequence
     ) {
-      send(connection, {
-        envelope: hostedCorrespondenceEnvelopeSchema.parse(next.envelope),
+      const envelope = hostedCorrespondenceEnvelopeSchema.parse(next.envelope);
+      const reconcile = !canDeliver(connection.session.host, envelope);
+      const header = {
         generation: connection.generation,
         sequence: next.sequence,
-        type: 'delivery',
-        version: 1,
-      });
-      connection.sentSequence = next.sequence;
+        version: 1 as const,
+      };
+      connection.sent = { reconcile, sequence: next.sequence };
+      // The owner may still hold a lost result. Never re-disclose the body
+      // merely because an old delivery or replay cursor was persisted.
+      send(
+        connection,
+        reconcile
+          ? {
+              ...header,
+              digest: next.digest,
+              operationId: next.operationId,
+              type: 'reconcile',
+            }
+          : { ...header, envelope, type: 'delivery' }
+      );
     }
   };
   return {
@@ -168,19 +201,23 @@ export const createHostRelay = (options: {
         generation,
         queue,
         resumed: false,
-        sentSequence: null,
+        sent: null,
         session,
         socket,
       };
       connections.set(scope, connection);
+      const close = () => {
+        if (connections.get(scope) === connection) {
+          connections.delete(scope);
+        }
+      };
       return {
-        close() {
-          if (connections.get(scope) === connection) {
-            connections.delete(scope);
-          }
-        },
+        close,
         generation,
         receive(text: string) {
+          if (connections.get(scope) !== connection) {
+            return;
+          }
           try {
             assertCurrent(session);
             if (
@@ -206,6 +243,12 @@ export const createHostRelay = (options: {
               throw new Error('connection_superseded');
             }
             if (frame.type === 'admitted') {
+              if (
+                connection.sent?.sequence !== frame.sequence ||
+                (!frame.admission && !connection.sent.reconcile)
+              ) {
+                throw new Error('invalid_frame');
+              }
               queue.ack(
                 generation,
                 frame.sequence,
@@ -222,6 +265,7 @@ export const createHostRelay = (options: {
             }
             synchronize(connection);
           } catch (error) {
+            close();
             disconnect(socket, error);
           }
         },
@@ -264,20 +308,22 @@ export const createHostRelay = (options: {
         } else if (method === 'reserve') {
           const value = reserveSchema.parse(input);
           authorize(session, value.operationId);
-          result = options.mailbox.reserve(
+          options.mailbox.reserve(
             session.host,
             value.operationId,
             value.target
           );
+          result = { id: value.operationId };
         } else if (method === 'recover') {
           // No grant or current target check: the work was already submitted,
           // and this cannot permit another submission.
           const value = reserveSchema.parse(input);
-          result = options.mailbox.recoverReservation(
+          options.mailbox.recoverReservation(
             session.host,
             value.operationId,
             value.target
           );
+          result = { id: value.operationId };
         } else if (method === 'receipt') {
           const value = receiptSchema.parse(input);
           const admission = openHostQueue(
@@ -290,25 +336,24 @@ export const createHostRelay = (options: {
           ) {
             throw new Error('admission_unavailable');
           }
-          result = options.mailbox.recordReceipt(
+          options.mailbox.recordReceipt(
             session.host,
             value.operationId,
             value.receipt
           );
+          result = { id: value.operationId };
         } else if (method === 'reply') {
           const value = replySchema.parse(input);
-          result = options.mailbox.recordReply(
+          options.mailbox.recordReply(
             session.host,
             value.operationId,
             value.reply
           );
+          result = { id: value.operationId };
         } else if (method === 'reject') {
           const value = rejectSchema.parse(input);
-          result = options.mailbox.reject(
-            session.host,
-            value.operationId,
-            value.reason
-          );
+          options.mailbox.reject(session.host, value.operationId, value.reason);
+          result = { id: value.operationId };
         } else if (method === 'directory') {
           result = options.publishDirectory(session.host, input);
         } else {
@@ -319,9 +364,7 @@ export const createHostRelay = (options: {
           { headers: { 'cache-control': 'no-store' } }
         );
       } catch (error) {
-        return isFinalRefusal(method, error)
-          ? Response.json({ error: 'host_request_rejected' }, { status: 409 })
-          : Response.json({ error: 'host_request_retryable' }, { status: 503 });
+        return refusal(method, error);
       }
     },
     notify(host: HostIdentity) {
@@ -330,6 +373,7 @@ export const createHostRelay = (options: {
         try {
           synchronize(connection);
         } catch (error) {
+          connections.delete(hostScope(host));
           disconnect(connection.socket, error);
         }
       }

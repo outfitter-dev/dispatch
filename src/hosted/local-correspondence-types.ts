@@ -26,24 +26,24 @@ export interface LocalCorrespondenceGateway {
   recordReceipt(
     operationId: string,
     receipt: HostedProviderReceipt
-  ): Promise<HostedCorrespondenceReceipt>;
+  ): Promise<Pick<HostedCorrespondenceReceipt, 'id'>>;
   recordReply(
     operationId: string,
     reply: HostedCorrespondenceReply
-  ): Promise<HostedCorrespondenceReceipt>;
+  ): Promise<Pick<HostedCorrespondenceReceipt, 'id'>>;
   reject(
     operationId: string,
     reason: HostedCorrespondenceRejectionReason
-  ): Promise<HostedCorrespondenceReceipt>;
+  ): Promise<Pick<HostedCorrespondenceReceipt, 'id'>>;
   /** Restores a lost reservation for work that was already started. Permits no submission. */
   recoverReservation(
     operationId: string,
     target: HostedCorrespondenceTarget
-  ): Promise<HostedCorrespondenceReceipt>;
+  ): Promise<Pick<HostedCorrespondenceReceipt, 'id'>>;
   reserve(
     operationId: string,
     target: HostedCorrespondenceTarget
-  ): Promise<HostedCorrespondenceReceipt>;
+  ): Promise<Pick<HostedCorrespondenceReceipt, 'id'>>;
 }
 export interface LocalCorrespondenceOptions {
   expectedContractHash: string;

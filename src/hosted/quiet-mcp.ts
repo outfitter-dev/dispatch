@@ -303,6 +303,9 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
               status: 401,
             });
           }
+          if (closed) {
+            return new Response(null, { status: 503 });
+          }
           if (capability) {
             headers.set(QUIET_CAPABILITY_HEADER, capability);
           }

@@ -27,7 +27,7 @@ export const hostClientFrameSchema = z.discriminatedUnion('type', [
     version: z.literal(1),
   }),
   z.strictObject({
-    admission: hostAdmissionSchema,
+    admission: hostAdmissionSchema.nullable(),
     generation: sequence,
     operationId: identifier,
     sequence,
@@ -39,6 +39,14 @@ export const hostServerFrameSchema = z.discriminatedUnion('type', [
   z.strictObject({
     generation: sequence,
     type: z.literal('welcome'),
+    version: z.literal(1),
+  }),
+  z.strictObject({
+    digest: z.string().regex(/^[a-f0-9]{64}$/),
+    generation: sequence,
+    operationId: identifier,
+    sequence,
+    type: z.literal('reconcile'),
     version: z.literal(1),
   }),
   z.strictObject({

@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test';
 import { createHash, randomUUID } from 'node:crypto';
 
-import { createHostAuthenticator } from '../src/hosted/host-auth.js';
+import {
+  createHostAuthenticator,
+  eligibleHosts,
+} from '../src/hosted/host-auth.js';
 
 test('host authentication pins identity and rechecks revocation and expiry', () => {
   const token = randomUUID();
@@ -46,4 +49,22 @@ test('host authentication pins identity and rechecks revocation and expiry', () 
   now = 1000;
   records = [];
   expect(() => session?.assertCurrent()).toThrow('host_unavailable');
+});
+
+test('directory authority ends when its precise credential expires or becomes ambiguous', () => {
+  const host = { hostId: 'station', incarnation: 'first', tenantId: 'tenant' };
+  const replacement = { ...host, incarnation: 'second' };
+  const record = { expiresAt: 100, host, tokenHash: 'f'.repeat(64) };
+  const authorities = [
+    { ...host, grants: [] },
+    { ...replacement, grants: [] },
+  ] as const;
+  expect(eligibleHosts(authorities, [record], 99)).toEqual([authorities[0]]);
+  expect(eligibleHosts(authorities, [record], 100)).toEqual([]);
+  expect(
+    eligibleHosts(authorities, [record, { ...record, host: replacement }], 99)
+  ).toEqual([]);
+  expect(
+    eligibleHosts(authorities, [{ ...record, host: replacement }], 99)
+  ).toEqual([authorities[1]]);
 });

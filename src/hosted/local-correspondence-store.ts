@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
-import { createHash } from 'node:crypto';
 
 import type { HostedCorrespondenceEnvelope } from './correspondence-types.js';
+import { hostIntentDigest } from './host-queue.js';
 import type { HostAdmission } from './host-queue.js';
 
 export interface LocalCorrespondenceRow {
@@ -24,25 +24,6 @@ export interface LocalCorrespondenceRow {
   sender_id: string | null;
   state: string;
 }
-export const localIntentDigest = (envelope: HostedCorrespondenceEnvelope) =>
-  createHash('sha256')
-    .update(
-      JSON.stringify({
-        actorId: envelope.actorId,
-        grantId: envelope.grantId,
-        receipt: {
-          body: envelope.receipt.body,
-          createdAt: envelope.receipt.createdAt,
-          expiresAt: envelope.receipt.expiresAt,
-          id: envelope.receipt.id,
-          originConversationId: envelope.receipt.originConversationId,
-          target: envelope.receipt.target,
-        },
-        tenantId: envelope.tenantId,
-      })
-    )
-    .digest('hex');
-
 export const createLocalCorrespondenceStore = (
   database: Database,
   scope: string
@@ -130,7 +111,7 @@ export const createLocalCorrespondenceStore = (
         [
           scope,
           envelope.receipt.id,
-          localIntentDigest(envelope),
+          hostIntentDigest(envelope),
           JSON.stringify(envelope),
           JSON.stringify(admission),
           attempt?.id ?? null,

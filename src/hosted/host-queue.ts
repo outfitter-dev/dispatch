@@ -29,7 +29,7 @@ interface QueueRow {
   outcome: string | null;
   sequence: number;
 }
-const intentDigest = (envelope: QueuedEnvelope) =>
+export const hostIntentDigest = (envelope: QueuedEnvelope) =>
   createHash('sha256')
     .update(
       JSON.stringify({
@@ -98,7 +98,7 @@ export const openHostQueue = (
   const enqueue = database.transaction(
     (envelopes: readonly QueuedEnvelope[]) => {
       for (const envelope of envelopes) {
-        const digest = intentDigest(envelope);
+        const digest = hostIntentDigest(envelope);
         const existing = byId.get(scope, envelope.receipt.id);
         if (existing) {
           if (existing.digest !== digest) {
@@ -134,7 +134,7 @@ export const openHostQueue = (
       generation: number,
       sequence: number,
       operationId: string,
-      outcome: HostAdmission
+      outcome: HostAdmission | null
     ) => {
       const live = current();
       if (live.generation !== generation) {
@@ -143,6 +143,15 @@ export const openHostQueue = (
       const row = bySequence.get(scope, sequence);
       if (!row || row.operation_id !== operationId) {
         throw new Error('operation_unavailable');
+      }
+      // A bodyless reconciliation may find no local record. Advance over
+      // this withheld slot without inventing an admission or clearing one.
+      if (outcome === null) {
+        if (row.outcome !== null || sequence !== live.cursor + 1) {
+          throw new Error('admission_conflict');
+        }
+        advance(sequence);
+        return;
       }
       const encoded = JSON.stringify(outcome);
       if (row.outcome !== null) {
@@ -188,6 +197,7 @@ export const openHostQueue = (
       const row = bySequence.get(scope, current().cursor + 1);
       return row
         ? {
+            digest: row.digest,
             envelope: JSON.parse(row.envelope) as unknown,
             operationId: row.operation_id,
             sequence: row.sequence,
