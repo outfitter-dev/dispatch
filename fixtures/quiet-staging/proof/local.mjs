@@ -92,6 +92,41 @@ const run = async (issuer, worker) => {
   await refused(client.access);
   await worker.enroll([client.grant]);
   await worker.publish();
+  const diagnostics = await worker.status();
+  assert.equal(diagnostics.observer, 'gateway');
+  assert.equal(diagnostics.activeGrants, 1);
+  assert.equal(diagnostics.stations.length, 1);
+  const [{ lastConfirmedAgeMs, publicationAgeMs, ...status }] =
+    diagnostics.stations;
+  assert.ok(lastConfirmedAgeMs >= 0 && lastConfirmedAgeMs < 45_000);
+  assert.ok(publicationAgeMs >= 0 && publicationAgeMs < 300_000);
+  assert.deepEqual(
+    [status],
+    [
+      {
+        activeGrants: 1,
+        awaitingAdmission: false,
+        backlog: {
+          oldestQueuedAgeMs: null,
+          queued: 0,
+          reserved: 0,
+          unknownReceipts: 0,
+        },
+        credential: 'current',
+        directory: 'fresh',
+        lease: 'current',
+        publishedEntries: 2,
+        slot: 0,
+      },
+    ]
+  );
+  const nonOperator = await worker.request(
+    new Request(new URL('/operator/status', resource), {
+      headers: { authorization: `Bearer ${client.access}` },
+    })
+  );
+  assert.equal(nonOperator.status, 401);
+  await nonOperator.body?.cancel();
   const initial = await connect(worker, client.access);
   const payload = {
     body: 'Synthetic connector check',
@@ -148,6 +183,21 @@ const run = async (issuer, worker) => {
         assert.equal(result.structuredContent.timedOut, true);
       }
     }
+    const before = await worker.status();
+    assert.ok(
+      Number.isSafeInteger(before.sqliteBytes) && before.sqliteBytes > 0
+    );
+    const traffic = await worker.measure(resumed, tool);
+    const after = await worker.status();
+    assert.ok(Number.isSafeInteger(after.sqliteBytes) && after.sqliteBytes > 0);
+    console.log(
+      'Local workerd usage',
+      JSON.stringify({
+        ...traffic,
+        afterBytes: after.sqliteBytes,
+        beforeBytes: before.sqliteBytes,
+      })
+    );
     await worker.publish(2);
     for (const [operation, args] of [
       ['send', payload],
@@ -175,6 +225,9 @@ const run = async (issuer, worker) => {
     await prior.close();
   }
   await worker.enroll([]);
+  const revoked = await worker.status();
+  assert.equal(revoked.activeGrants, 0);
+  assert.equal(revoked.stations[0].activeGrants, 0);
   await refused(refreshed);
   await refused(client.access);
   assert.ok(worker.contractHash());

@@ -227,14 +227,47 @@ export const createStudioDirectorySource = (
     }
     return binding;
   };
+  const projection = () => {
+    const grants = database
+      .query<GrantRow, [string, string, string]>(
+        'SELECT grant_id,actor_id,conversation_id,generation,label FROM hosted_directory_enrollments WHERE host_id=? AND tenant_id=? AND incarnation=? ORDER BY grant_id,actor_id,conversation_id'
+      )
+      .all(config.hostId, config.tenantId, config.incarnation);
+    const entries = grants.flatMap((grant) => {
+      const binding = currentBinding(grant.conversation_id, grant.generation);
+      return binding
+        ? [
+            {
+              actorId: grant.actor_id,
+              bindingGeneration: binding.generation,
+              contractHash: config.contractHash,
+              grantId: grant.grant_id,
+              id: grant.conversation_id,
+              label: grant.label,
+              routeFingerprint: routeFingerprint(binding),
+              state: routeState(binding),
+              tenantId: config.tenantId,
+            },
+          ]
+        : [];
+    });
+    return { enrolled: grants.length, entries };
+  };
+  // A preview reads the same route decisions without consuming a sequence.
+  const preview = () => {
+    const { entries, enrolled } = projection();
+    const active = entries.filter((entry) => entry.state === 'active').length;
+    return {
+      active,
+      enrolled,
+      omitted: enrolled - entries.length,
+      relinkRequired: entries.length - active,
+    };
+  };
   const publish = (generatedAt: number) =>
     database
       .transaction(() => {
-        const grants = database
-          .query<GrantRow, [string, string, string]>(
-            'SELECT grant_id,actor_id,conversation_id,generation,label FROM hosted_directory_enrollments WHERE host_id=? AND tenant_id=? AND incarnation=? ORDER BY grant_id,actor_id,conversation_id'
-          )
-          .all(config.hostId, config.tenantId, config.incarnation);
+        const { entries } = projection();
         database
           .query(
             'INSERT INTO hosted_directory_sequences VALUES (?,?,?,1) ON CONFLICT(host_id,tenant_id,incarnation) DO UPDATE SET sequence=sequence+1'
@@ -248,27 +281,7 @@ export const createStudioDirectorySource = (
             .get(config.hostId, config.tenantId, config.incarnation)
             ?.sequence ?? 0;
         return directorySnapshotSchema.parse({
-          entries: grants.flatMap((grant) => {
-            const binding = currentBinding(
-              grant.conversation_id,
-              grant.generation
-            );
-            return binding
-              ? [
-                  {
-                    actorId: grant.actor_id,
-                    bindingGeneration: binding.generation,
-                    contractHash: config.contractHash,
-                    grantId: grant.grant_id,
-                    id: grant.conversation_id,
-                    label: grant.label,
-                    routeFingerprint: routeFingerprint(binding),
-                    state: routeState(binding),
-                    tenantId: config.tenantId,
-                  },
-                ]
-              : [];
-          }),
+          entries,
           generatedAt,
           hostId: config.hostId,
           incarnation: config.incarnation,
@@ -277,5 +290,5 @@ export const createStudioDirectorySource = (
         });
       })
       .immediate();
-  return { enroll, publish, resolveLocalTarget, revoke };
+  return { enroll, preview, publish, resolveLocalTarget, revoke };
 };

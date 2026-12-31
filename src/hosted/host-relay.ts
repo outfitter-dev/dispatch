@@ -371,5 +371,31 @@ export const createHostRelay = (options: {
         }
       }
     },
+    // Inspect only the existing lease. Never claim, refresh or close a connection.
+    observe(host: HostIdentity) {
+      const owner = connections.get(hostScope(host));
+      if (!owner) {
+        return { lease: 'absent' as const };
+      }
+      try {
+        assertOwner(owner);
+        if (!owner.ready) {
+          return { lease: 'negotiating' as const };
+        }
+        const lastConfirmedAgeMs = now() - (owner.deadline - HOST_LEASE_MS);
+        if (lastConfirmedAgeMs < 0) {
+          return { lease: 'unavailable' as const };
+        }
+        return {
+          awaitingAdmission: owner.sent !== null,
+          lastConfirmedAgeMs,
+          lease: 'current' as const,
+        };
+      } catch (error) {
+        return error instanceof Error && error.message === 'lease_expired'
+          ? { lease: 'expired' as const }
+          : { lease: 'unavailable' as const };
+      }
+    },
   };
 };

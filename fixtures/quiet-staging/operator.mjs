@@ -46,7 +46,7 @@ export const invocation = (action) => {
           operatorHash: '0'.repeat(64),
           subdomain: 'example',
         },
-    action === 'teardown' ? 0 : Date.now()
+    action
   );
   return {
     apply: args.apply,

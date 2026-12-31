@@ -101,10 +101,57 @@ describe('one disposable staging target', () => {
       { operatorReference: '' },
       { tokenHash: input.operatorHash },
       { hostId: '../bad' },
+      { incarnation: 'one ' },
+      { grantId: ' grant' },
       { expiresAt: 1 },
     ]) {
       expect(() =>
         createPlan({ ...input, station: { ...station, ...change } })
+      ).toThrow();
+    }
+  });
+
+  test('only teardown reconstructs the exact prior station plan for the saved receipt', () => {
+    const station = {
+      actorId: 'actor',
+      conversationId: 'origin',
+      expiresAt: 1,
+      grantId: 'grant',
+      hostId: 'lab',
+      incarnation: 'one',
+      operatorReference: 'owner',
+      tenantId: 'tenant',
+      tokenHash: 'b'.repeat(64),
+    };
+    const old = {
+      ...input,
+      station: {
+        ...station,
+        actorId: ' actor',
+        grantId: ' grant ',
+        incarnation: 'one ',
+      },
+    };
+    expect(createPlan(old, 'teardown')).toEqual(
+      createPlan({ ...input, station }, 'teardown')
+    );
+    expect(() =>
+      createPlan(
+        { ...old, station: { ...old.station, expiresAt: Date.now() + 60_000 } },
+        'deploy'
+      )
+    ).toThrow();
+    for (const change of [
+      { tenantId: ' ' },
+      { hostId: 'lab ' },
+      { tokenHash: input.operatorHash },
+      { extra: 'unexpected' },
+    ]) {
+      expect(() =>
+        createPlan(
+          { ...old, station: { ...old.station, ...change } },
+          'teardown'
+        )
       ).toThrow();
     }
   });

@@ -1,3 +1,8 @@
+import {
+  directoryEntrySchema,
+  directorySnapshotSchema,
+} from '../../src/hosted/directory.js';
+import { hostGatewayOrigin } from '../../src/hosted/host-gateway.js';
 import { createStationControl } from '../../src/hosted/station-control.js';
 import {
   openPrivateDatabase,
@@ -9,12 +14,27 @@ const main = async () => {
   const [command, ...extra] = process.argv.slice(2);
   if (
     !command ||
-    !['enroll', 'enable', 'disable', 'status'].includes(command) ||
+    !['enroll', 'enable', 'disable', 'status', 'preview'].includes(command) ||
     extra.length
   ) {
     throw new Error('invalid_command');
   }
   const config = readConfiguration();
+  // Inspection and offline disable must remain available to older stations.
+  if (command === 'preview' || command === 'enroll' || command === 'enable') {
+    hostGatewayOrigin(config.host.gatewayOrigin, config.host.host.hostId);
+  }
+  if (command === 'preview') {
+    console.log(
+      JSON.stringify({
+        directoryEntryFields: Object.keys(directoryEntrySchema.shape),
+        directoryFields: Object.keys(directorySnapshotSchema.shape),
+        observer: 'configuration',
+        senderMappings: config.host.senderMappings.length,
+      })
+    );
+    return;
+  }
   if (command === 'enroll') {
     const identity = openStationIdentity(config.identityPath);
     try {

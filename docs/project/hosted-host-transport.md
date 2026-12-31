@@ -34,6 +34,8 @@ Point `DISPATCH_HOSTED_CONFIG` at an absolute, private JSON file. Use mode 0600 
 - `controlPath` names a new absolute SQLite file kept outside the identity backup and any synchronized folder. The first enrollment creates it exclusively. Retain it across normal restarts.
 - `host` matches [configuredHostSchema](../../src/hosted/configured-host.ts). Pin `gatewayOrigin`, `host` (tenant, host ID and incarnation), `expectedContractHash`, `claudePath`, optional `codexPath` and exact `senderMappings`. Keep credentials out of configuration, arguments and logs.
 
+Before enrollment, `bun --no-env-file fixtures/hosted-correspondence/control.ts preview` validates the private configuration and reports only the sender mapping count and directory field names. Preview, enrollment and enablement require the same gateway origin and host ID as startup. Use the bare HTTPS origin, with no resource path, query or user information. Only loopback can use HTTP. Preview opens neither database and contacts no service. The directory shares the station and tenant identity, incarnation, clock, sequence and selected entries with the gateway. Each entry includes the grant, actor, conversation ID, operator label, generation, route fingerprint, contract and state. Use neutral labels. An initialized directory source can report projected enrollment counts through `preview()` without advancing the sequence. See [observer differences](hosted-recovery.md#compare-observations-before-taking-action).
+
 Use the operator commands separately. Enrollment starts disabled. Verify the private configuration and grants before enabling. Enabling by itself opens no connection.
 
 ```sh

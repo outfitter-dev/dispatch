@@ -100,6 +100,8 @@ export const startLocalWorker = async (auth, resource, exclusive = false) => {
   options.cf = false;
   const local = new Miniflare(options);
   let contractHash;
+  let requests = 0;
+  let bodyBytes = 0;
   const request = async (input) => {
     const url = new URL(input.url);
     assert.equal(url.origin, new URL(resource).origin);
@@ -115,8 +117,11 @@ export const startLocalWorker = async (auth, resource, exclusive = false) => {
     endpoint.pathname = url.pathname;
     endpoint.search = url.search;
     assert.equal(endpoint.origin, address.origin);
+    const body = input.body ? await input.arrayBuffer() : undefined;
+    requests += 1;
+    bodyBytes += body?.byteLength ?? 0;
     const response = await transport(endpoint, {
-      body: input.body ? await input.arrayBuffer() : undefined,
+      body,
       headers,
       method: input.method,
       redirect: 'error',
@@ -173,6 +178,15 @@ export const startLocalWorker = async (auth, resource, exclusive = false) => {
           ...grant,
         }))
       ),
+    async measure(client, tool) {
+      const start = requests;
+      const bytes = bodyBytes;
+      await station.measure(client, tool);
+      return {
+        httpRequests: requests - start,
+        requestBodyBytes: bodyBytes - bytes,
+      };
+    },
     async publish(sequence = 1) {
       assert.ok(exclusive);
       snapshot = {
@@ -189,10 +203,24 @@ export const startLocalWorker = async (auth, resource, exclusive = false) => {
       if (station) {
         await publish(station.headers());
       } else {
-        station = await startProofStation(await local.ready, token, publish);
+        station = await startProofStation(
+          await local.ready,
+          token,
+          publish,
+          (path, init) => request(new Request(new URL(path, resource), init))
+        );
         await station.checkOccupied();
       }
     },
     request,
+    async status() {
+      const url = new URL('/operator/status', resource);
+      const response = await request(
+        new Request(url, { headers: { authorization: `Bearer ${operator}` } })
+      );
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return response.json();
+    },
   };
 };

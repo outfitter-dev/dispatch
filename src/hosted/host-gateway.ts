@@ -46,12 +46,8 @@ interface BoundLease {
   readonly token: string;
   isLive(): boolean;
 }
-export const createHostGateway = (options: {
-  hostId: string;
-  origin: string;
-  token: string;
-}) => {
-  const origin = new URL(options.origin);
+export const hostGatewayOrigin = (value: string, hostId: string) => {
+  const origin = new URL(value);
   if (
     (origin.protocol !== 'https:' &&
       !(origin.protocol === 'http:' && origin.hostname === '127.0.0.1')) ||
@@ -60,9 +56,23 @@ export const createHostGateway = (options: {
     origin.password ||
     origin.search ||
     origin.hash ||
-    !options.token.trim() ||
-    !/^[a-zA-Z0-9_-]{1,256}$/.test(options.hostId)
+    !/^[a-zA-Z0-9_-]{1,256}$/.test(hostId)
   ) {
+    throw new Error('invalid_host_gateway');
+  }
+  return origin;
+};
+
+export const createHostGateway = (
+  options: {
+    hostId: string;
+    origin: string;
+    token: string;
+  },
+  request: (url: URL, init: RequestInit) => Promise<Response> = fetch
+) => {
+  const origin = hostGatewayOrigin(options.origin, options.hostId);
+  if (!options.token.trim()) {
     throw new Error('invalid_host_gateway');
   }
   const path = `/hosts/${options.hostId}`;
@@ -77,7 +87,7 @@ export const createHostGateway = (options: {
     if (Buffer.byteLength(body) > maximum) {
       throw new Error('request_too_large');
     }
-    const response = await fetch(new URL(`${path}/${method}`, origin), {
+    const response = await request(new URL(`${path}/${method}`, origin), {
       body,
       headers: {
         authorization: `Bearer ${options.token}`,
