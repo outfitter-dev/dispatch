@@ -65,6 +65,9 @@ export const relayFixture = (credentialLifetime = 60_000) => {
     mailbox,
     now,
     publishDirectory: (_host, input) => {
+      if (input && typeof input === 'object' && 'fault' in input) {
+        throw new Error('simulated storage failure');
+      }
       if (input && typeof input === 'object' && 'reject' in input) {
         throw new Error('directory_snapshot_stale');
       }

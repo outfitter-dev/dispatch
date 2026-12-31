@@ -178,6 +178,7 @@ export const startLocalWorker = async (auth, resource, exclusive = false) => {
         await publish(station.headers());
       } else {
         station = await startProofStation(await local.ready, token, publish);
+        await station.checkOccupied();
       }
     },
     request,

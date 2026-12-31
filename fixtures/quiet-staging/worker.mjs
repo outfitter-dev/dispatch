@@ -279,7 +279,9 @@ export class QuietStaging extends DurableObject {
         connection = this.relay.accept(session, server);
       } catch (error) {
         server.close(
-          error instanceof Error && error.message === 'host_already_connected'
+          // An old lease can linger after a network change. Wait for it
+          // to expire without evicting its owner or disabling reconnects.
+          error instanceof Error && error.message === 'host_unavailable'
             ? 1008
             : 1011,
           'Host unavailable'

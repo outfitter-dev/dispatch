@@ -200,3 +200,22 @@ test('a rotated verifier replaces a revoked owner and rejects delayed frames and
     f.database.close();
   }
 });
+
+test('storage failure retires a lease without turning a directory refresh into a policy hold', async () => {
+  const f = relayFixture();
+  try {
+    const first = f.connect();
+    await first.resume();
+    const response = await post(f, first.headers, '{"fault":true}');
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'host_request_retryable' });
+    expect(first.closed).toEqual([1011]);
+    const retry = f.connect();
+    await retry.resume();
+    f.request('next');
+    f.relay.notify(station);
+    expect(retry.frames.shift()?.type).toBe('delivery');
+  } finally {
+    f.database.close();
+  }
+});

@@ -36,7 +36,28 @@ export const startProofStation = async (address, token, publish) => {
   try {
     await client.initial;
     assert.equal(client.status().state, 'connected');
-    return { headers, stop: client.stop };
+    const checkOccupied = async () => {
+      const duplicate = new WebSocket(socketUrl, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      const closed = Promise.withResolvers();
+      duplicate.addEventListener('close', (event) =>
+        closed.resolve(event.code)
+      );
+      const timer = setTimeout(
+        () => closed.reject(new Error('duplicate handshake timed out')),
+        3000
+      );
+      try {
+        const code = await closed.promise;
+        assert.equal(code, 1011);
+        assert.equal(client.status().state, 'connected');
+      } finally {
+        clearTimeout(timer);
+        duplicate.close();
+      }
+    };
+    return { checkOccupied, headers, stop: client.stop };
   } catch (error) {
     await client.stop();
     throw error;

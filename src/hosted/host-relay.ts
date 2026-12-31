@@ -37,6 +37,12 @@ interface Connection {
 
 const policyErrors = new Set([
   'host_unavailable',
+  'directory_station_unavailable',
+  'directory_grant_unavailable',
+  'directory_duplicate_target',
+  'directory_invalid_clock',
+  'directory_snapshot_stale',
+  'directory_snapshot_conflict',
   'connection_superseded',
   'invalid_frame',
   'invalid_resume',
@@ -45,12 +51,12 @@ const policyErrors = new Set([
   'operation_unavailable',
   'sequence_gap',
 ]);
+const isPolicyError = (error: unknown) =>
+  error instanceof SyntaxError ||
+  error instanceof z.ZodError ||
+  (error instanceof Error && policyErrors.has(error.message));
 const disconnect = (socket: HostSocket, error: unknown) => {
-  const policy =
-    error instanceof SyntaxError ||
-    error instanceof z.ZodError ||
-    (error instanceof Error && policyErrors.has(error.message));
-  socket.close(policy ? 1008 : 1011, 'Host unavailable');
+  socket.close(isPolicyError(error) ? 1008 : 1011, 'Host unavailable');
 };
 
 /** Runtime supplies HTTP upgrade and storage. All host writes remain behind fresh configured host authority. */
@@ -338,8 +344,11 @@ export const createHostRelay = (options: {
           return receipt;
         } catch (error) {
           connections.delete(scope);
-          owner.socket.close(1008, 'Directory refused');
-          throw error;
+          disconnect(owner.socket, error);
+          if (isPolicyError(error)) {
+            throw error;
+          }
+          throw new Error('host_request_retryable', { cause: error });
         }
       },
     }),

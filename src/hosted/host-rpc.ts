@@ -49,6 +49,13 @@ const refusal = (method: string, error: unknown) => {
   ) {
     return Response.json({ error: 'unauthorized' }, { status: 401 });
   }
+  if (
+    method === 'directory' &&
+    error instanceof Error &&
+    error.message === 'host_request_retryable'
+  ) {
+    return Response.json({ error: 'host_request_retryable' }, { status: 503 });
+  }
   return isFinalRefusal(method, error)
     ? Response.json({ error: 'host_request_rejected' }, { status: 409 })
     : Response.json({ error: 'host_request_retryable' }, { status: 503 });
