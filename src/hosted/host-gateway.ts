@@ -14,6 +14,34 @@ import {
   readHostJson,
 } from './host-wire.js';
 
+const unwrapResponse = (
+  method: string,
+  response: Response,
+  payload: unknown
+) => {
+  if (!response.ok) {
+    // Only a relay refusal can settle a restored claim. A proxy error
+    // or damaged reply cannot prove that a provider attempt never ran.
+    const refused =
+      response.status === 409 &&
+      z
+        .strictObject({ error: z.literal('host_request_rejected') })
+        .safeParse(payload).success;
+    throw new Error(
+      refused ? 'host_request_rejected' : 'host_request_retryable'
+    );
+  }
+  const wrapped = z.strictObject({ result: z.unknown() }).safeParse(payload);
+  if (!wrapped.success) {
+    throw new Error(
+      method === 'directory'
+        ? 'directory_ack_mismatch'
+        : 'host_request_retryable'
+    );
+  }
+  return wrapped.data.result;
+};
+
 interface BoundLease {
   readonly token: string;
   isLive(): boolean;
@@ -74,19 +102,14 @@ export const createHostGateway = (options: {
     ) {
       throw new Error('host_request_retryable');
     }
-    if (!response.ok) {
+    if (!response.ok && method !== 'claim') {
       throw new Error('host_request_rejected');
     }
-    const wrapped = z
-      .strictObject({ result: z.unknown() })
-      .safeParse(await readHostJson(response, maximum));
-    if (!wrapped.success) {
-      throw new Error('host_request_rejected');
-    }
+    const payload = await readHostJson(response, maximum);
     if (current !== lease || !current.isLive()) {
       throw new Error('host_unavailable');
     }
-    return wrapped.data.result;
+    return unwrapResponse(method, response, payload);
   };
   const acknowledge = async (
     method: string,
