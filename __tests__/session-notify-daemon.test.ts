@@ -387,6 +387,39 @@ test.each(['before', 'after'])(
   }
 );
 
+test('SessionEnd captured after exit reporting keeps the managed identity across restart', async () => {
+  const fixture = setup();
+  const { close, launch } = managedRuns(fixture);
+  await fixture.subscribe({ repeat: true });
+  const worker = fixture.start();
+  launch(1);
+  close();
+  await worker.runTick();
+  const reported = await fixture.show();
+  expect(reported).toMatchObject({ fireCount: 1, state: 'active' });
+  await worker.stop();
+  daemons.delete(worker);
+  fixture.reopen();
+  await fixture.subscribe({ subscriptionId: 'after-report' });
+  // The hook is captured later, while the same binding still owns this session.
+  fixture.record('SessionEnd', {}, new Date(Date.now() + 1).toISOString());
+  const restarted = fixture.start();
+  await restarted.runTick();
+  const recent = () =>
+    notify(fixture.identity, {
+      action: 'show',
+      subscriptionId: 'after-report',
+    });
+  expect(await recent()).toMatchObject({ fireCount: 0, state: 'active' });
+  expect(await fixture.show()).toEqual(reported);
+  const replacement = managedRuns(fixture);
+  replacement.launch(2);
+  replacement.close();
+  await restarted.runTick();
+  expect(await recent()).toMatchObject({ fireCount: 1, state: 'fired' });
+  expect(await fixture.show()).toMatchObject({ fireCount: 2 });
+});
+
 test('SessionEnd and reconciliation share one exit per managed launch in either order', async () => {
   const fixture = setup();
   const { close, launch } = managedRuns(fixture);

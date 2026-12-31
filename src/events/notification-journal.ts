@@ -144,7 +144,8 @@ const resultFor = (event: DispatchLifecycleEvent): string => {
 // another generation is current by the time the file is imported. Never
 // infer the launch from the conversation's most recent block alone. A rebind
 // closes one binding and opens the next at the same millisecond. Keep both
-// candidates at that boundary, even if the first exit was already reported.
+// candidates at that boundary. Reporting a closure does not end the binding
+// or change the identity of a later hook from that launch.
 const managedHookExit = (db: Database, event: DispatchLifecycleEvent) => {
   const native = event.detail.session_id;
   if (
@@ -165,10 +166,8 @@ const managedHookExit = (db: Database, event: DispatchLifecycleEvent) => {
     >(
       `SELECT l.generation,l.idempotency_key
      FROM runtime_bindings b JOIN managed_rex_launches l USING(host_id,conversation_id,generation)
-     LEFT JOIN worker_reported_exits x ON x.host_id=l.host_id AND x.idempotency_key=l.idempotency_key AND x.generation=l.generation
      WHERE b.host_id=?1 AND b.conversation_id=?2 AND b.native_conversation_id=?3
        AND b.authority='manage' AND b.bound_at<=?4 AND (b.ended_at IS NULL OR b.ended_at>=?4)
-       AND (x.reported_at IS NULL OR x.reported_at>=?4 OR b.ended_at=?4)
        AND l.state IN ('ready','closed')
        AND b.rex_block_id=CASE WHEN json_valid(l.receipt) THEN json_extract(l.receipt,'$.blockId') END
      LIMIT 2`
