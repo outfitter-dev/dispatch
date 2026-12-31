@@ -1,59 +1,95 @@
 import { expect, test } from 'bun:test';
 import { setup } from './local-correspondence-fixture.js';
 
-test('valid redelivery recovers a receipt from an unreadable host cache without repeating the call', async () => {
-  const f = setup();
-  try {
-    const message = f.request('A');
-    const { id } = message.receipt;
-    const reset = f.backUpRemote();
-    const prior = await f.adapter.admit(message);
-    await f.adapter.flush();
-    const receipt = f.inspect(id).providerReceipt;
-    expect(receipt?.state).toBe('accepted');
-    reset();
-    f.database.run(
-      "UPDATE hosted_local_correspondence SET envelope='{' WHERE operation_id=?",
-      [id]
-    );
-    const local = f.reopen();
-    expect(await local.admit(message)).toEqual(prior);
-    await local.flush();
-    expect(f.inspect(id).providerReceipt).toEqual(receipt);
-    expect(local.inspect(id)?.receiptUploaded).toBe(true);
-    expect(f.controls.nativeCalls).toBe(1);
-    const next = f.request('B');
-    await local.admit(next);
-    await local.flush();
-    expect(f.inspect(next.receipt.id).providerReceipt?.state).toBe('accepted');
-    expect(f.controls.nativeCalls).toBe(2);
-  } finally {
-    f.close();
+test.each(['{', ''])(
+  'redelivery with damaged cache %j recovers a receipt without repeating the call',
+  async (damaged) => {
+    const f = setup();
+    try {
+      const message = f.request('A');
+      const { id } = message.receipt;
+      const reset = f.backUpRemote();
+      const prior = await f.adapter.admit(message);
+      await f.adapter.flush();
+      const receipt = f.inspect(id).providerReceipt;
+      expect(receipt?.state).toBe('accepted');
+      reset();
+      f.database.run(
+        'UPDATE hosted_local_correspondence SET envelope=? WHERE operation_id=?',
+        [damaged, id]
+      );
+      const local = f.reopen();
+      expect(await local.admit(message)).toEqual(prior);
+      await local.flush();
+      expect(f.inspect(id).providerReceipt).toEqual(receipt);
+      expect(local.inspect(id)?.receiptUploaded).toBe(true);
+      expect(f.controls.nativeCalls).toBe(1);
+      const next = f.request('B');
+      await local.admit(next);
+      await local.flush();
+      expect(f.inspect(next.receipt.id).providerReceipt?.state).toBe(
+        'accepted'
+      );
+      expect(f.controls.nativeCalls).toBe(2);
+    } finally {
+      f.close();
+    }
   }
-});
+);
 
-test('a damaged pre-submission backup still checks for an expired spent claim before releasing its recipient', async () => {
+test.each(['{}', ''])(
+  'a backup with cache %j still checks a spent claim before releasing its recipient',
+  async (damaged) => {
+    const f = setup();
+    try {
+      const message = f.request('A');
+      const { id } = message.receipt;
+      await f.adapter.admit(message);
+      const restore = f.backUpHost();
+      await f.adapter.flush();
+      f.expireResults();
+      const local = restore();
+      f.database.run(
+        'UPDATE hosted_local_correspondence SET envelope=? WHERE operation_id=?',
+        [damaged, id]
+      );
+      await local.flush();
+      expect(local.inspect(id)).toMatchObject({
+        lastError: 'result_expired',
+        providerState: 'unknown',
+        state: 'complete',
+      });
+      const sibling = await local.admit(f.request('B'));
+      expect(sibling.state).toBe('held');
+      expect(f.controls.nativeCalls).toBe(1);
+    } finally {
+      f.close();
+    }
+  }
+);
+
+test('a backup before native invocation cannot disprove a still-live spent claim with a lost receipt', async () => {
   const f = setup();
   try {
     const message = f.request('A');
     const { id } = message.receipt;
     await f.adapter.admit(message);
-    const restore = f.backUpHost();
+    let restore = f.backUpHost();
+    f.controls.duringAuthorization = () => {
+      if (f.controls.authorizationCalls === 1) {
+        restore = f.backUpHost();
+      }
+    };
+    f.controls.receiptFailures = 1;
     await f.adapter.flush();
-    f.expireResults();
+    expect(f.controls.nativeCalls).toBe(1);
+    expect(f.inspect(id).providerReceipt).toBeNull();
     const local = restore();
-    f.database.run(
-      "UPDATE hosted_local_correspondence SET envelope='{}' WHERE operation_id=?",
-      [id]
-    );
+    expect(local.inspect(id)?.state).toBe('submitting');
     await local.flush();
-    expect(local.inspect(id)).toMatchObject({
-      lastError: 'result_expired',
-      providerState: 'unknown',
-      state: 'complete',
-    });
-    const sibling = await local.admit(f.request('B'));
-    expect(sibling.state).toBe('held');
+    expect(f.inspect(id).providerReceipt?.state).toBe('unknown');
+    const later = await local.admit(f.request('B'));
+    expect(later.state).toBe('held');
     expect(f.controls.nativeCalls).toBe(1);
   } finally {
     f.close();

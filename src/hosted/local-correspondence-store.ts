@@ -14,6 +14,7 @@ export interface LocalCorrespondenceRow {
   last_error: string | null;
   operation_id: string;
   ordinal: number;
+  payload_retired: number;
   receipt: string | null;
   receipt_uploaded: number;
   recipient_id: string | null;
@@ -35,8 +36,11 @@ export const createLocalCorrespondenceStore = (
     receipt TEXT, receipt_uploaded INTEGER NOT NULL DEFAULT 0, reply TEXT, reply_uploaded INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(scope,operation_id)
   ) STRICT`);
+  // Empty payloads alone can also come from damaged backups.
+  const retired =
+    "envelope='' AND last_error IS 'result_expired' AND state IN ('complete','held','rejected')";
   const find = database.query<LocalCorrespondenceRow, [string, string]>(
-    'SELECT *,rowid AS ordinal FROM hosted_local_correspondence WHERE scope=? AND operation_id=?'
+    `SELECT *,rowid AS ordinal, (${retired}) AS payload_retired FROM hosted_local_correspondence WHERE scope=? AND operation_id=?`
   );
   const uncertain = database.query<
     { operation_id: string },
@@ -135,7 +139,7 @@ export const createLocalCorrespondenceStore = (
     list: (after: number) =>
       database
         .query<LocalCorrespondenceRow, [string, number]>(
-          "SELECT *,rowid AS ordinal FROM hosted_local_correspondence WHERE scope=? AND rowid>? AND envelope<>'' ORDER BY rowid LIMIT 100"
+          `SELECT *,rowid AS ordinal, 0 AS payload_retired FROM hosted_local_correspondence WHERE scope=? AND rowid>? AND NOT (${retired}) ORDER BY rowid LIMIT 100`
         )
         .all(scope, after),
     noteError(id: string, reason: string | null) {

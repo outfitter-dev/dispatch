@@ -44,7 +44,7 @@ Do not use the replay option with a restored host ledger. A host that no longer 
 ### Limits
 
 - A host that stops between its claim and its own record of the attempt reports `unknown`, although nothing was submitted. This is the safe direction.
-- A host ledger copied after the host reserved an attempt but before it recorded the start of the provider call, which includes the last permission check at the gateway, can report `rejected` for work that did arrive. This happens only when the result never reached the gateway.
+- A backup taken between reservation and provider invocation cannot prove rejection if the gateway already spent the claim. When the gateway has no result, a restored reservation becomes `unknown` and holds the recipient until reconciliation.
 - Work that never started and has expired, or whose grant or target is gone, stays `admitted` on the host after a gateway restore. It is not submitted, and the gateway shows no outcome for it.
 - While a restored gateway is still delivering its operations again, two messages for one agent can arrive in the opposite order. This happens only when the host asks to submit the first one just before the gateway has its reservation back, and the second one just after.
 - An operation that has not started and whose saved copy on the host cannot be read is skipped, so that it does not block later work. It stays `admitted` and is never submitted.

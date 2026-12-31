@@ -307,9 +307,12 @@ export const createLocalCorrespondenceHost = (
     // This ledger may be a copy from before the result reached the gateway.
     const claim = await askClaim(row, true);
     const recorded = claim?.providerReceipt;
-    if (recorded || claim?.expiration === 'spent') {
+    if (
+      recorded ||
+      (claim?.claimed === false && claim.expiration !== 'unclaimed')
+    ) {
       // A backup can predate the native invocation even though the gateway
-      // recorded acceptance. An expired result is no proof of rejection.
+      // spent the claim. A lost or expired result cannot prove rejection.
       adoptEarlierSubmission.immediate(row, recorded ?? null);
     } else {
       store.receipt(row.operation_id, JSON.stringify(recoveredReceipt(row)));
@@ -350,7 +353,7 @@ export const createLocalCorrespondenceHost = (
     beforeUpload = false,
     incoming?: HostedCorrespondenceEnvelope
   ) => {
-    if (!row.envelope) {
+    if (row.payload_retired === 1) {
       return true;
     }
     // A matching incoming envelope can supply a missing deadline. Without
