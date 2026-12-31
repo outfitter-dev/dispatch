@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
+
+const digest = (token) => createHash('sha256').update(token).digest('hex');
+const transport = globalThis.fetch;
+const scope = { actorId: 'synthetic', grantId: 'isolated' };
+const host = { hostId: 'fixture', incarnation: 'test-1', tenantId: 'local' };
+const originId = 'test-outbox';
+const authority = {
+  ...host,
+  dedicatedSessions: [
+    {
+      ...scope,
+      conversationId: originId,
+      operatorReference: 'synthetic-exclusive',
+    },
+  ],
+  grants: [scope],
+};
+const entry = (id) => ({
+  ...scope,
+  bindingGeneration: 1,
+  contractHash: digest('contract'),
+  id,
+  label: id,
+  routeFingerprint: digest(id),
+  state: 'active',
+  tenantId: host.tenantId,
+});
+
+export const startLocalWorker = async (auth, resource) => {
+  const token = randomUUID();
+  const operator = randomUUID();
+  const issuerKeys = `${auth.issuer}/jwks`;
+  const config = Bun.JSONC.parse(
+    await Bun.file(new URL('../wrangler.jsonc', import.meta.url)).text()
+  );
+  const bundle = await Bun.build({
+    entrypoints: [fileURLToPath(new URL(`../${config.main}`, import.meta.url))],
+    external: ['node:*', 'cloudflare:*'],
+    target: 'browser',
+  });
+  if (!bundle.success) {
+    throw new AggregateError(bundle.logs, 'Local Worker build failed');
+  }
+  const options = convertV4MiniflareOptions({
+    host: '127.0.0.1',
+    port: 0,
+    workers: [
+      {
+        bindings: {
+          AUTH_ISSUER: auth.issuer,
+          AUTH_JWKS_URL: issuerKeys,
+          DIRECTORY_AUTHORITIES_JSON: JSON.stringify([authority]),
+          HOST_CREDENTIALS_JSON: JSON.stringify([
+            { expiresAt: Date.now() + 120_000, host, tokenHash: digest(token) },
+          ]),
+          MCP_AUDIENCE: resource,
+          OPERATOR_TOKEN_HASH: digest(operator),
+        },
+        compatibilityDate: config.compatibility_date,
+        compatibilityFlags: config.compatibility_flags,
+        durableObjects: {
+          QUIET: { className: 'QuietStaging', useSQLite: true },
+        },
+        modules: true,
+        name: config.name,
+        outboundService(request) {
+          assert.ok(
+            request.url === issuerKeys &&
+              request.method === 'GET' &&
+              !request.headers.has('authorization')
+          );
+          return auth.request(new Request(issuerKeys));
+        },
+        script: await bundle.outputs[0].text(),
+      },
+    ],
+  });
+  options.cf = false;
+  const local = new Miniflare(options);
+  let contractHash;
+  const request = async (input) => {
+    const url = new URL(input.url);
+    assert.equal(url.origin, new URL(resource).origin);
+    // Bun fetch ignores Miniflare's undici dispatcher. Use its loopback listener
+    // and preserve the original HTTPS URL, including the exact MCP audience.
+    const address = await local.ready;
+    assert.equal(address.hostname, '127.0.0.1');
+    const headers = new Headers(input.headers);
+    headers.set('host', url.host);
+    headers.set('MF-Original-URL', url.href);
+    const response = await transport(
+      new URL(url.pathname + url.search, address),
+      {
+        body: input.body ? await input.arrayBuffer() : undefined,
+        headers,
+        method: input.method,
+        redirect: 'error',
+        signal: input.signal,
+      }
+    );
+    if (url.href === resource && input.method === 'POST' && response.ok) {
+      const hash = response.headers.get('x-dispatch-contract-sha256');
+      assert.match(hash, /^[0-9a-f]{64}$/);
+      contractHash ??= hash;
+      assert.equal(hash, contractHash);
+    }
+    return response;
+  };
+  const write = async (path, method, bearer, data) => {
+    const init = {
+      body: JSON.stringify(data),
+      headers: {
+        authorization: `Bearer ${bearer}`,
+        'content-type': 'application/json',
+      },
+      method,
+    };
+    const response = await request(new Request(new URL(path, resource), init));
+    await response.body?.cancel();
+    assert.equal(response.status, 200, path);
+  };
+  return {
+    close: () => local.dispose(),
+    contractHash: () => contractHash,
+    enroll: (grants) =>
+      write(
+        '/operator/grants',
+        'PUT',
+        operator,
+        grants.map((grant) => ({
+          ...scope,
+          active: true,
+          tenantId: host.tenantId,
+          ...grant,
+        }))
+      ),
+    publish: () =>
+      write('/hosts/fixture/directory', 'POST', token, {
+        ...host,
+        entries: [entry(originId), entry('recipient')],
+        generatedAt: Date.now(),
+        sequence: 1,
+      }),
+    request,
+  };
+};
