@@ -107,7 +107,8 @@ test('lease expiry is independent of bearer expiry and server notifications do n
     expect(fresh.status).toBe(200);
     f.advance(1);
     const denied = await post(f, first.headers);
-    expect(denied.status).toBe(401);
+    expect(denied.status).toBe(503);
+    expect(await denied.json()).toEqual({ error: 'host_request_retryable' });
     const successor = f.connect();
     await successor.resume();
     expect(first.closed).toEqual([1011]);
@@ -173,10 +174,29 @@ test('a rejected publication retires its lease immediately, including at refresh
       socket.receive({ type: ready ? 'ping' : 'ready' });
       expect(socket.frames).toEqual([]);
       const socketResponse = await post(f, socket.headers);
-      expect(socketResponse.status).toBe(401);
+      // The original 409 and 1008 remain policy holds. After removal the
+      // relay has no owner and still refuses every write until a handshake.
+      expect(socketResponse.status).toBe(503);
+      expect(socket.frames).toEqual([]);
     } finally {
       f.database.close();
     }
+  }
+});
+
+test('a storage error reading ownership rejects a live RPC without reporting bad credentials', async () => {
+  const f = relayFixture();
+  try {
+    const owner = f.connect();
+    await owner.resume();
+    f.database.run(
+      'ALTER TABLE hosted_host_connections RENAME TO offline_connections'
+    );
+    const refused = await post(f, owner.headers);
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toEqual({ error: 'host_request_retryable' });
+  } finally {
+    f.database.close();
   }
 });
 

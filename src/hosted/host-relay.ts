@@ -113,6 +113,11 @@ export const createHostRelay = (options: {
     assertCurrent(session);
     const connection = connections.get(hostScope(session.host));
     const supplied = request.headers.get(HOST_LEASE_HEADER);
+    // A restarted relay has no socket map. A current credential still needs
+    // a fresh handshake, even when the HTTP refusal wins the close race.
+    if (!connection && z.uuid().safeParse(supplied).success) {
+      throw new Error('host_lease_lost');
+    }
     if (
       !connection?.resumed ||
       (!connection.ready && method !== 'directory') ||
@@ -127,8 +132,11 @@ export const createHostRelay = (options: {
     }
     try {
       assertOwner(connection);
-    } catch {
-      throw new Error('host_lease_unavailable');
+    } catch (error) {
+      throw new Error(
+        isPolicyError(error) ? 'host_lease_unavailable' : 'host_lease_lost',
+        { cause: error }
+      );
     }
   };
   const send = (connection: Connection, frame: HostServerFrame) => {

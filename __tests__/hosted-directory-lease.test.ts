@@ -9,6 +9,7 @@ import { openIdentityStore } from '../src/store/identity/store.js';
 
 import { startCorrespondenceHost } from '../src/hosted/host-client.js';
 import { createHostGateway } from '../src/hosted/host-gateway.js';
+import { relayFixture, station } from './hosted-relay-fixture.js';
 
 const waitUntil = async (done: () => boolean) => {
   const end = Date.now() + 2100;
@@ -146,8 +147,10 @@ const loopback = (respond: (request: Request) => Promise<Response>) => {
               version: 2,
             })
           );
-        } else if (frame.type === 'ready') {
-          ready.push(frame.generation);
+        } else if (frame.type === 'ready' || frame.type === 'ping') {
+          if (frame.type === 'ready') {
+            ready.push(frame.generation);
+          }
           ws.send(JSON.stringify({ generation: 1, type: 'pong', version: 2 }));
         }
       },
@@ -155,6 +158,71 @@ const loopback = (respond: (request: Request) => Promise<Response>) => {
   });
   return { ready, server };
 };
+
+test('a relay restart during a directory refresh reconnects if the HTTP refusal arrives before socket closure', async () => {
+  const f = relayFixture();
+  let now = 0;
+  const leases: (string | null)[] = [];
+  const { server, ready } = loopback(async (request) => {
+    leases.push(request.headers.get('x-dispatch-host-lease'));
+    if (leases.length === 2) {
+      // A new instance still authenticates the station but has no socket owner.
+      // Deliberately leave the client socket open until the HTTP error arrives.
+      return f.relay.fetch(request);
+    }
+    await request.text();
+    return Response.json({
+      result: {
+        hostId: station.hostId,
+        incarnation: station.incarnation,
+        sequence: 1,
+      },
+    });
+  });
+  const gateway = createHostGateway({
+    hostId: station.hostId,
+    origin: server.url.origin,
+    token: f.headers.authorization.slice('Bearer '.length),
+  });
+  const snapshot = {
+    ...station,
+    entries: [],
+    generatedAt: Date.now(),
+    sequence: 1,
+  };
+  const client = startCorrespondenceHost({
+    gateway,
+    local: {
+      admit: () => Promise.reject(new Error('unexpected_delivery')),
+      flush: () => Promise.resolve(),
+    },
+    now: () => now,
+    publish: async () => {
+      await gateway.publishDirectory(snapshot);
+    },
+  });
+  try {
+    await client.initial;
+    now = 30_000;
+    await waitUntil(() => client.status().lastSeenAt === now);
+    now = 60_000;
+    await waitUntil(
+      () => leases.length >= 3 || client.status().state === 'held'
+    );
+    expect(client.status().state).not.toBe('held');
+    await waitUntil(
+      () => client.status().state === 'connected' && ready.length === 2
+    );
+    expect(leases).toHaveLength(3);
+    expect(leases[0]).toBeTruthy();
+    expect(leases[1]).toEqual(leases[0]);
+    expect(leases[2]).not.toEqual(leases[0]);
+  } finally {
+    await client.stop();
+    await server.stop(true);
+    f.database.close();
+  }
+});
 
 test('an authorization crossing the deadline cannot reach a provider before the next timer tick', async () => {
   let now = 0;
