@@ -39,3 +39,5 @@ Each new firing persists a pending delivery in the same transaction. Pending fir
 ## Local verification
 
 Run `bun test __tests__/session-notify*.test.ts`. The process test uses an isolated database and a synthetic executable. It exercises the real enrollment, subscription, completion and status commands and worker restart. The attempt tests cover concurrent workers, overlapping subscriptions, stale enrollment, rollback and lost receipts. No live Claude acceptance or visible arrival has been established by these tests.
+
+The worker and CLI share SQLite's write-ahead log. A Linux regression reproduced the short-lived CLI removing the worker's shared-memory file. Opening and closing another descriptor can [cancel the process's SQLite locks](https://www.sqlite.org/howtocorrupt.html#posix_advisory_locks_canceled_by_a_separate_thread_doing_close_). Verify private modes by inspecting metadata while SQLite owns the connection. The two-process regression in `identity-database-open.test.ts` checks that the worker retains its shared-memory file.
