@@ -1,6 +1,6 @@
 {
   "scope": {"app":"dispatch-next"},
-  "summary": {"entities":0,"resources":5,"signals":0,"trails":42},
+  "summary": {"entities":0,"resources":6,"signals":0,"trails":43},
   "topoGraph": {
     "activationGraph": {"edgeCount":0,"edges":[],"sourceCount":0,"sourceKeys":[],"trailIds":[]},
     "activationSources": {},
@@ -2671,6 +2671,58 @@
         "surfaces": []
       },
       {
+        "allowedSurfaces": ["cli","mcp"],
+        "cli": {"path":["system","usage"],"routes":[{"kind":"canonical","path":["system","usage"],"source":"derived","target":"system.usage"},{"kind":"alias","path":["usage"],"source":"surface","target":"system.usage"}]},
+        "description": "Report remaining Claude and Codex allowances from existing local observations. Stale and unavailable windows have no current estimate.",
+        "exampleCount": 1,
+        "examples": [{"expectedMatch":{"partial":true},"input":{},"kind":"success","name":"No local allowance observations","provenance":{"source":"trail.examples"}}],
+        "id": "system.usage",
+        "input": {"properties":{"provider":{"enum":["claude","codex"],"type":"string"}},"type":"object"},
+        "intent": "read",
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "partial": {"type":"boolean"},
+            "profiles": {
+              "items": {
+                "properties": {
+                  "partial": {"type":"boolean"},
+                  "profile": {"description":"Local client directory label. This does not identify a signed-in account.","type":"string"},
+                  "provider": {"enum":["claude","codex"],"type":"string"},
+                  "source": {"enum":["codex_rollout","claude_cache","claude_statusline"],"type":"string"},
+                  "windows": {
+                    "items": {
+                      "properties": {
+                        "durationMinutes": {"anyOf":[{"type":"number"},{"type":"null"}]},
+                        "lastObservedRemainingPercent": {"anyOf":[{"type":"number"},{"type":"null"}]},
+                        "limitId": {"type":"string"},
+                        "name": {"enum":["primary","secondary","individual","five_hour","seven_day"],"type":"string"},
+                        "observedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                        "reason": {"anyOf":[{"enum":["missing","invalid","expired","too_old","unattributed","withdrawn","account_mismatch"],"type":"string"},{"type":"null"}]},
+                        "remainingPercent": {"anyOf":[{"type":"number"},{"type":"null"}],"description":"Current estimate. Null for a stale, unassigned or unavailable observation."},
+                        "resetsAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                        "status": {"enum":["fresh","stale","unavailable"],"type":"string"}
+                      },
+                      "required": ["durationMinutes","lastObservedRemainingPercent","limitId","name","observedAt","reason","remainingPercent","resetsAt","status"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": ["partial","profile","provider","source","windows"],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": ["partial","profiles"],
+          "type": "object"
+        },
+        "permit": {"scopes":["dispatch:local:read"]},
+        "resources": ["usage.reader"],
+        "surfaces": []
+      },
+      {
         "cli": {"path":["system","versions"],"routes":[{"kind":"canonical","path":["system","versions"],"source":"derived","target":"system.versions"},{"kind":"alias","path":["versions"],"source":"surface","target":"system.versions"}]},
         "description": "Report installed and latest versions of the CLIs Dispatch manages, and current sessions launched with an older one",
         "exampleCount": 1,
@@ -2709,7 +2761,8 @@
         "permit": {"scopes":["dispatch:local:read"]},
         "resources": ["cli.versions","store.identity"],
         "surfaces": []
-      }
+      },
+      {"exampleCount":0,"id":"usage.reader","kind":"resource","surfaces":[]}
     ],
     "forces": [{"acceptedAt":"2026-12-09T16:45:18.849Z","change":"removed","detail":"Trail \"station.ensure\" removed","id":"station.ensure","kind":"trail","severity":"breaking","source":"trails compile --force"}],
     "library": {
@@ -3772,6 +3825,7 @@
           "tail": "runtime.agent.output",
           "unarchive": "agent.unarchive",
           "update": "system.update",
+          "usage": "system.usage",
           "versions": "system.versions",
           "watch": "event.wait"
         }
@@ -3780,6 +3834,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "5061b04ef17567ef5cfdb30be79dd1fa55b4032856e3b6e09a3145d974ee016a",
+  "topoGraphHash": "dd9f0415851a5eb0426448ce3f91b2dfd2b32fc0f0e2ac19250970344a2d1b53",
   "version": 5
 }

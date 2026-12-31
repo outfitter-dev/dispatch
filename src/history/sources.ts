@@ -179,6 +179,15 @@ const optionalMissing = (directory: string, root: Root, error: unknown) =>
   root.optional &&
   (error as NodeJS.ErrnoException).code === 'ENOENT';
 
+// Directory enumeration order is unspecified. Visit newer Codex date
+// partitions before old ones can exhaust the bounded discovery pass.
+const nextDirectory = (pending: string[], provider: HistoryProvider) => {
+  if (provider === 'codex') {
+    pending.sort((a, b) => a.localeCompare(b));
+  }
+  return pending.pop();
+};
+
 /** An explicit bounded probe. No startup or attachment path calls this. */
 export const discoverHistory = (
   env: HistoryEnv,
@@ -203,7 +212,7 @@ export const discoverHistory = (
   for (const root of roots) {
     const pending = [root.path];
     while (pending.length > 0) {
-      const directory = pending.pop();
+      const directory = nextDirectory(pending, root.provider);
       if (directory === undefined) {
         break;
       }
@@ -264,26 +273,8 @@ export const discoverHistory = (
   return { incomplete, sources };
 };
 
-/** Returns an owned read-only descriptor. The caller closes it after its bounded read. */
-export const openHistorySource = (
-  env: HistoryEnv,
-  source: HistorySource
-): number => {
-  if (
-    !isAbsolute(source.path) ||
-    source.path.includes('\0') ||
-    source.path.split(sep).includes('..')
-  ) {
-    throw new Error('History path must be a clean absolute path');
-  }
-  const path = physicalPath(source.path);
-  const root = rootsFor(env, source.provider).find((candidate) => {
-    const parts = segments(candidate, path);
-    return parts !== null && validFile(source.provider, parts);
-  });
-  if (root === undefined) {
-    throw new Error('History path is outside the provider transcript layout');
-  }
+/** For already-selected local artifacts, after the caller validates the layout. */
+export const openLocalFile = (path: string): number => {
   checkDirectories(join(path, '..'));
   const before = lstatSync(path, { bigint: true });
   if (!before.isFile() || before.isSymbolicLink()) {
@@ -313,4 +304,27 @@ export const openHistorySource = (
     closeSync(descriptor);
     throw error;
   }
+};
+
+/** Returns an owned read-only descriptor. The caller closes it after its bounded read. */
+export const openHistorySource = (
+  env: HistoryEnv,
+  source: HistorySource
+): number => {
+  if (
+    !isAbsolute(source.path) ||
+    source.path.includes('\0') ||
+    source.path.split(sep).includes('..')
+  ) {
+    throw new Error('History path must be a clean absolute path');
+  }
+  const path = physicalPath(source.path);
+  const root = rootsFor(env, source.provider).find((candidate) => {
+    const parts = segments(candidate, path);
+    return parts !== null && validFile(source.provider, parts);
+  });
+  if (root === undefined) {
+    throw new Error('History path is outside the provider transcript layout');
+  }
+  return openLocalFile(path);
 };

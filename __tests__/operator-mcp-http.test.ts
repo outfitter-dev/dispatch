@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -700,6 +707,185 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
         | { isError?: boolean }
         | undefined;
       expect(Boolean(refused.body.error || refusedResult?.isError)).toBe(true);
+    } finally {
+      await closeServer?.();
+      identity.close();
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  test('reports usage identically through CLI and operator MCP without changing provider files', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dispatch-usage-surface-'));
+    const database = join(directory, 'dispatch.sqlite');
+    const identity = openIdentityStore(database).unwrap();
+    let closeServer: (() => Promise<void>) | undefined;
+    try {
+      const codexHome = join(directory, '.codex');
+      const claudeHome = join(directory, '.claude');
+      const dispatchHome = join(directory, '.dispatch');
+      const sessions = join(codexHome, 'sessions', '2026', '12', '31');
+      mkdirSync(sessions, { recursive: true });
+      mkdirSync(claudeHome, { recursive: true });
+      mkdirSync(dispatchHome, { recursive: true });
+      const transcript = join(
+        sessions,
+        `rollout-2026-12-31T12-34-00-${WORKER_UUID}.jsonl`
+      );
+      const observedAt = new Date(Date.now() - 20_000).toISOString();
+      const resetSeconds = Math.floor(Date.now() / 1000) + 3600;
+      const privateText = 'synthetic-private-conversation-content';
+      const content = `${JSON.stringify({
+        payload: {
+          rate_limits: {
+            limit_id: 'codex',
+            primary: {
+              resets_at: resetSeconds,
+              used_percent: 35,
+              window_minutes: 300,
+            },
+          },
+          type: 'token_count',
+        },
+        timestamp: observedAt,
+        type: 'event_msg',
+      })}\n${JSON.stringify({
+        payload: { message: privateText, type: 'agent_message' },
+        timestamp: observedAt,
+        type: 'event_msg',
+      })}\n`;
+      writeFileSync(transcript, content);
+      const settings = join(claudeHome, 'settings.json');
+      const originalSettings = '{"synthetic":"preserve"}\n';
+      writeFileSync(settings, originalSettings);
+      const usageState = join(claudeHome, '.claude.json');
+      const accountUuid = 'fixture-account-never-output';
+      const cache = JSON.stringify({
+        cachedUsageUtilization: {
+          accountUuid,
+          fetchedAtMs: Date.parse(observedAt),
+          utilization: {
+            five_hour: {
+              resets_at: new Date(resetSeconds * 1000).toISOString(),
+              utilization: 12.5,
+            },
+          },
+        },
+        oauthAccount: { accountUuid },
+        unrelated: privateText,
+      });
+      writeFileSync(usageState, cache);
+      const originalFiles = [codexHome, claudeHome, dispatchHome].map(
+        (root) => ({ files: readdirSync(root, { recursive: true }), root })
+      );
+      const usageEnv = {
+        CLAUDE_CONFIG_DIR: claudeHome,
+        CODEX_HOME: codexHome,
+        DISPATCH_CONFIG_DIR: directory,
+        DISPATCH_HOME: dispatchHome,
+        DISPATCH_NEXT_DB: database,
+        DISPATCH_NO_UPDATE_CHECK: '1',
+        HOME: directory,
+        PATH: '/usr/bin:/bin',
+      };
+      const processResult = Bun.spawnSync(
+        [process.execPath, 'bin/cli.ts', 'usage', '--json'],
+        {
+          cwd: fileURLToPath(new URL('..', import.meta.url)),
+          env: usageEnv,
+          stderr: 'pipe',
+          stdout: 'pipe',
+        }
+      );
+      expect(processResult.stderr.toString()).toBe('');
+      expect(processResult.success).toBe(true);
+      const cli = JSON.parse(processResult.stdout.toString()) as unknown;
+      expect(cli).toMatchObject({
+        partial: expect.any(Boolean),
+        profiles: expect.arrayContaining([
+          expect.objectContaining({
+            provider: 'claude',
+            source: 'claude_cache',
+            windows: expect.arrayContaining([
+              expect.objectContaining({
+                name: 'five_hour',
+                observedAt,
+                remainingPercent: 87.5,
+                status: 'fresh',
+              }),
+            ]),
+          }),
+          expect.objectContaining({
+            profile: 'default',
+            provider: 'codex',
+            windows: expect.arrayContaining([
+              expect.objectContaining({
+                name: 'primary',
+                observedAt,
+                remainingPercent: 65,
+                resetsAt: new Date(resetSeconds * 1000).toISOString(),
+                status: 'fresh',
+              }),
+            ]),
+          }),
+        ]),
+      });
+      const options = {
+        bearerToken: TEST_BEARER_TOKEN,
+        identity,
+        port: 0,
+        usageEnv,
+      };
+      const server = startOperatorMcpHttpServer(options).unwrap();
+      closeServer = () => server.stop();
+      const initialized = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'initialize',
+          params: {
+            capabilities: {},
+            clientInfo: { name: 'usage-test', version: '1' },
+            protocolVersion: '2025-03-26',
+          },
+        },
+        { bearerToken: TEST_BEARER_TOKEN }
+      );
+      expect(initialized.status).toBe(200);
+      expect(initialized.body.error).toBeUndefined();
+      const response = await postMcpJsonRpc(
+        server.mcpUrl,
+        {
+          id: 2,
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: { arguments: {}, name: 'dispatch_next_system_usage' },
+        },
+        {
+          bearerToken: TEST_BEARER_TOKEN,
+          sessionId: initialized.sessionId ?? undefined,
+        }
+      );
+      expect(response.status).toBe(200);
+      expect(response.body.error).toBeUndefined();
+      const result = response.body.result as {
+        isError?: boolean;
+        structuredContent?: unknown;
+      };
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toEqual(cli);
+      for (const serialized of [JSON.stringify(cli), JSON.stringify(result)]) {
+        expect(serialized).not.toContain(directory);
+        expect(serialized).not.toContain(privateText);
+        expect(serialized).not.toContain(accountUuid);
+        expect(serialized).not.toContain(WORKER_UUID);
+      }
+      expect(readFileSync(transcript, 'utf-8')).toBe(content);
+      expect(readFileSync(settings, 'utf-8')).toBe(originalSettings);
+      expect(readFileSync(usageState, 'utf-8')).toBe(cache);
+      for (const { files, root } of originalFiles) {
+        expect(readdirSync(root, { recursive: true })).toEqual(files);
+      }
     } finally {
       await closeServer?.();
       identity.close();

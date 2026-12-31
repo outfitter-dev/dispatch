@@ -45,6 +45,11 @@ export const OPERATOR_COMMANDS = [
   },
   {
     summary:
+      'Read locally observed Claude and Codex allowances (alias: system usage)',
+    usage: 'usage [--provider <name>]',
+  },
+  {
+    summary:
       'Show installed and latest CLI versions and outdated sessions (alias: system versions)',
     usage: 'versions [--refresh]',
   },

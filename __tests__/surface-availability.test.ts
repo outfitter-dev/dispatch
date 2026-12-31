@@ -24,7 +24,7 @@ describe('trail surface availability', () => {
   });
 
   test('restricted trails stay off HTTP and keep the CLI', () => {
-    expect(restricted.length).toBe(22);
+    expect(restricted.length).toBe(23);
     for (const trail of restricted) {
       expect(isTrailAvailableForSurface(trail, 'cli')).toBe(true);
       expect(isTrailAvailableForSurface(trail, 'http')).toBe(false);
