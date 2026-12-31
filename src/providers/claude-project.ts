@@ -19,6 +19,25 @@ export type ClaudeProjectSubmitInput = Readonly<{
   message: string;
 }>;
 
+/** Preflight may run before queue admission and is repeated before provider I/O. */
+export const validateClaudeProjectExecutable = (
+  claudePath: string
+): Result<void, ValidationError> => {
+  try {
+    if (!isAbsolute(claudePath) || !statSync(claudePath).isFile()) {
+      throw new Error('unavailable');
+    }
+    accessSync(claudePath, constants.X_OK);
+    return Result.ok();
+  } catch {
+    return Result.err(
+      new ValidationError(
+        'Claude executable must be an available absolute path'
+      )
+    );
+  }
+};
+
 /** A CLI receipt establishes acceptance only. Every uncertain exit holds retry. */
 export const submitClaudeProject = async (
   input: ClaudeProjectSubmitInput,
@@ -34,17 +53,9 @@ export const submitClaudeProject = async (
       new ValidationError('Invalid Claude project session or message')
     );
   }
-  try {
-    if (!isAbsolute(input.claudePath) || !statSync(input.claudePath).isFile()) {
-      throw new Error('unavailable');
-    }
-    accessSync(input.claudePath, constants.X_OK);
-  } catch {
-    return Result.err(
-      new ValidationError(
-        'Claude executable must be an available absolute path'
-      )
-    );
+  const executable = validateClaudeProjectExecutable(input.claudePath);
+  if (executable.isErr()) {
+    return executable;
   }
   try {
     const outcome = await run({

@@ -29,7 +29,7 @@ An option such as `--idempotency-key` on the command line is `idempotencyKey` in
 
 ## Report a finished task
 
-If an operator gave you a notification subscription for this session, call completion once you have verified the requested outcome. Use the assigned subscription, source and run IDs and a short result that is safe for the enrolled thread. Use the same operation key for the same result. A turn ending, waiting for input or exiting does not establish completion.
+If an operator gave you a notification subscription for this session, call completion once you have verified the requested outcome. Use the assigned subscription, source and run IDs and a short result that is safe for the enrolled thread. Use the same operation key for the same result. Put only public text in the name and result. Never request a reply, send credentials or include keyed URLs. Inspect `latest.delivery` with `--action show` and leave uncertain submissions for reconciliation. A provider receipt cannot prove arrival. A turn ending, waiting for input or exiting does not establish completion.
 
 ```sh
 dispatch session notify review-1 --action complete --source-id "$SOURCE" --operation-key review-pass --result "The review passed all checks." --json

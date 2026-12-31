@@ -1,6 +1,9 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import type { ClaudeProjectSubmit } from '../delivery/claude-project.js';
+import { validateClaudeProjectExecutable } from '../providers/claude-project.js';
+import { deliverNextNotification } from '../delivery/session-notifications.js';
 import { deliverCodexMessage } from '../delivery/codex.js';
 import type { CodexQueueSubmitter } from '../delivery/codex.js';
 import type { LifecycleWebhookEmitter } from '../events/webhooks.js';
@@ -116,6 +119,9 @@ export type WorkerDaemonOptions = Readonly<{
   /** Archives an agent whose armed teardown asked for it; defaults to the shipped adapters. */
   archiver?: ConversationArchiver;
   approvedSenderActorIds?: ReadonlySet<string>;
+  claudePath?: string;
+  notifyThreadIds?: ReadonlySet<string>;
+  submitClaudeProject?: ClaudeProjectSubmit;
   clock?: () => Date;
   codexPath?: string;
   draftQuietWindowMs?: number;
@@ -291,9 +297,24 @@ const parseDetailJson = (raw: string): Readonly<Record<string, unknown>> => {
   }
 };
 
+const validateNotificationConfiguration = (
+  options: WorkerDaemonOptions
+): void => {
+  if (
+    !options.observeOnly &&
+    options.claudePath &&
+    options.notifyThreadIds?.size &&
+    options.approvedSenderActorIds?.size &&
+    !options.submitClaudeProject
+  ) {
+    validateClaudeProjectExecutable(options.claudePath).unwrap();
+  }
+};
+
 export const startWorkerDaemon = (
   options: WorkerDaemonOptions
 ): WorkerDaemonHandle => {
+  validateNotificationConfiguration(options);
   const clock = options.clock ?? (() => new Date());
   const hookStateDir = options.hookStateDir ?? defaultHookStateDir();
   const observations =
@@ -393,6 +414,38 @@ export const startWorkerDaemon = (
   let lastReplyFactId = loadOrInitCursor('replies', initialMaxReply);
 
   let stopped = false;
+  let notificationInFlight: Promise<void> | null = null;
+  const deliverNotification = () => {
+    const { claudePath, notifyThreadIds } = options;
+    if (
+      !claudePath ||
+      !notifyThreadIds?.size ||
+      !approvedSenders.size ||
+      notificationInFlight !== null
+    ) {
+      return;
+    }
+    // Provider I/O may take seconds. Keep observations moving and wait for
+    // any active submission before closing the shared store on shutdown.
+    notificationInFlight = (async () => {
+      try {
+        await deliverNextNotification({
+          approvedSenderActorIds: approvedSenders,
+          claudePath,
+          hostId: options.hostId,
+          identity: options.identity,
+          inbox,
+          notifyThreadIds,
+          submit: options.submitClaudeProject,
+        });
+      } catch {
+        // A failed DB transaction leaves the same durable key pending.
+        // Only a reserved attempt can be submitted to the provider.
+      } finally {
+        notificationInFlight = null;
+      }
+    })();
+  };
   let tickInFlight: Promise<WorkerDaemonTickSummary> | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
   let webhookFlushInFlight: Promise<void> | null = null;
@@ -1073,6 +1126,7 @@ export const startWorkerDaemon = (
       await launchInventory?.retryDue();
       // A launch closed by another process is reported from its record.
       await reportClosedLaunches('launch_record');
+      deliverNotification();
     }
     const delivery = observeOnly
       ? { deferred: 0, delivered: 0, emitted: 0, probeFailures: 0 }
@@ -1160,6 +1214,7 @@ export const startWorkerDaemon = (
       if (tickInFlight !== null) {
         await tickInFlight.catch(() => null);
       }
+      await notificationInFlight;
       if (webhookFlushInFlight !== null) {
         await webhookFlushInFlight.catch(() => null);
       }

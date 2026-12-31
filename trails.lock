@@ -2364,14 +2364,30 @@
             "latest": {
               "anyOf": [
                 {
-                  "properties": {"correlationId":{"type":"string"},"links":{"items":{"type":"string"},"type":"array"},"occurredAt":{"type":"string"},"result":{"type":"string"},"signal":{"enum":["session.completed","session.blocked","session.exited","session.turn_stopped"],"type":"string"}},
-                  "required": ["correlationId","links","occurredAt","result","signal"],
+                  "properties": {
+                    "correlationId": {"type":"string"},
+                    "delivery": {
+                      "anyOf": [
+                        {
+                          "properties": {"attemptId":{"anyOf":[{"type":"string"},{"type":"null"}]},"messageId":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"enum":["pending","held","reserved","submitting","accepted_pending","unknown","rejected"],"type":"string"}},
+                          "required": ["attemptId","messageId","status"],
+                          "type": "object"
+                        },
+                        {"type":"null"}
+                      ]
+                    },
+                    "links": {"items":{"type":"string"},"type":"array"},
+                    "occurredAt": {"type":"string"},
+                    "result": {"type":"string"},
+                    "signal": {"enum":["session.completed","session.blocked","session.exited","session.turn_stopped"],"type":"string"}
+                  },
+                  "required": ["correlationId","links","occurredAt","result","signal","delivery"],
                   "type": "object"
                 },
                 {"type":"null"}
               ]
             },
-            "links": {"default":[],"items":{"type":"string"},"type":"array"},
+            "links": {"items":{"type":"string"},"type":"array"},
             "name": {"description":"Short public session name","type":"string"},
             "repeat": {"default":false,"type":"boolean"},
             "runId": {"type":"string"},
@@ -2381,7 +2397,7 @@
             "subscriptionId": {"description":"A stable local name for this subscription. Reuse it only for the same request.","type":"string"},
             "targetId": {"description":"Canonical ID of the enrolled Claude Project thread","type":"string"}
           },
-          "required": ["subscriptionId","name","sourceId","targetId","fireCount","latest","state"],
+          "required": ["subscriptionId","links","name","sourceId","targetId","fireCount","latest","state"],
           "type": "object"
         },
         "permit": {"scopes":["dispatch:local:runtime"]},
@@ -3659,6 +3675,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "d88b04af811a4eddf6ba62317efc84291d4a7ed93059e1f25d5e01f21bb08417",
+  "topoGraphHash": "6aa7ca4c5640600d12ea22f2f84969832640ac8ca7b0421988da85d9bb13078a",
   "version": 5
 }

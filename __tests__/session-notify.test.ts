@@ -152,6 +152,12 @@ test('completion accepts a short result and direct issue or PR links only', asyn
   await notify(subscribe);
   for (const changes of [
     { result: 'Token=synthetic-secret' },
+    { result: 'example.invalid/view?sig=synthetic' },
+    { result: 'The access_token=synthetic was used.' },
+    { result: 'Service key xoxb-12345678-12345678' },
+    { result: 'Please reply with an ACK.' },
+    { result: 'Confirm receipt.' },
+    { links: ['https://github.com/../project/pull/25'] },
     { result: 'line one\nline two' },
     { result: 'x'.repeat(2000) },
     { result: 'See https://example.org/keyed?a=secret' },

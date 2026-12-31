@@ -20,4 +20,28 @@ A session subscription follows its canonical conversation. Optional `runId` requ
 
 When a shutdown hook matches one managed binding at capture time, the hook and the confirmed launch closure share a single exit identity. This includes a hook captured after the worker reported the closure while that binding still owns the session. If the hook matches two runs at the instant a binding changes, it cannot fire either subscription. The worker waits for an unambiguous exit or a confirmed closure. Unmanaged shutdown observations keep their individual identities. A verified stop records closure evidence without guessing an exit code.
 
-The daemon commits a firing with its observation cursor or exit claim. The subscription starts at the current observation and closed-launch positions, even before the first daemon start. `fireCount` and `latest` describe committed events. Provider submission and recipient arrival remain separate checks under DIS-210 and DIS-211.
+The daemon commits a firing with its observation cursor or exit claim. The subscription starts at the current observation and closed-launch positions, even before the first daemon start. `fireCount` and `latest` describe committed events. DIS-210 adds opt-in delivery to a Claude Project thread. DIS-211 is the separate check for visible arrival.
+
+## Opt in to Claude Project delivery
+
+Use a long-lived enrolled thread. The [Claude CLI](https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli) accepts a known session ID. We have no verified lookup from a project to the current coordinator session after recycling. Coordinator delivery stays held until a trusted resolver can verify the current destination at send time.
+
+After authorizing this destination and reviewing any pending notifications, set all three variables on the worker process. Omitting any one disables notification delivery.
+
+- `DISPATCH_AUTO_DELIVERY_SENDERS` lists approved canonical source IDs, comma separated. This list also controls existing automatic Codex deliveries. Prefer a dedicated proof database for a test.
+- `DISPATCH_NOTIFY_THREADS` lists approved canonical Dispatch IDs for enrolled Claude Project threads, comma separated. Every listed sender can notify every listed thread. Wildcards, implicit operator status and parent relationships confer no authority here.
+- `DISPATCH_CLAUDE_PATH` pins an absolute executable. The worker never searches the path for an unattended submission.
+
+An enabled worker checks that executable at startup and again before admitting a pending notification. An unavailable or nonexecutable path produces a configuration error and leaves those notifications pending for a corrected configuration. The adapter repeats its check immediately before submission.
+
+Each new firing persists a pending delivery in the same transaction. Pending firings remain eligible if permission is enabled later. Earlier DIS-209 local-only firings have no delivery record and are never backfilled. The worker admits at most one pending firing per pass. It freezes the enrolled session and generation, reserves a single inbox attempt per event and destination, then passes the message on stdin through the [existing Claude Project adapter](claude-project-delivery.md). The body contains only the public name, outcome, paragraph, direct links and correlation ID. Credential and URL checks catch common mistakes. Use public text only and never paste logs, secrets or signed links. The recipient is never asked to acknowledge.
+
+For overlapping subscriptions on the same event and frozen destination, the first admitted name and links form the message. Other authorized subscriptions with the same result share its attempt and receipt. A conflicting explicit result is held without borrowing that receipt. Older stored text remains readable and cancellable after validation rules change, while every outgoing notification must satisfy the current stricter checks.
+
+`session notify ... --action show --json` includes `latest.delivery` with message and attempt IDs when assigned. A changed binding or denied admission is held. A pending or reserved entry has no confirmed submission. A `submitting` attempt after interruption or an `unknown` result needs reconciliation. The worker never resends either. A rejection stays rejected. `accepted_pending` means the provider returned a matching receipt. It cannot establish arrival, read status, acknowledgment or task completion.
+
+## Local verification
+
+Run `bun test __tests__/session-notify*.test.ts`. The process test uses an isolated database and a synthetic executable. It exercises the real enrollment, subscription, completion and status commands and worker restart. The attempt tests cover concurrent workers, overlapping subscriptions, stale enrollment, rollback and lost receipts. No live Claude acceptance or visible arrival has been established by these tests.
+
+The worker and CLI share SQLite's write-ahead log. A Linux regression reproduced the short-lived CLI removing the worker's shared-memory file. Opening and closing another descriptor can [cancel the process's SQLite locks](https://www.sqlite.org/howtocorrupt.html#posix_advisory_locks_canceled_by_a_separate_thread_doing_close_). Verify private modes by inspecting metadata while SQLite owns the connection. The two-process regression in `identity-database-open.test.ts` checks that the worker retains its shared-memory file.

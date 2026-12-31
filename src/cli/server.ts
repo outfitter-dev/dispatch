@@ -538,12 +538,14 @@ const startForegroundServer = async (
     const daemon = startWorkerDaemon({
       approvedSenderActorIds:
         approvedList === undefined ? undefined : new Set(approvedList),
+      claudePath: env.DISPATCH_CLAUDE_PATH,
       draftQuietWindowMs: parseOptionalNonNegativeInt(
         env.DISPATCH_DRAFT_WAIT_MS
       ),
       hookStateDir: defaultHookStateDir(env),
       hostId: ensuredHost.id,
       identity,
+      notifyThreadIds: new Set(parseCsvList(env.DISPATCH_NOTIFY_THREADS)),
       pollIntervalMs: parseOptionalNonNegativeInt(env.DISPATCH_POLL_MS),
       rexServer: cfg.rexServer,
       webhookEmitter: createOptionalWebhookEmitter(

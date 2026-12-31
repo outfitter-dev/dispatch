@@ -131,10 +131,14 @@ try {
           ? startWorkerDaemon({
               approvedSenderActorIds:
                 approvedList === undefined ? undefined : new Set(approvedList),
+              claudePath: process.env.DISPATCH_CLAUDE_PATH,
               draftQuietWindowMs: parseOptionalNonNegativeInt(draftWaitRaw),
               hookStateDir: defaultHookStateDir(process.env),
               hostId: ensuredHost.id,
               identity,
+              notifyThreadIds: new Set(
+                parseCsvList(process.env.DISPATCH_NOTIFY_THREADS)
+              ),
               pollIntervalMs: parseOptionalNonNegativeInt(pollMsRaw),
               rexServer,
               webhookEmitter,

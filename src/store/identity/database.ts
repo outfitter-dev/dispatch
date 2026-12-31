@@ -1,5 +1,12 @@
 import { Database } from 'bun:sqlite';
-import { closeSync, constants, fchmodSync, fstatSync, openSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+} from 'node:fs';
 
 import * as Trails from '@ontrails/core';
 
@@ -48,6 +55,21 @@ const isMissingFileError = (error: unknown): boolean =>
 const isExistingFileError = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && error.code === 'EEXIST';
 
+// Closing any descriptor for an open SQLite file can drop the process's
+// POSIX locks, including WAL shared-memory locks held by other connections.
+// Inspect existing private files without opening a second descriptor.
+const privateFile = (path: string): boolean | undefined => {
+  const info = lstatSync(path, { throwIfNoEntry: false });
+  if (!info) {
+    return undefined;
+  }
+  if (!info.isFile()) {
+    throw new Error('Identity database path must be a regular file');
+  }
+  // oxlint-disable-next-line no-bitwise -- Inspect all permission and special bits.
+  return (info.mode & 0o7777) === 0o600;
+};
+
 /**
  * Makes the database file private to its owner, creating it when asked.
  * `open` is replaceable so a test can interleave another process.
@@ -57,6 +79,9 @@ export const secureDatabaseFile = (
   createIfMissing: boolean,
   open: typeof openSync = openSync
 ): void => {
+  if (privateFile(path)) {
+    return;
+  }
   const existingFlags = constants.O_RDWR + constants.O_NOFOLLOW;
   let descriptor: number;
   try {
@@ -124,9 +149,15 @@ export const openIdentityDatabase = (
     migrateConversationArchive(database);
     migrateProviderSync(database);
     migrateLaunchedCliVersion(database);
-    if (!inMemory) {
-      secureDatabaseFile(path, false);
-      secureSidecars(path);
+    // SQLite inherits the private database mode for new sidecars. Verify
+    // without open/close, and fail closed on an unexpected replacement.
+    if (
+      !inMemory &&
+      (!privateFile(path) ||
+        privateFile(`${path}-wal`) === false ||
+        privateFile(`${path}-shm`) === false)
+    ) {
+      throw new Error('Identity database files must be owner-private');
     }
     return Trails.Result.ok(database);
   } catch (error) {
