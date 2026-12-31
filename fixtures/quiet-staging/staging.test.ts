@@ -158,6 +158,8 @@ describe('one disposable staging target', () => {
       services: { incoming: [], pages_function: false },
     };
     expect(() => verifyDetached(input.name, refs, [])).not.toThrow();
+    expect(() => verifyDetached(input.name, {}, [])).not.toThrow();
+    expect(() => verifyDetached(input.name, { services: {} }, [])).toThrow();
     for (const drift of [
       { services: { incoming: [{}] } },
       { services: { incoming: [], pages_function: true } },

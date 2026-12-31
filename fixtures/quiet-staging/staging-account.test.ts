@@ -22,6 +22,12 @@ const ok = (result: unknown, result_info?: unknown) =>
 
 const namespacePage = (url: string, deleted: boolean, drift: string) => {
   const page = Number(new URL(url).searchParams.get('page'));
+  if (drift === 'empty' && deleted) {
+    return ok([]);
+  }
+  if (drift === 'missing-info') {
+    return ok([{ id: 'n', script: plan.name }]);
+  }
   const clear = drift === 'missing' || (deleted && drift !== 'leftover');
   const list = clear
     ? []
@@ -125,6 +131,7 @@ test('preflight requires the intended subdomain and a specific missing-service r
   }
 });
 test('teardown must verify the receipt, dependencies and post-delete absence on every page', async () => {
+  await simulate('empty').api.teardown(receipt);
   await simulate('no-pages').api.teardown(receipt);
   const approved = simulate();
   await approved.api.teardown(receipt);
@@ -136,6 +143,7 @@ test('teardown must verify the receipt, dependencies and post-delete absence on 
     'domain',
     'cron',
     'preview',
+    'missing-info',
     'changed-count',
     'duplicate-page',
     'subdomain',

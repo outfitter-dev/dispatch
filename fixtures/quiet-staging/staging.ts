@@ -160,10 +160,12 @@ export const verifyDetached = (
   z.object({
     dispatch_outbounds: z.array(z.never()).optional(),
     durable_objects: z.array(z.object({ service: z.literal(name) })).optional(),
-    services: z.object({
-      incoming: z.array(z.never()),
-      pages_function: z.literal(false).optional(),
-    }),
+    services: z
+      .object({
+        incoming: z.array(z.never()),
+        pages_function: z.literal(false).optional(),
+      })
+      .optional(),
   }).parse(references);
   z.array(z.never()).parse(producers);
 };

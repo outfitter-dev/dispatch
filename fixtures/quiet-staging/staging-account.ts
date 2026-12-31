@@ -72,10 +72,15 @@ export const stagingAccount = (
       const data = await call(
         `durable_objects/namespaces?per_page=1000&page=${page}`
       );
-      const info = pagination.parse(data?.result_info);
       const rows = z
         .array(z.looseObject({ id: z.string(), script: z.string().optional() }))
         .parse(data?.result);
+      // An empty first page may omit pagination. Never infer completeness
+      // from missing metadata on a non-empty page or after a partial scan.
+      if (page === 1 && rows.length === 0 && data?.result_info === undefined) {
+        return owned;
+      }
+      const info = pagination.parse(data?.result_info);
       total ??= info.total_count;
       const pages = Math.ceil(total / info.per_page);
       if (
