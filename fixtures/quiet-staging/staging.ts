@@ -1,36 +1,45 @@
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
-import { hostedIdentifierSchema as identifier } from '../../src/hosted/host-auth.js';
+import { hostedIdentifierSchema } from '../../src/hosted/host-auth.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const label = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
 
-const target = z.strictObject({
-  accountId: z.string().regex(/^[a-f0-9]{32}$/),
-  authOrigin: z.url().refine((value) => {
-    const url = new URL(value);
-    return url.origin === value && url.protocol === 'https:';
-  }),
-  name: z.string().regex(/^dispatch-quiet-[a-f0-9]{16}$/),
-  operatorHash: hash,
-  station: z
-    .strictObject({
-      actorId: identifier,
-      conversationId: identifier,
-      expiresAt: z.number().int().positive(),
-      grantId: identifier,
-      hostId: label,
-      incarnation: identifier,
-      operatorReference: identifier,
-      tenantId: identifier,
-      tokenHash: hash,
-    })
-    .optional(),
-  subdomain: label,
-});
+const target = (identifier: z.ZodString) =>
+  z.strictObject({
+    accountId: z.string().regex(/^[a-f0-9]{32}$/),
+    authOrigin: z.url().refine((value) => {
+      const url = new URL(value);
+      return url.origin === value && url.protocol === 'https:';
+    }),
+    name: z.string().regex(/^dispatch-quiet-[a-f0-9]{16}$/),
+    operatorHash: hash,
+    station: z
+      .strictObject({
+        actorId: identifier,
+        conversationId: identifier,
+        expiresAt: z.number().int().positive(),
+        grantId: identifier,
+        hostId: label,
+        incarnation: identifier,
+        operatorReference: identifier,
+        tenantId: identifier,
+        tokenHash: hash,
+      })
+      .optional(),
+    subdomain: label,
+  });
 
-export const createPlan = (input: unknown, now = Date.now()) => {
-  const result = target.safeParse(input);
+const deployment = target(hostedIdentifierSchema);
+// Historical plans trimmed just these station fields before hashing the
+// deployment. Reconstruct the same bytes only for receipt-verified removal.
+const removal = target(z.string().trim().min(1).max(256));
+export const createPlan = (
+  input: unknown,
+  action: 'deploy' | 'teardown' = 'deploy'
+) => {
+  const teardown = action === 'teardown';
+  const result = (teardown ? removal : deployment).safeParse(input);
   if (!result.success) {
     throw new Error('Invalid staging target');
   }
@@ -60,7 +69,7 @@ export const createPlan = (input: unknown, now = Date.now()) => {
       tenantId,
       tokenHash,
     } = station;
-    if (expiresAt <= now || operatorHash === tokenHash) {
+    if ((!teardown && expiresAt <= Date.now()) || operatorHash === tokenHash) {
       throw new Error('Expected a distinct unexpired station credential');
     }
     const host = { hostId, incarnation, tenantId };
