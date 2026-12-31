@@ -92,16 +92,18 @@ export const startLocalWorker = async (auth, resource) => {
     const headers = new Headers(input.headers);
     headers.set('host', url.host);
     headers.set('MF-Original-URL', url.href);
-    const response = await transport(
-      new URL(url.pathname + url.search, address),
-      {
-        body: input.body ? await input.arrayBuffer() : undefined,
-        headers,
-        method: input.method,
-        redirect: 'error',
-        signal: input.signal,
-      }
-    );
+    // Resolve only the path. A double slash is not a new network authority.
+    const endpoint = new URL(address);
+    endpoint.pathname = url.pathname;
+    endpoint.search = url.search;
+    assert.equal(endpoint.origin, address.origin);
+    const response = await transport(endpoint, {
+      body: input.body ? await input.arrayBuffer() : undefined,
+      headers,
+      method: input.method,
+      redirect: 'error',
+      signal: input.signal,
+    });
     if (url.href === resource && input.method === 'POST' && response.ok) {
       const hash = response.headers.get('x-dispatch-contract-sha256');
       assert.match(hash, /^[0-9a-f]{64}$/);

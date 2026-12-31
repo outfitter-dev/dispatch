@@ -112,6 +112,15 @@ const run = async (issuer, worker) => {
     await resumed.close();
   }
   await client.replay();
+  // Refresh reuse revokes the refresh family. Confirm the same signed access
+  // token works immediately before testing local enrollment removal.
+  const prior = await connect(worker, refreshed);
+  try {
+    const available = await prior.listTools();
+    assert.equal(available.tools.length, 4);
+  } finally {
+    await prior.close();
+  }
   await worker.enroll([]);
   await refused(refreshed);
   await refused(client.access);
