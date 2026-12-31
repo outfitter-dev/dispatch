@@ -25,6 +25,44 @@ const record = {
 };
 const oauthSessionHash = 'a'.repeat(64);
 
+const legacy = (values: unknown[]) => {
+  const db = new Database(':memory:');
+  db.run(
+    'CREATE TABLE staging_grants (id INTEGER PRIMARY KEY CHECK(id = 1), grants TEXT NOT NULL) STRICT'
+  );
+  db.run('INSERT INTO staging_grants VALUES (1, ?)', [JSON.stringify(values)]);
+  return db;
+};
+
+test('upgrade pins existing machine grants before replacement and never imports them twice', () => {
+  const db = legacy([record]);
+  try {
+    const upgraded = createStagingGrantRegistry(db, 'issuer', []);
+    expect(upgraded.grants()).toEqual([record]);
+    expect(() =>
+      upgraded.replaceGrants([{ ...record, subject: 'else' }])
+    ).toThrow('grant_owner_changed');
+    upgraded.replaceGrants([]);
+    expect(createStagingGrantRegistry(db, 'issuer', [record]).grants()).toEqual(
+      []
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('ambiguous legacy data grants nothing and stays repairable by the operator', () => {
+  const db = legacy([record, { ...record, subject: 'alias' }]);
+  try {
+    const registry = createStagingGrantRegistry(db, 'issuer', [record]);
+    expect(registry.grants()).toEqual([]);
+    registry.replaceGrants([{ ...record, grantId: 'fresh' }]);
+    expect(registry.grants().map(({ grantId }) => grantId)).toEqual(['fresh']);
+  } finally {
+    db.close();
+  }
+});
+
 test('a removed enrollment cannot transfer a stored mailbox after a restart', () => {
   const db = new Database(':memory:');
   try {
