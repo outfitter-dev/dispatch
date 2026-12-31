@@ -22,7 +22,7 @@ A current grant is verified before dispatch, before each tool implementation, an
 
 ## Staging grant history
 
-December 31, 2026 · DIS-212. Initialize the issuer registry only in a fresh namespace. An older registry never recorded the issuer and could lose a grant while retaining its messages or link state. An empty list cannot prove there is no history. Refuse legacy or incomplete registries with `unverified_grant_history`, preserve the original data for reconciliation and enroll new mailboxes in a separately approved fresh namespace. Do not repair a missing registry by seeding the current login. Within a valid registry, removing a grant permanently retires its mailbox key.
+December 31, 2026 · DIS-212. Initialize the issuer registry only in a fresh namespace. An older registry never recorded the issuer and could lose a grant while retaining its messages or link state. An empty list cannot prove there is no history. Refuse legacy or incomplete registries with `unverified_grant_history`, preserve the original data for reconciliation and enroll new mailboxes in a separately approved fresh namespace. Do not repair a missing registry by seeding the current login. Within a valid registry, removing a grant permanently retires its mailbox key. The registry checks the number of retained keys before enrollment changes and on open. This detects missing rows, but cannot detect an older consistent snapshot or a deliberate substitution.
 
 ## Verification boundary
 

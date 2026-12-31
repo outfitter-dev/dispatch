@@ -57,7 +57,7 @@ export const createStagingGrantRegistry = (
       .query<{
         name: string;
       }>(`SELECT name FROM sqlite_master WHERE type='table' AND
-    (name GLOB 'staging_*' OR name GLOB 'hosted_correspondence*' OR name GLOB 'hosted_*link*')`)
+    (name GLOB 'staging_*' OR name GLOB 'hosted_*')`)
       .all()
       .map(({ name }) => name)
   );
@@ -68,12 +68,15 @@ export const createStagingGrantRegistry = (
         'CREATE TABLE staging_grants (id INTEGER PRIMARY KEY CHECK(id = 1), grants TEXT NOT NULL) STRICT'
       );
       db.run(
-        'CREATE TABLE staging_registry (id INTEGER PRIMARY KEY CHECK(id = 1), issuer TEXT NOT NULL) STRICT'
+        'CREATE TABLE staging_registry (id INTEGER PRIMARY KEY CHECK(id = 1), issuer TEXT NOT NULL, mailbox_count INTEGER NOT NULL) STRICT'
       );
       db.run(
         'CREATE TABLE staging_used_mailboxes (mailbox TEXT PRIMARY KEY) STRICT'
       );
-      db.run('INSERT INTO staging_registry VALUES (1, ?)', [issuer]);
+      db.run('INSERT INTO staging_registry VALUES (1, ?, ?)', [
+        issuer,
+        values.length,
+      ]);
       db.run('INSERT INTO staging_grants VALUES (1, ?)', [
         JSON.stringify(values),
       ]);
@@ -107,14 +110,23 @@ export const createStagingGrantRegistry = (
       JSON.stringify(values),
     ]);
   };
-  if (!configured.get() || !current.get()) {
-    throw new Error('unverified_grant_history');
-  }
+  // A missing retirement row can transfer old work just as easily as a
+  // missing table. Check the count on open and before operator changes.
+  const complete = db.query(
+    'SELECT 1 FROM staging_registry WHERE id = 1 AND mailbox_count = (SELECT count(*) FROM staging_used_mailboxes)'
+  );
+  const requireHistory = () => {
+    if (!complete.get() || !current.get()) {
+      throw new Error('unverified_grant_history');
+    }
+  };
+  requireHistory();
   const grants = () =>
     configured.get()?.issuer === issuer
       ? stagingGrantsSchema.parse(JSON.parse(current.get()?.grants ?? '[]'))
       : [];
   const replace = db.transaction((values: StagingGrant[]) => {
+    requireHistory();
     if (configured.get()?.issuer !== issuer) {
       throw new Error('grant_owner_changed');
     }
@@ -130,6 +142,9 @@ export const createStagingGrantRegistry = (
       }
       remember.run(mailbox);
     }
+    db.run(
+      'UPDATE staging_registry SET mailbox_count = (SELECT count(*) FROM staging_used_mailboxes) WHERE id = 1'
+    );
     save(values);
   });
   const replaceGrants = (input: unknown) =>

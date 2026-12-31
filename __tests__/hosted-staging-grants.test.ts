@@ -105,6 +105,7 @@ test('an incomplete registry cannot reseed deleted or reassigned mailboxes', () 
   for (const sql of [
     'DELETE FROM staging_registry',
     'DROP TABLE staging_used_mailboxes',
+    'DELETE FROM staging_used_mailboxes',
     'DELETE FROM staging_grants',
   ]) {
     const db = new Database(':memory:');
@@ -117,6 +118,43 @@ test('an incomplete registry cannot reseed deleted or reassigned mailboxes', () 
     } finally {
       db.close();
     }
+  }
+});
+
+test('a partial host queue cannot seed a fresh login', () => {
+  const db = new Database(':memory:');
+  try {
+    db.run('CREATE TABLE hosted_host_deliveries (envelope TEXT)');
+    expect(() => createStagingGrantRegistry(db, 'issuer', [record])).toThrow(
+      'unverified_grant_history'
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('deletion leaves only the mailbox tuple and an incomplete retirement history blocks reuse', () => {
+  const db = new Database(':memory:');
+  try {
+    const registry = createStagingGrantRegistry(db, 'issuer', []);
+    registry.replaceGrants([{ ...record, oauthSessionHash }]);
+    registry.replaceGrants([]);
+    expect(db.query('SELECT * FROM staging_used_mailboxes').all()).toEqual([
+      {
+        mailbox: JSON.stringify([
+          record.tenantId,
+          record.grantId,
+          record.actorId,
+        ]),
+      },
+    ]);
+    db.run('DELETE FROM staging_used_mailboxes');
+    expect(() =>
+      registry.replaceGrants([{ ...record, subject: 'replacement' }])
+    ).toThrow('unverified_grant_history');
+    expect(registry.grants()).toEqual([]);
+  } finally {
+    db.close();
   }
 });
 
