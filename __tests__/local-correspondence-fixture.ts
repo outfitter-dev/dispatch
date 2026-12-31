@@ -86,9 +86,12 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     routeFingerprint,
   };
   const targets = new Map([[target.id, target]]);
+  let offset = 0;
+  const now = () => Date.now() + offset;
   const openRemote = (database: Database) =>
     createHostedCorrespondence({
       database,
+      now,
       resolveSender: (caller, capability) =>
         capability === 'cap'
           ? {
@@ -146,7 +149,16 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
         controls.claimFailures -= 1;
         return Promise.reject(new TypeError('Unable to connect'));
       }
-      const claim = remote.claimSubmission(host, id, claimant, probe);
+      let claim;
+      try {
+        claim = remote.claimSubmission(host, id, claimant, probe);
+      } catch (error) {
+        // Match the host relay's final refusal for an unclaimed expired slot.
+        if (error instanceof Error && error.message === 'result_expired') {
+          return Promise.reject(new Error('host_request_rejected'));
+        }
+        throw error;
+      }
       if (controls.claimAnswerLost) {
         controls.claimAnswerLost = false;
         return Promise.reject(new Error('host_request_retryable'));
@@ -204,6 +216,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       host,
       identity,
       inbox,
+      now,
       resolveSender(envelope) {
         const label = envelope.actorId === 'actor-A' ? 'A' : 'B';
         return envelope.grantId === `grant-${label}` &&
@@ -319,6 +332,10 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     get database() {
       return identity.databaseConnection();
     },
+    expireResults() {
+      offset += 86_460_000;
+      return remote.purgeExpired();
+    },
     get identity() {
       return identity;
     },
@@ -361,7 +378,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       }
       const receipt = remote.admit(caller, 'cap', {
         body,
-        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        expiresAt: new Date(now() + 60_000).toISOString(),
         operationKey,
         targetId,
       });

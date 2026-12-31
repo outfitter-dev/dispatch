@@ -28,24 +28,22 @@ export const quietResponseAuthorized = async (
     return false;
   }
   try {
+    if (dedicated && initialOrigin) {
+      const resolved = await dedicated(current);
+      if (
+        !resolved ||
+        originFingerprint(resolved) !== originFingerprint(initialOrigin)
+      ) {
+        return false;
+      }
+    }
     for (const check of sessionChecks) {
       check();
     }
+    return true;
   } catch {
     return false;
   }
-  if (dedicated && initialOrigin) {
-    try {
-      const resolved = await dedicated(current);
-      return (
-        !!resolved &&
-        originFingerprint(resolved) === originFingerprint(initialOrigin)
-      );
-    } catch {
-      return false;
-    }
-  }
-  return true;
 };
 
 /** Keep GET streams alive until consumed or cancelled, then close their SDK handler. */

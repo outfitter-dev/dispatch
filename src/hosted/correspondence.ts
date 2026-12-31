@@ -1,3 +1,10 @@
+import { ensureDeliveryLog } from './host-queue.js';
+import { createMailboxBudgets } from './correspondence-budgets.js';
+import {
+  createResultPurge,
+  MailboxRefusalError,
+  resultCutoff,
+} from './correspondence-retention.js';
 import type { HostedSqlDatabase } from './sql.js';
 import { createOriginBindings } from './correspondence-origin.js';
 import type { CorrespondenceOrigin } from './correspondence-origin.js';
@@ -30,6 +37,7 @@ interface OperationRow {
   id: string;
   digest: string;
   grant_id: string;
+  origin_id: string;
   receipt: string;
   tenant_id: string;
 }
@@ -38,9 +46,6 @@ const digest = (value: unknown) =>
 const fail = (reason: string): never => {
   throw new Error(reason);
 };
-const parseReceipt = (row: OperationRow): HostedCorrespondenceReceipt =>
-  hostedCorrespondenceReceiptSchema.parse(JSON.parse(row.receipt));
-
 const terminal = (receipt: HostedCorrespondenceReceipt) =>
   receipt.reply !== null ||
   receipt.rejection !== null ||
@@ -73,6 +78,16 @@ export const createHostedCorrespondence = (options: {
     receipt TEXT NOT NULL,
     UNIQUE (tenant_id, grant_id, actor_id, origin_id, operation_key)
   ) STRICT`);
+  const budgets = createMailboxBudgets(database);
+  ensureDeliveryLog(database);
+  const purgeExpired = createResultPurge(database, now);
+  const parseReceipt = (row: OperationRow): HostedCorrespondenceReceipt => {
+    const stored = JSON.parse(row.receipt);
+    if (stored.expired === 1 || stored.expiresAt <= resultCutoff(now())) {
+      throw new MailboxRefusalError('result_expired');
+    }
+    return hostedCorrespondenceReceiptSchema.parse(stored);
+  };
   // One row per operation, kept for good. It outlives any one copy of the host ledger.
   database.run(`CREATE TABLE IF NOT EXISTS hosted_correspondence_claims (
     operation_id TEXT PRIMARY KEY,
@@ -93,9 +108,9 @@ export const createHostedCorrespondence = (options: {
   );
   const pendingRows = database.query<
     OperationRow,
-    [string, string, string, number, string, number]
+    [string, string, string, number, string, string, number]
   >(
-    "SELECT * FROM hosted_correspondence WHERE tenant_id = ? AND json_extract(receipt, '$.target.hostId') = ? AND json_extract(receipt, '$.target.hostIncarnation') = ? AND json_extract(receipt, '$.providerReceipt') IS NULL AND json_extract(receipt, '$.rejection') IS NULL AND rowid > ? AND (json_extract(receipt, '$.reservedAt') IS NOT NULL OR json_extract(receipt, '$.expiresAt') > ?) ORDER BY rowid LIMIT ?"
+    "SELECT * FROM hosted_correspondence WHERE tenant_id = ? AND json_extract(receipt, '$.target.hostId') = ? AND json_extract(receipt, '$.target.hostIncarnation') = ? AND json_extract(receipt, '$.providerReceipt') IS NULL AND json_extract(receipt, '$.rejection') IS NULL AND rowid > ? AND json_extract(receipt, '$.expiresAt') > ? AND (json_extract(receipt, '$.reservedAt') IS NOT NULL OR json_extract(receipt, '$.expiresAt') > ?) ORDER BY rowid LIMIT ?"
   );
   const rowOrder = database.query<{ ordinal: number }, [string]>(
     'SELECT rowid AS ordinal FROM hosted_correspondence WHERE id = ?'
@@ -135,23 +150,30 @@ export const createHostedCorrespondence = (options: {
     ) {
       return fail('operation_unavailable');
     }
+    if (
+      row.origin_id !== origin.conversationId ||
+      !origins.matches(id, origin)
+    ) {
+      return fail('operation_unavailable');
+    }
     const receipt = parseReceipt(row);
-    return receipt.originConversationId === origin.conversationId &&
-      origins.matches(id, origin)
+    return receipt.originConversationId === origin.conversationId
       ? receipt
       : fail('operation_unavailable');
   };
-  const hostOwned = (host: HostedCorrespondenceHost, id: string) => {
+  const hostRow = (host: HostedCorrespondenceHost, id: string) => {
     const row = find.get(id);
     if (!row || row.tenant_id !== host.tenantId) {
       return fail('operation_unavailable');
     }
-    const receipt = parseReceipt(row);
-    return receipt.target.hostId === host.hostId &&
-      receipt.target.hostIncarnation === host.incarnation
-      ? receipt
+    const { target } = JSON.parse(row.receipt);
+    return target.hostId === host.hostId &&
+      target.hostIncarnation === host.incarnation
+      ? row
       : fail('operation_unavailable');
   };
+  const hostOwned = (host: HostedCorrespondenceHost, id: string) =>
+    parseReceipt(hostRow(host, id));
   const save = (receipt: HostedCorrespondenceReceipt) => {
     update.run(JSON.stringify(receipt), receipt.id);
     return receipt;
@@ -206,6 +228,8 @@ export const createHostedCorrespondence = (options: {
         reservedAt: null,
         target,
       };
+      const encoded = JSON.stringify(receipt);
+      budgets.requireCapacity(caller, receipt.createdAt, encoded);
       insert.run(
         receipt.id,
         caller.tenantId,
@@ -214,7 +238,7 @@ export const createHostedCorrespondence = (options: {
         origin.conversationId,
         request.operationKey,
         digest(request),
-        JSON.stringify(receipt)
+        encoded
       );
       origins.freeze(receipt.id, origin);
       return receipt;
@@ -289,11 +313,22 @@ export const createHostedCorrespondence = (options: {
       claimant: string,
       probe = false
     ): HostedCorrespondenceClaim => {
-      const { providerReceipt, reservedAt } = hostOwned(host, id);
+      const row = hostRow(host, id);
+      const earlier = findClaim.get(id);
+      const stored = JSON.parse(row.receipt);
+      if (stored.expired === 1 || stored.expiresAt <= resultCutoff(now())) {
+        // A copied host must still honor an uncertain earlier attempt. Do not
+        // reveal its result or allow even the same claimant to submit again.
+        if (earlier || stored.providerReceipt?.localMessageId) {
+          return { claimed: false, providerReceipt: null };
+        }
+        throw new MailboxRefusalError('result_expired');
+      }
+      const { providerReceipt, reservedAt } =
+        hostedCorrespondenceReceiptSchema.parse(stored);
       if (reservedAt === null) {
         return fail('operation_unreserved');
       }
-      const earlier = findClaim.get(id);
       if (providerReceipt !== null || earlier) {
         // The same process asks again only after it lost the answer.
         const claimed =
@@ -425,7 +460,7 @@ export const createHostedCorrespondence = (options: {
       }
       let ordinal = 0;
       if (after !== undefined) {
-        hostOwned(host, after);
+        hostRow(host, after);
         ordinal = rowOrder.get(after)?.ordinal ?? fail('operation_unavailable');
       }
       return pendingRows
@@ -434,6 +469,7 @@ export const createHostedCorrespondence = (options: {
           host.hostId,
           host.incarnation,
           ordinal,
+          resultCutoff(now()),
           new Date(now()).toISOString(),
           limit
         )
@@ -444,6 +480,7 @@ export const createHostedCorrespondence = (options: {
           tenantId: row.tenant_id,
         }));
     },
+    purgeExpired,
     recordReceipt: recordReceipt.immediate,
     recordReply: recordReply.immediate,
     recoverReservation: recoverReservation.immediate,
@@ -462,13 +499,21 @@ export const createHostedCorrespondence = (options: {
       signal?.throwIfAborted();
       const deadline = Date.now() + timeoutMs;
       let receipt = owned(caller, capability, id);
-      while (!terminal(receipt) && Date.now() < deadline) {
-        signal?.throwIfAborted();
-        await delay(Math.max(0, Math.min(25, deadline - Date.now())));
-        signal?.throwIfAborted();
-        receipt = owned(caller, capability, id);
+      if (timeoutMs === 0 || terminal(receipt)) {
+        return { receipt, timedOut: !terminal(receipt) };
       }
-      return { receipt, timedOut: !terminal(receipt) };
+      const release = budgets.acquireWait(caller);
+      try {
+        while (!terminal(receipt) && Date.now() < deadline) {
+          signal?.throwIfAborted();
+          await delay(Math.max(0, Math.min(25, deadline - Date.now())));
+          signal?.throwIfAborted();
+          receipt = owned(caller, capability, id);
+        }
+        return { receipt, timedOut: !terminal(receipt) };
+      } finally {
+        release();
+      }
     },
   };
 };

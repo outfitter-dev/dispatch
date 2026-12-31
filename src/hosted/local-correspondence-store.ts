@@ -135,7 +135,7 @@ export const createLocalCorrespondenceStore = (
     list: (after: number) =>
       database
         .query<LocalCorrespondenceRow, [string, number]>(
-          'SELECT *,rowid AS ordinal FROM hosted_local_correspondence WHERE scope=? AND rowid>? ORDER BY rowid LIMIT 100'
+          "SELECT *,rowid AS ordinal FROM hosted_local_correspondence WHERE scope=? AND rowid>? AND envelope<>'' ORDER BY rowid LIMIT 100"
         )
         .all(scope, after),
     noteError(id: string, reason: string | null) {
@@ -184,6 +184,14 @@ export const createLocalCorrespondenceStore = (
     resetUploads(id: string) {
       database.run(
         'UPDATE hosted_local_correspondence SET receipt_uploaded=0,rejection_uploaded=0,reply_uploaded=0 WHERE scope=? AND operation_id=?',
+        [scope, id]
+      );
+    },
+    // Preserve local admission, attempt and uncertainty evidence, including
+    // whether the gateway ever acknowledged an upload. Never edit the inbox.
+    retirePayload(id: string) {
+      database.run(
+        "UPDATE hosted_local_correspondence SET envelope='',reply=NULL,last_error='result_expired' WHERE scope=? AND operation_id=? AND state IN ('complete','held','rejected')",
         [scope, id]
       );
     },

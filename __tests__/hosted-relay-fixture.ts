@@ -33,14 +33,14 @@ export const recipient = {
   routeFingerprint: 'a'.repeat(64),
 };
 
-export const relayFixture = () => {
+export const relayFixture = (credentialLifetime = 60_000) => {
   const database = new Database(':memory:');
   const token = randomUUID();
   let time = Date.now();
   let current = true;
   const blocked = new Set<string>();
   const now = () => time;
-  const expiresAt = time + 60_000;
+  const expiresAt = time + credentialLifetime;
   const authenticate = createHostAuthenticator(
     () => [
       {
@@ -114,6 +114,7 @@ export const relayFixture = () => {
     database,
     headers,
     mailbox,
+    now,
     relay,
     request(operationKey: string, grantId = caller.grantId, ttl = 10_000) {
       return mailbox.admit({ ...caller, grantId }, 'cap', {

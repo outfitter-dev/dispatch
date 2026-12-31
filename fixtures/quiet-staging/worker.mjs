@@ -213,6 +213,9 @@ export class QuietStaging extends DurableObject {
       mailbox: {
         ...mailbox,
         admit: (caller, capability, request) => {
+          // Keep each cleanup transaction bounded. Logical expiry applies even
+          // with no new traffic or more than one batch awaiting cleanup.
+          mailbox.purgeExpired();
           const receipt = mailbox.admit(caller, capability, request);
           this.relay.notify({
             hostId: receipt.target.hostId,

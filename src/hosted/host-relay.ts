@@ -1,3 +1,4 @@
+import { resultCutoff } from './correspondence-retention.js';
 import type { createHostedCorrespondence } from './correspondence.js';
 import {
   hostedCorrespondenceEnvelopeSchema,
@@ -22,6 +23,7 @@ type Mailbox = Pick<
   ReturnType<typeof createHostedCorrespondence>,
   | 'claimSubmission'
   | 'pending'
+  | 'purgeExpired'
   | 'recoverReservation'
   | 'reserve'
   | 'recordReceipt'
@@ -42,6 +44,7 @@ const claimSchema = z.strictObject({
 const claimRefusals = new Set([
   'operation_unavailable',
   'operation_unreserved',
+  'result_expired',
 ]);
 const isFinalRefusal = (method: string, error: unknown) =>
   method !== 'claim' ||
@@ -81,7 +84,7 @@ interface Connection {
   generation: number;
   queue: ReturnType<typeof openHostQueue>;
   resumed: boolean;
-  sent: { sequence: number; reconcile: boolean } | null;
+  sent: { sequence: number; reconcile: boolean; expiresAt: string } | null;
   session: HostSession;
   socket: HostSocket;
 }
@@ -148,6 +151,15 @@ export const createHostRelay = (options: {
     }
     connection.socket.send(encoded);
   };
+  const readNext = (queue: Connection['queue']) => {
+    const slot = queue.next();
+    return slot
+      ? {
+          ...slot,
+          envelope: hostedCorrespondenceEnvelopeSchema.parse(slot.envelope),
+        }
+      : null;
+  };
   const synchronize = (connection: Connection) => {
     assertCurrent(connection.session);
     if (connection.queue.current().generation !== connection.generation) {
@@ -160,20 +172,38 @@ export const createHostRelay = (options: {
         connection.queue.lastOperationId()
       )
     );
-    const next = connection.queue.next();
+    const cutoff = resultCutoff(now());
+    if (connection.sent) {
+      // Reconnect before skipping the slot. An old socket can still race its ACK.
+      if (connection.sent.expiresAt <= cutoff) {
+        throw new Error('result_expired');
+      }
+      return;
+    }
+    let next = readNext(connection.queue);
+    if (next && next.envelope.receipt.expiresAt <= cutoff) {
+      // Do at most one batch per notification. A heartbeat can continue the
+      // sweep without asking the host to reconcile a result we cannot accept.
+      options.mailbox.purgeExpired();
+      next = readNext(connection.queue);
+    }
     if (
       next &&
-      connection.resumed &&
-      next.sequence !== connection.sent?.sequence
+      next.envelope.receipt.expiresAt > cutoff &&
+      connection.resumed
     ) {
-      const envelope = hostedCorrespondenceEnvelopeSchema.parse(next.envelope);
+      const { envelope } = next;
       const reconcile = !canDeliver(connection.session.host, envelope);
       const header = {
         generation: connection.generation,
         sequence: next.sequence,
         version: 1 as const,
       };
-      connection.sent = { reconcile, sequence: next.sequence };
+      connection.sent = {
+        expiresAt: envelope.receipt.expiresAt,
+        reconcile,
+        sequence: next.sequence,
+      };
       // The owner may still hold a lost result. Never re-disclose the body
       // merely because an old delivery or replay cursor was persisted.
       send(
@@ -255,6 +285,7 @@ export const createHostRelay = (options: {
                 frame.operationId,
                 frame.admission
               );
+              connection.sent = null;
               send(connection, {
                 generation,
                 operationId: frame.operationId,

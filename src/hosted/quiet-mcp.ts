@@ -235,6 +235,7 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
               typeof credential === 'string' && credential.length <= 1024
                 ? credential
                 : '',
+            checkBeforeRelease: (check) => sessionChecks.push(check),
             dedicatedConversationId: dedicated?.conversationId ?? null,
             principal: current,
             requireSession() {

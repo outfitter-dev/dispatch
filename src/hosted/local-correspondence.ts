@@ -11,6 +11,7 @@ import {
   hostedCorrespondenceReplySchema,
   hostedProviderReceiptSchema,
 } from './correspondence-types.js';
+import { resultCutoff } from './correspondence-retention.js';
 import { hostScope } from './host-auth.js';
 import { hostIntentDigest } from './host-queue.js';
 import type { HostAdmission } from './host-queue.js';
@@ -37,6 +38,7 @@ export const createLocalCorrespondenceHost = (
   options: LocalCorrespondenceOptions
 ) => {
   const database = options.identity.databaseConnection();
+  const now = options.now ?? Date.now;
   const scope = hostScope(options.host);
   const store = createLocalCorrespondenceStore(database, scope);
   const authority = createLocalCorrespondenceAuthority(options);
@@ -284,6 +286,13 @@ export const createLocalCorrespondenceHost = (
     const blocked = store.blocked(row.operation_id);
     const claim = await askClaim(row, blocked);
     if (!claim) {
+      // This host lacks a claim and cannot make a new submission. Preserve
+      // admission evidence, without converting refusal into a provider result.
+      if (envelope.receipt.expiresAt <= resultCutoff(now())) {
+        store.hold(row.operation_id);
+        store.retirePayload(row.operation_id);
+        return;
+      }
       throw new FinalRefusalError('claim_refused');
     }
     if (!claim.claimed) {
@@ -335,7 +344,28 @@ export const createLocalCorrespondenceHost = (
           replyToLocalMessageId: found.replyTo,
         })
       );
+  const savedEnvelope = (row: LocalCorrespondenceRow) => {
+    try {
+      return hostedCorrespondenceEnvelopeSchema.parse(JSON.parse(row.envelope));
+    } catch (error) {
+      throw new FinalRefusalError('envelope_unreadable', { cause: error });
+    }
+  };
+  const retired = (row: LocalCorrespondenceRow) => {
+    if (!row.envelope) {
+      return true;
+    }
+    const { receipt } = savedEnvelope(row);
+    if (receipt.expiresAt > resultCutoff(now())) {
+      return false;
+    }
+    store.retirePayload(row.operation_id);
+    return true;
+  };
   const upload = async (row: LocalCorrespondenceRow) => {
+    if (retired(row)) {
+      return;
+    }
     const receipt = row.receipt
       ? hostedProviderReceiptSchema.parse(JSON.parse(row.receipt))
       : null;
@@ -343,6 +373,9 @@ export const createLocalCorrespondenceHost = (
     if (receipt && row.receipt_uploaded === 0) {
       await options.gateway.recordReceipt(row.operation_id, receipt);
       store.receiptUploaded(row.operation_id);
+      if (retired(row)) {
+        return;
+      }
       store.noteError(row.operation_id, null);
     }
     if (row.rejection && row.rejection_uploaded === 0) {
@@ -393,6 +426,9 @@ export const createLocalCorrespondenceHost = (
     row: LocalCorrespondenceRow
   ) => {
     const admission = savedAdmission(row);
+    if (retired(row)) {
+      return admission;
+    }
     if (admission.state === 'admitted' && !envelope.receipt.reservedAt) {
       const { id, target } = envelope.receipt;
       const started = row.state === 'submitting' || row.receipt !== null;
@@ -550,6 +586,9 @@ export const createLocalCorrespondenceHost = (
         throw new Error('operation_conflict');
       }
       const admission = savedAdmission(row);
+      if (retired(row)) {
+        return admission;
+      }
       if (
         admission.state === 'admitted' &&
         (row.state === 'submitting' || row.receipt !== null)
