@@ -83,7 +83,7 @@ const localBrowser = (request, { BrowserCookies, interceptProviders }) => {
         !id ||
         !identity?.session?.id ||
         (subject && subject !== id) ||
-        !upstream.requests.includes('https://api.github.com/user')
+        !upstream.requests.some((key) => key === 'https://api.github.com/user')
       ) {
         throw new Error('Expected an authenticated synthetic GitHub profile');
       }
