@@ -56,8 +56,28 @@ test('ambiguous legacy data grants nothing and stays repairable by the operator'
   try {
     const registry = createStagingGrantRegistry(db, 'issuer', [record]);
     expect(registry.grants()).toEqual([]);
+    expect(() => registry.replaceGrants([record])).toThrow(
+      'grant_owner_changed'
+    );
     registry.replaceGrants([{ ...record, grantId: 'fresh' }]);
     expect(registry.grants().map(({ grantId }) => grantId)).toEqual(['fresh']);
+  } finally {
+    db.close();
+  }
+});
+
+test('scope updates preserve the owner but deleting the grant permanently retires the key', () => {
+  const db = new Database(':memory:');
+  try {
+    const registry = createStagingGrantRegistry(db, 'issuer', [record]);
+    registry.replaceGrants([{ ...record, active: false, scopes: [] }]);
+    expect(resolveStagingGrant(registry.grants(), identity)).toBeNull();
+    registry.replaceGrants([record]);
+    expect(resolveStagingGrant(registry.grants(), identity)).toEqual(mapping);
+    registry.replaceGrants([]);
+    expect(() => registry.replaceGrants([record])).toThrow(
+      'grant_owner_changed'
+    );
   } finally {
     db.close();
   }

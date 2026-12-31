@@ -1,4 +1,3 @@
-import { createHmac, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { HostedTokenIdentity } from '../../src/hosted/jwt.js';
 import type { HostedSqlDatabase } from '../../src/hosted/sql.js';
@@ -54,66 +53,66 @@ export const createStagingGrantRegistry = (
     'CREATE TABLE IF NOT EXISTS staging_grants (id INTEGER PRIMARY KEY CHECK(id = 1), grants TEXT NOT NULL) STRICT'
   );
   db.run(
-    'CREATE TABLE IF NOT EXISTS staging_grant_owners (mailbox TEXT PRIMARY KEY, owner TEXT NOT NULL) STRICT'
+    'CREATE TABLE IF NOT EXISTS staging_registry (id INTEGER PRIMARY KEY CHECK(id = 1), issuer TEXT NOT NULL) STRICT'
   );
   db.run(
-    'CREATE TABLE IF NOT EXISTS staging_registry (id INTEGER PRIMARY KEY CHECK(id = 1), salt TEXT NOT NULL) STRICT'
+    'CREATE TABLE IF NOT EXISTS staging_used_mailboxes (mailbox TEXT PRIMARY KEY) STRICT'
   );
   const current = db.query<{ grants: string }>(
     'SELECT grants FROM staging_grants WHERE id = 1'
   );
-  const owner = db.query<{ owner: string }>(
-    'SELECT owner FROM staging_grant_owners WHERE mailbox = ?'
+  const configured = db.query<{ issuer: string }>(
+    'SELECT issuer FROM staging_registry WHERE id = 1'
   );
-  // Keep the owner pseudonym local to one disposable namespace. Never copy
-  // bearer credentials, login IDs or subject names into the ownership ledger.
-  const registry = db
-    .query<{ salt: string }>('SELECT salt FROM staging_registry WHERE id = 1')
-    .get();
-  const salt = registry?.salt ?? randomBytes(32).toString('hex');
-  const digest = (grant: StagingGrant) =>
-    createHmac('sha256', salt)
-      .update(JSON.stringify([issuer, identityKey(grant)]))
-      .digest('hex');
-  const matches = (grant: StagingGrant) =>
-    owner.get(mailboxKey(grant))?.owner === digest(grant);
-  const write = (values: StagingGrant[]) => {
-    for (const grant of values) {
-      db.run(
-        'INSERT OR IGNORE INTO staging_grant_owners (mailbox, owner) VALUES (?, ?)',
-        [mailboxKey(grant), digest(grant)]
-      );
-      if (!matches(grant)) {
-        throw new Error('grant_owner_changed');
-      }
-    }
+  const used = db.query(
+    'SELECT 1 FROM staging_used_mailboxes WHERE mailbox = ?'
+  );
+  const remember = db.query(
+    'INSERT OR IGNORE INTO staging_used_mailboxes VALUES (?)'
+  );
+  const save = (values: StagingGrant[]) => {
     db.run('INSERT OR REPLACE INTO staging_grants(id, grants) VALUES (1, ?)', [
       JSON.stringify(values),
     ]);
   };
-  if (!registry) {
+  if (!configured.get()) {
     db.transaction(() => {
-      db.run('INSERT INTO staging_registry VALUES (1, ?)', [salt]);
+      db.run('INSERT INTO staging_registry VALUES (1, ?)', [issuer]);
       const prior = current.get();
-      if (!prior) {
-        write(stagingGrantsSchema.parse(seed));
-        return;
+      const values = prior
+        ? recordsSchema.parse(JSON.parse(prior.grants))
+        : stagingGrantsSchema.parse(seed);
+      // Retire ambiguous legacy keys as well. Never pick a winner from duplicates.
+      for (const value of values) {
+        remember.run(mailboxKey(value));
       }
-      const validated = stagingGrantsSchema.safeParse(JSON.parse(prior.grants));
-      if (validated.success) {
-        write(validated.data);
-      }
-      // Leave invalid legacy rows inaccessible until the operator repairs them.
+      save(stagingGrantsSchema.safeParse(values).data ?? []);
     }).immediate();
   }
+  const grants = () =>
+    configured.get()?.issuer === issuer
+      ? stagingGrantsSchema.parse(JSON.parse(current.get()?.grants ?? '[]'))
+      : [];
+  const replace = db.transaction((values: StagingGrant[]) => {
+    if (configured.get()?.issuer !== issuer) {
+      throw new Error('grant_owner_changed');
+    }
+    // Compare issuer identifiers only while enrolled. After removal retain
+    // just the local mailbox key, with no login identifier or credential digest.
+    const owners = new Map(
+      grants().map((grant) => [mailboxKey(grant), identityKey(grant)])
+    );
+    for (const value of values) {
+      const mailbox = mailboxKey(value);
+      if (used.get(mailbox) && owners.get(mailbox) !== identityKey(value)) {
+        throw new Error('grant_owner_changed');
+      }
+      remember.run(mailbox);
+    }
+    save(values);
+  });
   const replaceGrants = (input: unknown) =>
-    db.transaction(write).immediate(stagingGrantsSchema.parse(input));
-  const grants = () => {
-    const values = stagingGrantsSchema.safeParse(
-      JSON.parse(current.get()?.grants ?? '[]')
-    ).data;
-    return values?.every(matches) ? values : [];
-  };
+    replace.immediate(stagingGrantsSchema.parse(input));
   return { grants, replaceGrants };
 };
 
