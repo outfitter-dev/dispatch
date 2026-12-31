@@ -2697,11 +2697,11 @@
                         "lastObservedRemainingPercent": {"anyOf":[{"type":"number"},{"type":"null"}]},
                         "limitId": {"type":"string"},
                         "name": {"enum":["primary","secondary","individual","five_hour","seven_day"],"type":"string"},
-                        "observedAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                        "reason": {"anyOf":[{"enum":["missing","invalid","expired","too_old","unattributed","withdrawn","account_mismatch"],"type":"string"},{"type":"null"}]},
+                        "observedAt": {"anyOf":[{"type":"string"},{"type":"null"}],"description":"First local observation of this reading. Provider measurement time can be unknown."},
+                        "reason": {"anyOf":[{"enum":["missing","invalid","expired","too_old","unknown_age","unattributed","withdrawn","account_mismatch"],"type":"string"},{"type":"null"}]},
                         "remainingPercent": {"anyOf":[{"type":"number"},{"type":"null"}],"description":"Current estimate. Null for a stale, unassigned or unavailable observation."},
                         "resetsAt": {"anyOf":[{"type":"string"},{"type":"null"}]},
-                        "status": {"enum":["fresh","stale","unavailable"],"type":"string"}
+                        "status": {"enum":["fresh","stale","unavailable","unlimited"],"type":"string"}
                       },
                       "required": ["durationMinutes","lastObservedRemainingPercent","limitId","name","observedAt","reason","remainingPercent","resetsAt","status"],
                       "type": "object"
@@ -3834,6 +3834,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "dd9f0415851a5eb0426448ce3f91b2dfd2b32fc0f0e2ac19250970344a2d1b53",
+  "topoGraphHash": "6b80adf8348df493742db869838853dcdccc5fef5139652e791e486c0d865677",
   "version": 5
 }

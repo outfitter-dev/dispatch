@@ -54,20 +54,23 @@ export const remainingFromUsed = (used: unknown): number | null =>
     : null;
 
 export const partialWindow = (window: UsageWindow): boolean =>
-  window.status !== 'fresh' || window.resetsAt === null;
+  window.status === 'unavailable' ||
+  window.status === 'stale' ||
+  window.resetsAt === null;
 
 interface Evidence {
   at: number | null;
   remaining: unknown;
   reset: unknown;
   duration: unknown;
-  unavailable?: 'unattributed' | 'withdrawn';
+  unavailable?: 'unattributed' | 'withdrawn' | 'unknown_age' | undefined;
+  unlimited?: boolean;
 }
 
 const measurement = z.object({
   at: z.number().int().nonnegative(),
   duration: z.number().int().positive().nullish(),
-  remaining: z.number().min(0).max(100),
+  remaining: z.number().min(0).max(100).nullable(),
   reset: z
     .union([
       z
@@ -90,7 +93,11 @@ export const measured = (
   evidence: Evidence
 ): UsageWindow => {
   const result = measurement.safeParse(evidence);
-  if (!result.success || result.data.at > now) {
+  if (
+    !result.success ||
+    result.data.at > now ||
+    (result.data.remaining === null && !evidence.unlimited)
+  ) {
     return missing(name, limitId, 'invalid');
   }
   const { at, remaining, duration } = result.data;
@@ -105,10 +112,12 @@ export const measured = (
   } else if (now - at > 15 * 60_000) {
     reason = 'too_old';
     status = 'stale';
+  } else if (evidence.unlimited && !unavailable) {
+    status = 'unlimited';
   }
   return {
     durationMinutes: duration ?? null,
-    lastObservedRemainingPercent: remaining,
+    lastObservedRemainingPercent: evidence.unlimited ? null : remaining,
     limitId,
     name,
     observedAt: new Date(at).toISOString(),

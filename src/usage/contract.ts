@@ -13,13 +13,19 @@ const usageWindow = z.object({
     'five_hour',
     'seven_day',
   ]),
-  observedAt: z.string().nullable(),
+  observedAt: z
+    .string()
+    .nullable()
+    .describe(
+      'First local observation of this reading. Provider measurement time can be unknown.'
+    ),
   reason: z
     .enum([
       'missing',
       'invalid',
       'expired',
       'too_old',
+      'unknown_age',
       'unattributed',
       'withdrawn',
       'account_mismatch',
@@ -29,7 +35,7 @@ const usageWindow = z.object({
     'Current estimate. Null for a stale, unassigned or unavailable observation.'
   ),
   resetsAt: z.string().nullable(),
-  status: z.enum(['fresh', 'stale', 'unavailable']),
+  status: z.enum(['fresh', 'stale', 'unavailable', 'unlimited']),
 });
 
 export const usageInput = z.object({ provider: provider.optional() });

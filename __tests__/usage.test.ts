@@ -181,12 +181,13 @@ test('the bounded Codex tail keeps allowance groups separate and excludes transc
   const windows = report.profiles[0]?.windows ?? [];
   expect(
     windows.find((w) => w.limitId === 'codex' && w.name === 'primary')
-      ?.remainingPercent
+      ?.lastObservedRemainingPercent
   ).toBe(76.5);
   expect(
     windows.find((w) => w.limitId === 'review' && w.name === 'primary')
-      ?.remainingPercent
+      ?.lastObservedRemainingPercent
   ).toBe(50);
+  expect(windows.every((w) => w.remainingPercent === null)).toBe(true);
   expect(report.partial).toBe(true);
   expect(JSON.stringify(report)).not.toContain('secret label');
 });
@@ -275,7 +276,12 @@ test('a quota record exactly at the bounded tail boundary is retained', () => {
   writeFileSync(f.codex, `older-record\n${observation}${rest}`);
   expect(
     reportUsage(f.env, now, 'codex').profiles[0]?.windows[0]
-  ).toMatchObject({ remainingPercent: 76.5, status: 'fresh' });
+  ).toMatchObject({
+    lastObservedRemainingPercent: 76.5,
+    reason: 'unknown_age',
+    remainingPercent: null,
+    status: 'unavailable',
+  });
 });
 
 test('additional client directories have stable, distinct labels and no cross-profile fallback', () => {
@@ -360,4 +366,128 @@ test('a crowded old Codex directory cannot consume discovery before newer dates'
   const report = reportUsage(f.env, now, 'codex');
   expect(report.partial).toBe(true);
   expect(report.profiles[0]?.windows[0]?.remainingPercent).toBe(76.5);
+});
+
+const individual = {
+  limit: '100',
+  remaining_percent: 60,
+  resets_at: reset,
+  unit: 'credit',
+  used: '40',
+};
+
+test('a token update cannot renew a replayed window or carried spend allowance', () => {
+  const f = setup();
+  const original = {
+    individual_limit: individual,
+    primary,
+    secondary: primary,
+  };
+  writeFileSync(f.codex, event(old, original) + event(current, original));
+  const read = () => reportUsage(f.env, now, 'codex').profiles[0]?.windows;
+  const replayed = read();
+  expect(replayed).toHaveLength(3);
+  for (const window of replayed ?? []) {
+    expect(window).toMatchObject({
+      observedAt: old,
+      remainingPercent: null,
+      status: 'stale',
+    });
+  }
+  writeFileSync(
+    f.codex,
+    event(old, original) +
+      event(current, { ...original, primary: { ...primary, used_percent: 32 } })
+  );
+  expect(read()).toMatchObject([
+    { observedAt: current, remainingPercent: 68, status: 'fresh' },
+    { observedAt: old, remainingPercent: null, status: 'stale' },
+    {
+      name: 'individual',
+      observedAt: old,
+      remainingPercent: null,
+      status: 'stale',
+    },
+  ]);
+  writeFileSync(
+    f.codex,
+    event(old, original) + event(current, { ...original, limit_id: 'review' })
+  );
+  expect(
+    read()?.find((w) => w.name === 'individual' && w.limitId === 'review')
+  ).toMatchObject({
+    observedAt: old,
+    remainingPercent: null,
+    status: 'stale',
+  });
+});
+
+test('a replay from one rollout cannot replace a later change in another', () => {
+  const f = setup();
+  const other = f.codex
+    .replace('16-00-00', '16-10-00')
+    .replace('911.jsonl', '912.jsonl');
+  const changed = new Date(now - 120_000).toISOString();
+  writeFileSync(f.codex, event(old, { primary }) + event(current, { primary }));
+  writeFileSync(
+    other,
+    event(changed, { primary: { ...primary, used_percent: 67 } })
+  );
+  expect(
+    reportUsage(f.env, now, 'codex').profiles[0]?.windows[0]
+  ).toMatchObject({
+    observedAt: changed,
+    remainingPercent: 33,
+    status: 'fresh',
+  });
+});
+
+test('the start of a cut rollout stays uncertain until each window changes', () => {
+  const f = setup();
+  const truncated = `${'x'.repeat(160 * 1024)}\n`;
+  const original = { primary, secondary: primary };
+  writeFileSync(
+    f.codex,
+    truncated +
+      event(old, original) +
+      event(current, {
+        ...original,
+        primary: { ...primary, resets_at: reset + 60 },
+      })
+  );
+  expect(reportUsage(f.env, now, 'codex').profiles[0]?.windows).toMatchObject([
+    { observedAt: current, remainingPercent: 76.5, status: 'fresh' },
+    { observedAt: old, remainingPercent: null, status: 'stale' },
+  ]);
+});
+
+test('unlimited individual spend has no numeric percentage, including the native 100 placeholder', () => {
+  const f = setup();
+  writeFileSync(
+    f.codex,
+    event(current, {
+      individual_limit: {
+        ...individual,
+        limit: 'unlimited',
+        remaining_percent: 100,
+      },
+      primary,
+    })
+  );
+  expect(
+    reportUsage(f.env, now, 'codex').profiles[0]?.windows[2]
+  ).toMatchObject({
+    lastObservedRemainingPercent: null,
+    name: 'individual',
+    observedAt: current,
+    remainingPercent: null,
+    status: 'unlimited',
+  });
+  expect(
+    reportUsage(f.env, now + 16 * 60_000, 'codex').profiles[0]?.windows[2]
+  ).toMatchObject({
+    lastObservedRemainingPercent: null,
+    remainingPercent: null,
+    status: 'stale',
+  });
 });

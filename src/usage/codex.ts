@@ -4,16 +4,10 @@ import { closeSync, fstatSync, readSync } from 'node:fs';
 import { fileInfo } from '../history/page.js';
 import { discoverHistory, openHistorySource } from '../history/sources.js';
 import type { HistoryEnv, HistorySource } from '../history/sources.js';
-import type { UsageProfile, UsageWindow } from './contract.js';
-import {
-  asObject,
-  asTime,
-  measured,
-  missing,
-  partialWindow,
-  profileName,
-  remainingFromUsed,
-} from './window.js';
+import type { UsageProfile } from './contract.js';
+import { limitsFor, observeRollout } from './codex-windows.js';
+import type { CodexPool, CodexSnapshot } from './codex-windows.js';
+import { asObject, asTime, partialWindow, profileName } from './window.js';
 
 const maxBytes = 128 * 1024;
 const maxFiles = 8;
@@ -39,10 +33,6 @@ const tail = (env: HistoryEnv, source: HistorySource) => {
   }
 };
 
-interface Snapshot {
-  at: number;
-  limits: Record<string, unknown>;
-}
 const bucket = (raw: unknown): string => {
   if (raw === undefined || raw === null || raw === 'codex') {
     return 'codex';
@@ -60,7 +50,8 @@ const bucket = (raw: unknown): string => {
 const collect = (
   line: string,
   now: number,
-  groups: Map<string, Snapshot>
+  groups: Map<string, CodexPool>,
+  events: CodexSnapshot[]
 ): boolean => {
   if (!line.trim()) {
     return true;
@@ -91,15 +82,14 @@ const collect = (
   ) {
     return false;
   }
-  const previous = groups.get(id);
-  if (!previous || at >= previous.at) {
-    groups.set(id, { at, limits });
-  }
+  const pool = groups.get(id) ?? {};
+  groups.set(id, pool);
+  events.push({ at, id, limits, pool });
   return true;
 };
 
 const observations = (env: HistoryEnv, now: number) => {
-  const groups = new Map<string, Snapshot>();
+  const groups = new Map<string, CodexPool>();
   if (!env.CODEX_HOME && !env.HOME) {
     return { groups, partial: true };
   }
@@ -114,48 +104,20 @@ const observations = (env: HistoryEnv, now: number) => {
   for (const { source } of recent.slice(0, maxFiles)) {
     try {
       const page = tail(env, source);
-      partial ||= page.partial;
+      const events: CodexSnapshot[] = [];
+      let cut = page.partial;
       for (const line of page.lines) {
-        if (!collect(line, now, groups)) {
-          partial = true;
+        if (!collect(line, now, groups, events)) {
+          cut = true;
         }
       }
+      partial ||= cut;
+      observeRollout(events, cut);
     } catch {
       partial = true;
     }
   }
   return { groups, partial };
-};
-
-const limitsFor = (
-  now: number,
-  id: string,
-  snapshot?: Snapshot
-): UsageWindow[] => {
-  const windows: UsageWindow[] = [];
-  const data = snapshot?.limits ?? {};
-  for (const name of ['primary', 'secondary', 'individual'] as const) {
-    const raw = data[name === 'individual' ? 'individual_limit' : name];
-    if (raw === undefined || raw === null) {
-      if (name !== 'individual') {
-        windows.push(missing(name, id));
-      }
-      continue;
-    }
-    const value = asObject(raw);
-    const used = value.used_percent;
-    // Codex allows genuine overage. Negative and nonnumeric data stay unknown.
-    const remaining = remainingFromUsed(used);
-    windows.push(
-      measured(now, name, id, {
-        at: snapshot?.at ?? null,
-        duration: value.window_minutes,
-        remaining: name === 'individual' ? value.remaining_percent : remaining,
-        reset: value.resets_at,
-      })
-    );
-  }
-  return windows;
 };
 
 export const codexUsage = (env: HistoryEnv, now: number): UsageProfile => {
