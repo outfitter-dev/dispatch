@@ -30,11 +30,22 @@ const deployment = z.object({
   deployments: z.array(z.object({ versions: z.unknown() })),
 });
 const pagination = z.object({
+  count: z.number().int().nonnegative().optional(),
   page: z.number().int().positive(),
   per_page: z.number().int().positive(),
   total_count: z.number().int().nonnegative(),
   total_pages: z.number().int().nonnegative().optional(),
 });
+
+const coversPage = (
+  info: z.infer<typeof pagination>,
+  count: number,
+  pages: number
+) =>
+  (info.count === undefined || info.count === count) &&
+  (info.total_pages === undefined ||
+    info.total_pages === pages ||
+    (info.total_count === 0 && info.total_pages === 1));
 
 // No account discovery, redirects, automatic retries or force-delete fallback.
 export const stagingAccount = (
@@ -72,6 +83,7 @@ export const stagingAccount = (
     const owned: unknown[] = [];
     const ids = new Set<string>();
     let total: number | undefined;
+    let size: number | undefined;
     for (let page = 1; ; page += 1) {
       const data = await call(
         `durable_objects/namespaces?per_page=1000&page=${page}`
@@ -86,14 +98,15 @@ export const stagingAccount = (
       }
       const info = pagination.parse(data?.result_info);
       total ??= info.total_count;
-      const pages = Math.ceil(total / info.per_page);
+      size ??= info.per_page;
+      const pages = Math.ceil(total / size);
+      const expectedRows = Math.min(size, total - ids.size);
       if (
         info.page !== page ||
         total !== info.total_count ||
-        (info.total_pages !== undefined &&
-          total > 0 &&
-          pages !== info.total_pages) ||
-        (!rows.length && page < pages)
+        info.per_page !== size ||
+        rows.length !== expectedRows ||
+        !coversPage(info, expectedRows, pages)
       ) {
         throw new Error('Incomplete namespace inventory');
       }
@@ -139,6 +152,7 @@ export const stagingAccount = (
     if (first?.result_info !== undefined) {
       pagination
         .extend({
+          count: z.literal(1).optional(),
           page: z.literal(1),
           total_count: z.literal(1),
           total_pages: z.literal(1).optional(),

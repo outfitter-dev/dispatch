@@ -22,6 +22,17 @@ const ok = (result: unknown, result_info?: unknown) =>
 
 const namespacePage = (url: string, deleted: boolean, drift: string) => {
   const page = Number(new URL(url).searchParams.get('page'));
+  if (
+    drift.startsWith('fresh-empty-') ||
+    (deleted && drift === 'post-empty-2')
+  ) {
+    return ok([], {
+      page,
+      per_page: 1000,
+      total_count: 0,
+      total_pages: Number(drift.at(-1)),
+    });
+  }
   if (drift === 'empty' && deleted) {
     return ok([]);
   }
@@ -40,8 +51,9 @@ const namespacePage = (url: string, deleted: boolean, drift: string) => {
         },
       ];
   return ok(page === 1 ? [{ id: 'other', script: 'unrelated' }] : list, {
+    count: drift === 'page-count' ? 2 : 1,
     page,
-    per_page: 1,
+    per_page: drift === 'page-size' && page === 2 ? 2 : 1,
     total_count:
       1 + list.length + (page === 1 && drift === 'changed-count' ? 1 : 0),
     ...(drift === 'no-pages' ? {} : { total_pages: 1 + list.length }),
@@ -65,7 +77,11 @@ const triggerResponse = (path: string, drift: string) => {
 };
 
 const serviceResponse = (deleted: boolean, drift: string) => {
-  if (deleted || ['missing', 'forbidden', 'unknown'].includes(drift)) {
+  if (
+    deleted ||
+    drift.startsWith('fresh-empty-') ||
+    ['missing', 'forbidden', 'unknown'].includes(drift)
+  ) {
     return Response.json(
       {
         errors: [{ code: drift === 'unknown' ? 7003 : 10_090 }],
@@ -183,6 +199,15 @@ test('preflight requires the intended subdomain and a specific missing-service r
     await expect(simulate(condition).api.requireFresh()).rejects.toThrow();
   }
 });
+test('an empty namespace list cannot contradict pagination before upload or after cleanup', async () => {
+  await simulate('fresh-empty-0').api.requireFresh();
+  await simulate('fresh-empty-1').api.requireFresh();
+  await expect(simulate('fresh-empty-2').api.requireFresh()).rejects.toThrow();
+  await expect(
+    simulate('post-empty-2').api.teardown(receipt)
+  ).rejects.toThrow();
+});
+
 test('teardown must verify the receipt, dependencies and post-delete absence on every page', async () => {
   const complete = simulate('complete-info');
   await complete.api.teardown(receipt);
@@ -203,6 +228,8 @@ test('teardown must verify the receipt, dependencies and post-delete absence on 
     'preview',
     'missing-info',
     'changed-count',
+    'page-size',
+    'page-count',
     'duplicate-page',
     'subdomain',
     'replaced',
