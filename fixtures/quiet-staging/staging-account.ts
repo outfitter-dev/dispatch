@@ -20,7 +20,11 @@ const missing = z.object({
   success: z.literal(false),
 });
 const service = z.object({
-  default_environment: z.object({ script: z.object({ tag: z.string() }) }),
+  default_environment: z.object({
+    environment: z.literal('production'),
+    script: z.object({ tag: z.string() }),
+  }),
+  environments: z.tuple([z.object({ environment: z.literal('production') })]),
 });
 const deployment = z.object({
   deployments: z.array(z.object({ versions: z.unknown() })),
@@ -122,12 +126,39 @@ export const stagingAccount = (
       throw new Error('Worker or namespace still exists');
     }
   };
+  // An inactive upload can coexist with a deployment serving 100% of traffic.
+  // A first deployment owns only version one. Never filter to deployable versions.
+  const checkVersions = async (version: string) => {
+    const path = `scripts/${name}/versions?per_page=2&page=`;
+    const first = await call(`${path}1`);
+    z.object({
+      items: z.tuple([
+        z.object({ id: z.literal(version), number: z.literal(1) }),
+      ]),
+    }).parse(first?.result);
+    if (first?.result_info !== undefined) {
+      pagination
+        .extend({
+          page: z.literal(1),
+          total_count: z.literal(1),
+          total_pages: z.literal(1).optional(),
+        })
+        .parse(first.result_info);
+      return;
+    }
+    // The list endpoint can omit the page count. Require an empty next page.
+    const second = await call(`${path}2`);
+    z.object({ items: z.array(z.never()) }).parse(second?.result);
+    if (second?.result_info !== undefined) {
+      throw new Error('Inconsistent version inventory');
+    }
+  };
   const identify = async (output: unknown, expected?: string) => {
     const current = await call(worker);
     const { tag } = service.parse(current?.result).default_environment.script;
     const active = await call(`scripts/${name}/deployments`);
     const { deployments } = deployment.parse(active?.result);
-    return pinDeployment(
+    const pin = pinDeployment(
       name,
       output,
       {
@@ -137,6 +168,8 @@ export const stagingAccount = (
       },
       expected
     );
+    await checkVersions(pin.version_id);
+    return pin;
   };
   // Triggers can change without creating a Worker version.
   const checkTriggers = async () => {
@@ -165,7 +198,7 @@ export const stagingAccount = (
     await checkTriggers();
     const refs = await call(`scripts/${name}/references`);
     const tails = await call(`tails/by-consumer/${name}`);
-    verifyDetached(name, refs?.result, tails?.result);
+    verifyDetached(name, refs?.result, tails?.result, receipt.namespaceId);
     await identify(receipt, receipt.namespaceId);
     // Wrangler delete may also remove legacy Workers Sites KV namespaces.
     await call(`${worker}?force=false`, 'DELETE');

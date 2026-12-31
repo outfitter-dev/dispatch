@@ -155,14 +155,29 @@ export const pinDeployment = (
 export const verifyDetached = (
   name: string,
   references: unknown,
-  producers: unknown
+  producers: unknown,
+  namespace?: string
 ) => {
-  z.object({
+  z.strictObject({
     dispatch_outbounds: z.array(z.never()).optional(),
-    durable_objects: z.array(z.object({ service: z.literal(name) })).optional(),
+    durable_objects: z
+      .array(
+        z.strictObject({
+          durable_object_namespace_id: (namespace
+            ? z.literal(namespace)
+            : z.never()
+          ).optional(),
+          durable_object_namespace_name: z.string().optional(),
+          environment: z.literal('production').optional(),
+          name: z.literal('QUIET').optional(),
+          service: z.literal(name),
+        })
+      )
+      .optional(),
     services: z
-      .object({
+      .strictObject({
         incoming: z.array(z.never()),
+        outgoing: z.array(z.never()).optional(),
         pages_function: z.literal(false).optional(),
       })
       .optional(),

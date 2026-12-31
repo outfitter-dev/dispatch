@@ -159,6 +159,30 @@ describe('one disposable staging target', () => {
     };
     expect(() => verifyDetached(input.name, refs, [])).not.toThrow();
     expect(() => verifyDetached(input.name, {}, [])).not.toThrow();
+    const own = {
+      durable_object_namespace_id: 'namespace',
+      durable_object_namespace_name: 'self',
+      environment: 'production',
+      name: 'QUIET',
+      service: input.name,
+    };
+    expect(() =>
+      verifyDetached(
+        input.name,
+        { durable_objects: [own], services: { incoming: [], outgoing: [] } },
+        [],
+        'namespace'
+      )
+    ).not.toThrow();
+    for (const bad of [
+      { ...own, environment: 'other' },
+      { ...own, name: 'other' },
+      { ...own, durable_object_namespace_id: 'other' },
+    ]) {
+      expect(() =>
+        verifyDetached(input.name, { durable_objects: [bad] }, [], 'namespace')
+      ).toThrow();
+    }
     expect(() => verifyDetached(input.name, { services: {} }, [])).toThrow();
     for (const drift of [
       { services: { incoming: [{}] } },

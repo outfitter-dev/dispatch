@@ -64,6 +64,63 @@ const triggerResponse = (path: string, drift: string) => {
   return null;
 };
 
+const serviceResponse = (deleted: boolean, drift: string) => {
+  if (deleted || ['missing', 'forbidden', 'unknown'].includes(drift)) {
+    return Response.json(
+      {
+        errors: [{ code: drift === 'unknown' ? 7003 : 10_090 }],
+        success: false,
+      },
+      { status: drift === 'forbidden' ? 403 : 404 }
+    );
+  }
+  return ok({
+    default_environment: {
+      environment: drift === 'other-default' ? 'other' : 'production',
+      script: { tag: drift === 'replaced' ? 'other' : 't' },
+    },
+    environments:
+      drift === 'absent-environments'
+        ? undefined
+        : [
+            { environment: 'production' },
+            ...(drift === 'second-environment'
+              ? [{ environment: 'other' }]
+              : []),
+          ],
+  });
+};
+
+const versionResponse = (url: string, drift: string) => {
+  const params = new URL(url).searchParams;
+  expect(params.has('deployable')).toBe(false);
+  const page = Number(params.get('page'));
+  const owned = {
+    id: drift === 'version-drift' ? 'other' : 'v',
+    number: drift === 'newer-version' ? 2 : 1,
+  };
+  const extra = { id: 'other', number: 2 };
+  const items = page === 1 ? [owned] : [];
+  if (
+    (drift === 'inactive' && page === 1) ||
+    (drift === 'hidden-page' && page === 2)
+  ) {
+    items.push(extra);
+  }
+  if (drift === 'complete-info') {
+    return ok({ items }, { page, per_page: 2, total_count: 1, total_pages: 1 });
+  }
+  if (drift === 'unreadable-page' && page === 2) {
+    return new Response(null, { status: 403 });
+  }
+  return ok(
+    { items },
+    drift === 'version-count'
+      ? { page, per_page: 2, total_count: 2 }
+      : undefined
+  );
+};
+
 const simulate = (drift = '') => {
   let deleted = false;
   const requests: string[] = [];
@@ -88,20 +145,10 @@ const simulate = (drift = '') => {
       return trigger;
     }
     if (path.startsWith('services/')) {
-      if (deleted || ['missing', 'forbidden', 'unknown'].includes(drift)) {
-        return Response.json(
-          {
-            errors: [{ code: drift === 'unknown' ? 7003 : 10_090 }],
-            success: false,
-          },
-          { status: drift === 'forbidden' ? 403 : 404 }
-        );
-      }
-      return ok({
-        default_environment: {
-          script: { tag: drift === 'replaced' ? 'other' : 't' },
-        },
-      });
+      return serviceResponse(deleted, drift);
+    }
+    if (path.includes('/versions?')) {
+      return versionResponse(url, drift);
     }
     if (path.includes('/deployments')) {
       return ok({
@@ -109,7 +156,13 @@ const simulate = (drift = '') => {
       });
     }
     if (path.includes('/references')) {
-      return ok({ services: { incoming: drift === 'used' ? [{}] : [] } });
+      return ok({
+        services: {
+          incoming: drift === 'used' ? [{}] : [],
+          ...(drift === 'unknown-service' ? { new_dependency: [{}] } : {}),
+        },
+        ...(drift === 'unknown-binding' ? { new_dependency: [{}] } : {}),
+      });
     }
     if (path.startsWith('tails/')) {
       return ok([]);
@@ -131,6 +184,11 @@ test('preflight requires the intended subdomain and a specific missing-service r
   }
 });
 test('teardown must verify the receipt, dependencies and post-delete absence on every page', async () => {
+  const complete = simulate('complete-info');
+  await complete.api.teardown(receipt);
+  expect(
+    complete.requests.filter((r) => r.includes('/versions?'))
+  ).toHaveLength(1);
   await simulate('empty').api.teardown(receipt);
   await simulate('no-pages').api.teardown(receipt);
   const approved = simulate();
@@ -159,6 +217,26 @@ test('teardown must verify the receipt, dependencies and post-delete absence on 
   }
   await expect(simulate('leftover').api.teardown(receipt)).rejects.toThrow();
 });
+
+for (const drift of [
+  'second-environment',
+  'other-default',
+  'absent-environments',
+  'inactive',
+  'newer-version',
+  'version-drift',
+  'version-count',
+  'hidden-page',
+  'unknown-binding',
+  'unknown-service',
+  'unreadable-page',
+]) {
+  test(`teardown refuses ${drift} before any delete request`, async () => {
+    const f = simulate(drift);
+    await expect(f.api.teardown(receipt)).rejects.toThrow();
+    expect(f.requests.some((r) => r.startsWith('DELETE'))).toBe(false);
+  });
+}
 
 test('an uncertain upload keeps a private recovery record and cannot run twice', async () => {
   const root = mkdtempSync(join(tmpdir(), 'dispatch-attempt-'));
