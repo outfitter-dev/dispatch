@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 
+import { hostIntentDigest } from '../src/hosted/host-queue.js';
 import { setup } from './local-correspondence-fixture.js';
 
 test('local admission and inbox mapping commit together and replay after restart', async () => {
@@ -310,6 +311,16 @@ test('an oversized local reply ends the operation visibly while a sibling reply 
       replyUploaded: false,
     });
     expect(context.inspect(b.receipt.id).reply?.body).toBe('reply-B');
+    context.controls.allowRemote = false;
+    const restart = context.reopen();
+    expect(await restart.reconcile(a.receipt.id, hostIntentDigest(a))).toEqual(
+      admittedA
+    );
+    await restart.flush();
+    expect(context.controls.nativeCalls).toBe(2);
+    expect(context.inspect(a.receipt.id).rejection?.reason).toBe(
+      'reply_too_large'
+    );
     expect(
       context.inbox.listInbox(context.senders.A.id).unwrap()[0]?.body
     ).toHaveLength(16_385);

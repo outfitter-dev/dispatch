@@ -264,6 +264,11 @@ export const createHostedCorrespondence = (options: {
       ) {
         return fail('target_changed');
       }
+      // A recorded provider result already fences every future claim, even
+      // when the reply itself was rejected as too large.
+      if (receipt.providerReceipt !== null) {
+        return receipt;
+      }
       if (receipt.rejection !== null) {
         return fail('operation_rejected');
       }
