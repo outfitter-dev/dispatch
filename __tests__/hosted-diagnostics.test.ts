@@ -141,6 +141,14 @@ test('operator counts respect host scope, expiry, missing receipts and the resul
       receiptReference: 'hidden',
       state: 'unknown',
     });
+    f.mailbox.reject(station, oldest.id, 'reply_too_large');
+    f.mailbox.reject(station, f.request('denied').id, 'authority_denied');
+    expect(read()).toEqual({
+      ...empty,
+      oldestQueuedAgeMs: 0,
+      queued: 1,
+      unknownReceipts: 1,
+    });
     f.mailbox.reserve(station, later.id, recipient);
     f.request('ttl');
     f.advance(10_000);

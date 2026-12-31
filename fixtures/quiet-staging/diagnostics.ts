@@ -29,21 +29,21 @@ const backlogFor = (database: HostedSqlDatabase, now: number) => {
     SELECT json_extract(receipt,'$.createdAt') AS created,
       json_extract(receipt,'$.expiresAt') AS expires,
       json_extract(receipt,'$.reservedAt') AS reservation,
+      json_extract(receipt,'$.rejection') IS NULL AS unrejected,
       json_extract(receipt,'$.providerReceipt.state') AS outcome
     FROM hosted_correspondence
     WHERE tenant_id=? AND json_extract(receipt,'$.expired') IS NULL
       AND json_extract(receipt,'$.target.hostId')=?
       AND json_extract(receipt,'$.target.hostIncarnation')=?
-      AND json_extract(receipt,'$.rejection') IS NULL
       AND json_extract(receipt,'$.expiresAt')>?
     ), active AS (
-      SELECT created,reservation,outcome,
-        outcome IS NULL AND reservation IS NULL AND expires>? AS queued
+      SELECT created,reservation,outcome,unrejected,
+        unrejected AND outcome IS NULL AND reservation IS NULL AND expires>? AS queued
       FROM retained
     )
     SELECT min(created) FILTER (WHERE queued) AS oldest,
       count(*) FILTER (WHERE queued) AS queued,
-      count(*) FILTER (WHERE reservation IS NOT NULL AND outcome IS NULL) AS reserved,
+      count(*) FILTER (WHERE unrejected AND reservation IS NOT NULL AND outcome IS NULL) AS reserved,
       count(*) FILTER (WHERE outcome='unknown') AS unknownReceipts
     FROM active`);
   const cutoff = resultCutoff(now);
