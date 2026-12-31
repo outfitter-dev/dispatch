@@ -27,6 +27,33 @@ const connect = async (worker, token) => {
   return client;
 };
 
+const sharedClient = async (issuer, client, id) => {
+  const shared = await startLocalWorker(issuer, resource);
+  try {
+    await shared.enroll([client.grant]);
+    await shared.publish();
+    const connection = await connect(shared, client.access);
+    try {
+      const { tools } = await connection.listTools();
+      assert.deepEqual(
+        tools.map(({ name }) => name),
+        [tool('inventory.list')]
+      );
+      const denied = await connection.callTool({
+        _meta: { 'com.anthropic/session': 'copied' },
+        arguments: { id },
+        name: tool('message.inspect'),
+      });
+      assert.equal(denied.isError, true);
+      console.log('Shared manifest SHA-256', shared.contractHash());
+    } finally {
+      await connection.close();
+    }
+  } finally {
+    await shared.close();
+  }
+};
+
 const run = async (issuer, worker) => {
   const client = await authorizeClient(issuer, worker, resource, scopes);
   const refused = async (token) => {
@@ -91,6 +118,7 @@ const run = async (issuer, worker) => {
   } finally {
     await initial.close();
   }
+  await sharedClient(issuer, client, id);
   const refreshed = await client.refresh();
   const resumed = await connect(worker, refreshed);
   try {
@@ -107,6 +135,19 @@ const run = async (issuer, worker) => {
       if (operation === 'wait') {
         assert.equal(result.structuredContent.timedOut, true);
       }
+    }
+    await worker.publish(2);
+    for (const [operation, args] of [
+      ['send', payload],
+      ['inspect', { id }],
+      ['wait', { id, timeoutMs: 0 }],
+    ]) {
+      const denied = await resumed.callTool({
+        arguments: args,
+        name: tool(`message.${operation}`),
+      });
+      assert.equal(denied.isError, true);
+      assert.ok(!JSON.stringify(denied).includes(id));
     }
   } finally {
     await resumed.close();
@@ -127,14 +168,14 @@ const run = async (issuer, worker) => {
   assert.ok(worker.contractHash());
   console.log('Manifest SHA-256', worker.contractHash());
   console.log(
-    'PASS local workerd / SDK connector: consent, denial, PKCE, four tools, grant checks, reconnect, rotation, reuse denial, removal'
+    'PASS local workerd / SDK connector: consent, denial, PKCE, four tools, shared inventory only, grant checks, reconnect, rebind denial, rotation, reuse denial, removal'
   );
 };
 
 const issuer = await createLocalIssuer({ resource, scopes });
 let worker;
 try {
-  worker = await startLocalWorker(issuer, resource);
+  worker = await startLocalWorker(issuer, resource, true);
   await run(issuer, worker);
 } finally {
   issuer.close();

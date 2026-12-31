@@ -6,6 +6,8 @@ import { deriveMcpTools } from '@ontrails/mcp';
 import { createFetchHandler } from '@ontrails/mcp/fetch';
 
 import { createHostedAuthentication } from './auth.js';
+import { originFingerprint } from './correspondence-origin.js';
+import type { CorrespondenceOrigin } from './correspondence-origin.js';
 import type { HostedAuthenticationOptions } from './auth.js';
 import { createHostedInventory, hostedPrincipalPermit } from './inventory.js';
 import type { HostedInventoryReader } from './inventory.js';
@@ -31,7 +33,7 @@ import type { DedicatedSessionResolver } from './quiet-response.js';
 
 interface QuietMcpOptions extends HostedAuthenticationOptions {
   /** Offer only grant-scoped address listing and redacted correspondence. */
-  readonly connector?: boolean;
+  readonly connector?: 'inventory' | 'correspondence';
   readonly inventory: HostedInventoryReader;
   readonly links: QuietLinkService;
   readonly mailbox: QuietMailboxService;
@@ -50,11 +52,13 @@ const createGraph = (
       ...Object.fromEntries(
         [...inventory.trails].filter(([id]) => id === 'hosted.inventory.list')
       ),
-      ...createQuietMailboxTrails(
-        options.mailbox,
-        lookup,
-        connectorReceiptSchema
-      ),
+      ...(options.connector === 'inventory'
+        ? {}
+        : createQuietMailboxTrails(
+            options.mailbox,
+            lookup,
+            connectorReceiptSchema
+          )),
     });
   }
   return topo('dispatch-hosted', {
@@ -172,7 +176,7 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
       }
       let capability: string | undefined;
       let capabilityReserved = false;
-      let dedicatedConversationId: string | undefined;
+      let initialOrigin: CorrespondenceOrigin | undefined;
       const sessionChecks: (() => unknown)[] = [];
       const handler = createFetchHandler(graph, {
         allowedHosts: [resource.hostname],
@@ -185,7 +189,7 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
               new AuthError('An active hosted grant is required')
             );
           }
-          let dedicated: { conversationId: string } | null;
+          let dedicated: CorrespondenceOrigin | null;
           try {
             dedicated =
               (await options.resolveDedicatedSession?.(current)) ?? null;
@@ -197,8 +201,9 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
           if (options.resolveDedicatedSession) {
             if (
               !dedicated ||
-              (dedicatedConversationId &&
-                dedicatedConversationId !== dedicated.conversationId)
+              (initialOrigin &&
+                originFingerprint(initialOrigin) !==
+                  originFingerprint(dedicated))
             ) {
               return Result.err(
                 new PermissionError(
@@ -206,7 +211,7 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
                 )
               );
             }
-            dedicatedConversationId = dedicated.conversationId;
+            initialOrigin = { ...dedicated };
           }
           const permit = hostedPrincipalPermit(current);
           const marker =
@@ -260,7 +265,7 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
                 authorization ?? null,
                 current,
                 options.resolveDedicatedSession,
-                dedicated?.conversationId,
+                initialOrigin,
                 []
               ),
           });
@@ -289,7 +294,7 @@ export const createQuietMcp = (options: QuietMcpOptions) => {
               request.headers.get('authorization'),
               principal,
               options.resolveDedicatedSession,
-              dedicatedConversationId,
+              initialOrigin,
               sessionChecks
             ))
           ) {

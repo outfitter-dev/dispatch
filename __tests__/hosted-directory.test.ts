@@ -241,7 +241,13 @@ test('dedicated mailbox fallback requires explicit current exclusivity evidence'
   };
   expect(
     resolveDedicatedDirectorySession([first], [dedicated], scope, 1000, 5000)
-  ).toEqual({ conversationId: 'conversation' });
+  ).toEqual({
+    bindingGeneration: 1,
+    conversationId: 'conversation',
+    hostId: 'studio',
+    hostIncarnation: 'boot-1',
+    routeFingerprint: 'a'.repeat(64),
+  });
   expect(
     resolveDedicatedDirectorySession([first], [dedicated], scope, 7000, 5000)
   ).toBeNull();

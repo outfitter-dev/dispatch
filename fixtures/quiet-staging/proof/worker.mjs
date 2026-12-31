@@ -30,7 +30,7 @@ const entry = (id) => ({
   tenantId: host.tenantId,
 });
 
-export const startLocalWorker = async (auth, resource) => {
+export const startLocalWorker = async (auth, resource, exclusive = false) => {
   const token = randomUUID();
   const operator = randomUUID();
   const issuerKeys = `${auth.issuer}/jwks`;
@@ -53,6 +53,7 @@ export const startLocalWorker = async (auth, resource) => {
         bindings: {
           AUTH_ISSUER: auth.issuer,
           AUTH_JWKS_URL: issuerKeys,
+          ...(exclusive ? { CONNECTOR_ACCESS: 'exclusive' } : {}),
           DIRECTORY_AUTHORITIES_JSON: JSON.stringify([authority]),
           HOST_CREDENTIALS_JSON: JSON.stringify([
             { expiresAt: Date.now() + 120_000, host, tokenHash: digest(token) },
@@ -140,12 +141,15 @@ export const startLocalWorker = async (auth, resource) => {
           ...grant,
         }))
       ),
-    publish: () =>
+    publish: (sequence = 1) =>
       write('/hosts/fixture/directory', 'POST', token, {
         ...host,
-        entries: [entry(originId), entry('recipient')],
+        entries: [
+          { ...entry(originId), bindingGeneration: sequence },
+          entry('recipient'),
+        ],
         generatedAt: Date.now(),
-        sequence: 1,
+        sequence,
       }),
     request,
   };

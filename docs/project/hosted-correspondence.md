@@ -10,6 +10,10 @@ The caller cannot select its tenant, grant, actor, or origin mailbox through too
 
 Admission commits before returning. Its idempotency key is scoped to tenant, grant, actor and originating conversation. An exact retry returns the original operation, including after restart or expiry. Changing the request under that key fails with `operation_conflict`. A revoked or changed origin cannot use direct operation IDs to read the old mailbox.
 
+On December 31, 2026, [DIS-213](https://linear.app/outfitter/issue/DIS-213) bound the return path to the verified conversation, generation and route fingerprint. The gateway stores a private fingerprint in the same transaction as admission. Directory-backed origins also include the station and incarnation. A renewed credential can recover the receipt while the verified route stays the same. A different coordinator cannot retrieve the old receipt by direct ID, a wait or a retry, even if the conversation ID is unchanged. Missing historical bindings fail closed. Never infer yesterday's return owner from today's directory or resend uncertain work.
+
+A late authenticated host reply can settle the original admission using its original local message ID. It cannot settle a replacement operation or report the replacement as ready. The reply may be stored even when the original caller has lost access. The host saves the selected reply before upload. If the gateway commits it and loses the response, reopening both stores and retrying yields one logical reply and no further native submission.
+
 ## Host collection and execution
 
 `pending(host, limit, after?)` returns a bounded page for the authenticated host's exact tenant and incarnation. Cursor IDs must belong to that host. Expired, unreserved requests are omitted. Reserved requests without a receipt remain available for reconciliation. The internal host envelope includes sender grant identifiers so the host can apply final local authority checks.

@@ -1,4 +1,6 @@
 import type { HostedSqlDatabase } from './sql.js';
+import { createOriginBindings } from './correspondence-origin.js';
+import type { CorrespondenceOrigin } from './correspondence-origin.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -25,6 +27,7 @@ import {
 
 interface OperationRow {
   actor_id: string;
+  id: string;
   digest: string;
   grant_id: string;
   receipt: string;
@@ -50,13 +53,14 @@ export const createHostedCorrespondence = (options: {
   resolveSender: (
     caller: HostedCorrespondenceCaller,
     capability: string
-  ) => Readonly<{ conversationId: string }> | null;
+  ) => CorrespondenceOrigin | null;
   resolveTarget: (
     caller: HostedCorrespondenceCaller,
     targetId: string
   ) => HostedCorrespondenceTarget | null;
 }) => {
   const { database } = options;
+  const origins = createOriginBindings(database);
   const now = options.now ?? Date.now;
   database.run(`CREATE TABLE IF NOT EXISTS hosted_correspondence (
     id TEXT PRIMARY KEY,
@@ -132,7 +136,8 @@ export const createHostedCorrespondence = (options: {
       return fail('operation_unavailable');
     }
     const receipt = parseReceipt(row);
-    return receipt.originConversationId === origin.conversationId
+    return receipt.originConversationId === origin.conversationId &&
+      origins.matches(id, origin)
       ? receipt
       : fail('operation_unavailable');
   };
@@ -171,6 +176,9 @@ export const createHostedCorrespondence = (options: {
         request.operationKey
       );
       if (prior) {
+        if (!origins.matches(prior.id, origin)) {
+          return fail('operation_unavailable');
+        }
         return prior.digest === digest(request)
           ? parseReceipt(prior)
           : fail('operation_conflict');
@@ -208,6 +216,7 @@ export const createHostedCorrespondence = (options: {
         digest(request),
         JSON.stringify(receipt)
       );
+      origins.freeze(receipt.id, origin);
       return receipt;
     }
   );
@@ -399,6 +408,7 @@ export const createHostedCorrespondence = (options: {
     /** Granted to one host process per operation. A restored or copied host ledger cannot win it again. A probe answers without spending the claim. */
     claimSubmission: claimSubmission.immediate,
     inspect: owned,
+    matchesOrigin: origins.matches,
     /** Reserved operations remain visible for local reconciliation after a lost ACK. */
     pending(
       host: HostedCorrespondenceHost,

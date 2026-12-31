@@ -90,7 +90,13 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     createHostedCorrespondence({
       database,
       resolveSender: (caller, capability) =>
-        capability === 'cap' ? { conversationId: caller.sessionMarker } : null,
+        capability === 'cap'
+          ? {
+              bindingGeneration: 1,
+              conversationId: caller.sessionMarker,
+              routeFingerprint: 'origin',
+            }
+          : null,
       resolveTarget: (_caller, id) => targets.get(id) ?? null,
     });
   let remoteDatabase = new Database(':memory:');
@@ -111,6 +117,8 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     receiptFailures: 0,
     rejectAttempts: 0,
     rejectFailures: 0,
+    replyAnswerLost: false,
+    replyAttempts: 0,
     reserveDenied: false,
     reserveRetryable: false,
     revokeOnReserve: false,
@@ -156,10 +164,15 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       }
       return Promise.resolve(remote.recordReceipt(host, id, receipt));
     },
-    recordReply: (
-      id: string,
-      reply: Parameters<typeof remote.recordReply>[2]
-    ) => Promise.resolve(remote.recordReply(host, id, reply)),
+    recordReply(id: string, reply: Parameters<typeof remote.recordReply>[2]) {
+      controls.replyAttempts += 1;
+      const receipt = remote.recordReply(host, id, reply);
+      if (controls.replyAnswerLost) {
+        controls.replyAnswerLost = false;
+        return Promise.reject(new Error('host_request_retryable'));
+      }
+      return Promise.resolve(receipt);
+    },
     recoverReservation: (id: string, frozen: typeof target) =>
       Promise.resolve().then(() => remote.recoverReservation(host, id, frozen)),
     reject(id: string, reason: Parameters<typeof remote.reject>[2]) {

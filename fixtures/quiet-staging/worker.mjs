@@ -57,7 +57,8 @@ export class QuietStaging extends DurableObject {
         Date.now(),
         300_000
       );
-    const dedicated = (principal) =>
+    const exclusive = env.CONNECTOR_ACCESS === 'exclusive';
+    const currentMailbox = (principal) =>
       resolveDedicatedDirectorySession(
         publications(),
         authorities(),
@@ -65,6 +66,8 @@ export class QuietStaging extends DurableObject {
         Date.now(),
         300_000
       );
+    const dedicated = (principal) =>
+      exclusive ? currentMailbox(principal) : null;
     const links = createHostedSessionLinks(db, {
       deliverChallenge: () =>
         Promise.reject(new Error('challenge_transport_unavailable')),
@@ -116,10 +119,8 @@ export class QuietStaging extends DurableObject {
           return false;
         }
         try {
-          if (
-            dedicated(envelope)?.conversationId !==
-            envelope.receipt.originConversationId
-          ) {
+          const origin = dedicated(envelope);
+          if (!origin || !mailbox.matchesOrigin(envelope.receipt.id, origin)) {
             return false;
           }
           const current = target(envelope, envelope.receipt.target.id);
@@ -187,10 +188,10 @@ export class QuietStaging extends DurableObject {
     });
     this.service = createQuietMcp({
       audience: env.MCP_AUDIENCE,
-      connector: true,
+      connector: exclusive ? 'correspondence' : 'inventory',
       inventory: (scope) => {
-        const origin = dedicated(scope);
-        if (!origin) {
+        const origin = currentMailbox(scope);
+        if (exclusive && !origin) {
           return [];
         }
         return readDirectoryRecipients(
@@ -199,7 +200,7 @@ export class QuietStaging extends DurableObject {
           scope,
           Date.now(),
           300_000
-        ).filter(({ id }) => id !== origin.conversationId);
+        ).filter(({ id }) => id !== origin?.conversationId);
       },
       issuer: env.AUTH_ISSUER,
       links,
@@ -215,8 +216,9 @@ export class QuietStaging extends DurableObject {
           return receipt;
         },
       },
-      resolveDedicatedSession: (principal) =>
-        Promise.resolve(dedicated(principal)),
+      resolveDedicatedSession: exclusive
+        ? (principal) => Promise.resolve(dedicated(principal))
+        : undefined,
       verifyAccessToken,
     });
   }

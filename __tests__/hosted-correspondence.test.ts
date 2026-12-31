@@ -12,7 +12,11 @@ const principal = {
   sessionMarker: 'marker-a',
   tenantId: 'tenant-a',
 };
-const sender = { conversationId: 'origin-a' };
+const sender = {
+  bindingGeneration: 1,
+  conversationId: 'origin-a',
+  routeFingerprint: 'origin',
+};
 const host = {
   hostId: 'studio',
   incarnation: 'incarnation-a',
