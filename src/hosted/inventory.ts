@@ -20,7 +20,9 @@ export interface HostedInventoryRow extends HostedInventoryEntry {
   readonly grantId: string;
   readonly actorId: string;
 }
-export type HostedInventoryReader = () => readonly HostedInventoryRow[];
+export type HostedInventoryReader = (
+  principal: Pick<HostedInventoryRow, 'tenantId' | 'grantId' | 'actorId'>
+) => readonly HostedInventoryRow[];
 
 export const hostedPrincipalPermit = (
   principal: HostedPrincipal
@@ -45,7 +47,11 @@ const visible = (
   ) {
     return Result.err(new AuthError('An active inventory grant is required'));
   }
-  const rows = reader().filter(
+  const rows = reader({
+    actorId: actor.id,
+    grantId: permit.id,
+    tenantId: permit.tenantId,
+  }).filter(
     (row) =>
       row.tenantId === permit.tenantId &&
       row.grantId === permit.id &&

@@ -5,7 +5,7 @@ import { createHostedCorrespondence } from '../../src/hosted/correspondence.js';
 import { createHostedJwtVerifier } from '../../src/hosted/jwt.js';
 import { createQuietMcp } from '../../src/hosted/quiet-mcp.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { stagingGrantsSchema, resolveStagingGrant } from './grants.js';
+import { createStagingGrantRegistry, resolveStagingGrant } from './grants.js';
 import {
   createHostAuthenticator,
   hostScope,
@@ -13,7 +13,7 @@ import {
 import { createHostRelay } from '../../src/hosted/host-relay.js';
 import {
   acceptDirectorySnapshot,
-  readDirectoryRows,
+  readDirectoryRecipients,
   resolveDirectoryTarget,
   resolveDedicatedDirectorySession,
 } from '../../src/hosted/directory.js';
@@ -37,28 +37,12 @@ export class QuietStaging extends DurableObject {
     );
     const authorities = () => read(env.DIRECTORY_AUTHORITIES_JSON);
     const credentials = () => read(env.HOST_CREDENTIALS_JSON);
-    db.run(
-      'CREATE TABLE IF NOT EXISTS staging_grants (id INTEGER PRIMARY KEY CHECK(id = 1), grants TEXT NOT NULL) STRICT'
+    const { grants, replaceGrants } = createStagingGrantRegistry(
+      db,
+      env.AUTH_ISSUER,
+      read(env.GRANTS_JSON)
     );
-    db.run('INSERT OR IGNORE INTO staging_grants(id, grants) VALUES (1, ?)', [
-      env.GRANTS_JSON || '[]',
-    ]);
-    const grants = () =>
-      JSON.parse(
-        db.query('SELECT grants FROM staging_grants WHERE id = 1').get().grants
-      );
-    this.replaceGrants = (input) => {
-      const values = stagingGrantsSchema.parse(input);
-      const keys = values.map((value) =>
-        JSON.stringify([value.subject, value.clientId, value.oauthGrantId])
-      );
-      if (new Set(keys).size !== keys.length) {
-        throw new Error('duplicate_grant_identity');
-      }
-      db.run('UPDATE staging_grants SET grants = ? WHERE id = 1', [
-        JSON.stringify(values),
-      ]);
-    };
+    this.replaceGrants = replaceGrants;
     const publications = () =>
       db
         .query('SELECT publication FROM staging_directory')
@@ -88,17 +72,11 @@ export class QuietStaging extends DurableObject {
     });
     const mailbox = createHostedCorrespondence({
       database: db,
-      resolveSender: (caller, capability) => {
-        if (!capability) {
-          return dedicated(caller);
-        }
-        try {
-          return links.authorize(caller, caller.sessionMarker, capability);
-        } catch {
+      resolveSender: dedicated,
+      resolveTarget: (caller, id) => {
+        if (dedicated(caller)?.conversationId === id) {
           return null;
         }
-      },
-      resolveTarget: (caller, id) => {
         try {
           const {
             bindingGeneration,
@@ -138,6 +116,12 @@ export class QuietStaging extends DurableObject {
           return false;
         }
         try {
+          if (
+            dedicated(envelope)?.conversationId !==
+            envelope.receipt.originConversationId
+          ) {
+            return false;
+          }
           const current = target(envelope, envelope.receipt.target.id);
           const frozen = envelope.receipt.target;
           return (
@@ -203,23 +187,19 @@ export class QuietStaging extends DurableObject {
     });
     this.service = createQuietMcp({
       audience: env.MCP_AUDIENCE,
-      inventory: () => {
-        const scopes = new Map();
-        for (const authority of authorities()) {
-          for (const grant of authority.grants) {
-            const scope = { ...grant, tenantId: authority.tenantId };
-            scopes.set(JSON.stringify(scope), scope);
-          }
+      connector: true,
+      inventory: (scope) => {
+        const origin = dedicated(scope);
+        if (!origin) {
+          return [];
         }
-        return [...scopes.values()].flatMap((scope) =>
-          readDirectoryRows(
-            publications(),
-            authorities(),
-            scope,
-            Date.now(),
-            300_000
-          )
-        );
+        return readDirectoryRecipients(
+          publications(),
+          authorities(),
+          scope,
+          Date.now(),
+          300_000
+        ).filter(({ id }) => id !== origin.conversationId);
       },
       issuer: env.AUTH_ISSUER,
       links,

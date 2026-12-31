@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   acceptDirectorySnapshot,
+  readDirectoryRecipients,
   readDirectoryRows,
   resolveDirectoryTarget,
   resolveDedicatedDirectorySession,
@@ -33,6 +34,51 @@ const snapshot = (sequence = 1) => ({
 });
 
 describe('hosted station directory', () => {
+  test('address list keeps only fresh, active, unambiguous targets of the current grant', () => {
+    const [entry] = snapshot().entries;
+    const publication = acceptDirectorySnapshot(
+      null,
+      {
+        ...snapshot(),
+        entries: [
+          entry,
+          { ...entry, id: 'relink', state: 'relink_required' },
+          { ...entry, id: 'ambiguous' },
+        ],
+      },
+      authority,
+      1000
+    );
+    const second = { ...authority, hostId: 'second' };
+    const overlap = acceptDirectorySnapshot(
+      null,
+      {
+        ...snapshot(),
+        entries: [{ ...entry, id: 'ambiguous' }],
+        hostId: 'second',
+      },
+      second,
+      1000
+    );
+    const recipients = (at: number, actorId = 'actor') =>
+      readDirectoryRecipients(
+        [publication, overlap],
+        [authority, second],
+        { ...scope, actorId },
+        at,
+        5000
+      );
+    expect(recipients(1500)).toEqual([
+      {
+        ...scope,
+        id: 'conversation',
+        label: 'Selected worker',
+        state: 'unknown',
+      },
+    ]);
+    expect(recipients(1500, 'other')).toEqual([]);
+    expect(recipients(6000)).toEqual([]);
+  });
   test('full snapshots preserve receipt age on replay and remove absent targets', () => {
     const first = acceptDirectorySnapshot(null, snapshot(), authority, 1000);
     const replay = acceptDirectorySnapshot(first, snapshot(), authority, 9000);
