@@ -1,3 +1,5 @@
+import type { Database } from 'bun:sqlite';
+
 import * as Trails from '@ontrails/core';
 import { z } from 'zod';
 
@@ -119,6 +121,16 @@ const unknownObservation = {
 } as const;
 const staleObservation = { ...unknownObservation, state: 'stale' } as const;
 
+export const ensureManagedReconciliations = (database: Database): void => {
+  database.run(`CREATE TABLE IF NOT EXISTS managed_rex_reconciliations (
+    host_id TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    PRIMARY KEY(host_id, idempotency_key),
+    FOREIGN KEY(host_id, idempotency_key) REFERENCES managed_rex_launches(host_id, idempotency_key)
+  ) STRICT`);
+};
+
 const classifyProcess = (
   process: ManagedRexBlock['process'],
   runtime: RexLaunchReceipt
@@ -214,13 +226,7 @@ export const reconcileManagedLaunches = (
       return Trails.Result.ok([]);
     }
     migrateManagedLaunches(database);
-    database.run(`CREATE TABLE IF NOT EXISTS managed_rex_reconciliations (
-      host_id TEXT NOT NULL,
-      idempotency_key TEXT NOT NULL,
-      evidence TEXT NOT NULL,
-      PRIMARY KEY(host_id, idempotency_key),
-      FOREIGN KEY(host_id, idempotency_key) REFERENCES managed_rex_launches(host_id, idempotency_key)
-    ) STRICT`);
+    ensureManagedReconciliations(database);
     const launches = database
       .query<LaunchRow, [string]>(
         `SELECT idempotency_key AS idempotencyKey, conversation_id AS conversationId,

@@ -526,6 +526,7 @@ const startForegroundServer = async (
         env.DISPATCH_MCP_ALLOW_PLAINTEXT_NON_LOOPBACK === 'true',
       allowedHosts: parseCsvList(env.DISPATCH_MCP_ALLOWED_HOSTS),
       bearerToken: cfg.bearerToken,
+      hostId: ensuredHost.id,
       hostname: cfg.bind,
       identity,
       instanceId,

@@ -17,6 +17,7 @@ export const operatorHttpMcpAllowlist = [
   'agent.show',
   'event.list',
   'event.wait',
+  'session.notify',
   'runtime.agent.start',
   'runtime.agent.launch',
   'runtime.agent.attach',

@@ -29,6 +29,8 @@ export type OperatorMcpHttpOptions = Readonly<{
   allowedHosts?: readonly string[];
   allowedOrigins?: readonly string[];
   bearerToken: string;
+  /** Exact registered host selected by the owning server. */
+  hostId?: string;
   hostname?: string;
   identity: IdentityStore;
   instanceId?: string;
@@ -221,6 +223,13 @@ export const startOperatorMcpHttpServer = (
   const mcpHandler = createFetchHandler(appModule.app, {
     allowedHosts: [...allowedHostSet],
     allowedOrigins: options.allowedOrigins,
+    createContext: () =>
+      Trails.createTrailContext({
+        env:
+          options.hostId === undefined
+            ? {}
+            : { DISPATCH_HOST_ID: options.hostId },
+      }),
     include: operatorHttpMcpAllowlist,
     overlays,
     resolvePermit: async ({ authorization }) => {

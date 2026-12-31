@@ -102,6 +102,7 @@ try {
             mcpAllowPlaintextRaw === '1' || mcpAllowPlaintextRaw === 'true',
           allowedHosts: parseCsvList(mcpAllowedHostsRaw),
           bearerToken: mcpBearerToken,
+          hostId: ensuredHost.id,
           hostname: mcpBind,
           identity,
           port: parseOptionalNonNegativeInt(mcpPortRaw),
