@@ -47,10 +47,10 @@ test('an in-flight authorization answer cannot follow a client onto a replacemen
   try {
     await expect(gateway.authorize('test')).rejects.toThrow('host_unavailable');
     expect(observed).toEqual([]);
-    gateway.bindLease(first);
+    gateway.bindLease({ isLive: () => true, token: first });
     const pending = gateway.authorize('operation');
     await seen.promise;
-    gateway.bindLease(randomUUID());
+    gateway.bindLease({ isLive: () => true, token: randomUUID() });
     finish.resolve(null);
     await expect(pending).rejects.toThrow('host_unavailable');
     expect(observed).toEqual([first]);

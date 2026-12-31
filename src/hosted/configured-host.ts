@@ -138,7 +138,12 @@ export const startConfiguredCorrespondenceHost = async (options: {
     const publish = async () => {
       directoryState = 'publishing';
       try {
-        pending ??= directory.publish(Date.now());
+        // An exact retry may have been accepted before a long outage. Its ACK
+        // cannot refresh the routes that should be visible before replay.
+        if (pending) {
+          await gateway.publishDirectory(pending);
+        }
+        pending = directory.publish(Date.now());
         await gateway.publishDirectory(pending);
         pending = undefined;
         directoryState = 'current';

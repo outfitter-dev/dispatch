@@ -14,6 +14,10 @@ import {
   readHostJson,
 } from './host-wire.js';
 
+interface BoundLease {
+  readonly token: string;
+  isLive(): boolean;
+}
 export const createHostGateway = (options: {
   hostId: string;
   origin: string;
@@ -34,10 +38,10 @@ export const createHostGateway = (options: {
     throw new Error('invalid_host_gateway');
   }
   const path = `/hosts/${options.hostId}`;
-  let lease: string | null = null;
+  let lease: BoundLease | null = null;
   const call = async (method: string, input: unknown) => {
     const current = lease;
-    if (!current) {
+    if (!current?.isLive()) {
       throw new Error('host_unavailable');
     }
     const body = JSON.stringify(input);
@@ -50,13 +54,13 @@ export const createHostGateway = (options: {
       headers: {
         authorization: `Bearer ${options.token}`,
         'content-type': 'application/json',
-        [HOST_LEASE_HEADER]: current,
+        [HOST_LEASE_HEADER]: current.token,
       },
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(5000),
     });
-    if (current !== lease) {
+    if (current !== lease || !current.isLive()) {
       await response.body?.cancel();
       throw new Error('host_unavailable');
     }
@@ -79,7 +83,7 @@ export const createHostGateway = (options: {
     if (!wrapped.success) {
       throw new Error('host_request_rejected');
     }
-    if (current !== lease) {
+    if (current !== lease || !current.isLive()) {
       throw new Error('host_unavailable');
     }
     return wrapped.data.result;
@@ -100,7 +104,7 @@ export const createHostGateway = (options: {
         await call('authorize', { operationId })
       );
     },
-    bindLease(value: string | null) {
+    bindLease(value: BoundLease | null) {
       lease = value;
     },
     async claimSubmission(

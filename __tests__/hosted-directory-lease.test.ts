@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { startConfiguredCorrespondenceHost } from '../src/hosted/configured-host.js';
+import { openIdentityStore } from '../src/store/identity/store.js';
 
 import { startCorrespondenceHost } from '../src/hosted/host-client.js';
 import { createHostGateway } from '../src/hosted/host-gateway.js';
@@ -117,3 +123,119 @@ for (const fault of [
     }
   });
 }
+
+const loopback = (respond: (request: Request) => Promise<Response>) => {
+  const ready: number[] = [];
+  const server = Bun.serve({
+    fetch(request, instance) {
+      if (!instance.upgrade(request)) {
+        return respond(request);
+      }
+    },
+    hostname: '127.0.0.1',
+    port: 0,
+    websocket: {
+      message(ws, data) {
+        const frame = JSON.parse(String(data));
+        if (frame.type === 'resume') {
+          ws.send(
+            JSON.stringify({
+              generation: 1,
+              lease: randomUUID(),
+              type: 'welcome',
+              version: 2,
+            })
+          );
+        } else if (frame.type === 'ready') {
+          ready.push(frame.generation);
+          ws.send(JSON.stringify({ generation: 1, type: 'pong', version: 2 }));
+        }
+      },
+    },
+  });
+  return { ready, server };
+};
+
+test('an authorization crossing the deadline cannot reach a provider before the next timer tick', async () => {
+  let now = 0;
+  let calls = 0;
+  const { server } = loopback(async (request) => {
+    await request.text();
+    calls += 1;
+    now = 45_000;
+    return Response.json({ result: { authorized: true } });
+  });
+  const gateway = createHostGateway({
+    hostId: 'fixture',
+    origin: server.url.origin,
+    token: 'synthetic',
+  });
+  const client = startCorrespondenceHost({
+    gateway,
+    local: {
+      admit: () => Promise.reject(new Error('unexpected_delivery')),
+      flush: () => Promise.resolve(),
+    },
+    now: () => now,
+    publish: () => Promise.resolve(),
+  });
+  try {
+    await client.initial;
+    expect(client.status().state).toBe('connected');
+    await expect(gateway.authorize('late')).rejects.toThrow('host_unavailable');
+    await expect(gateway.authorize('repeat')).rejects.toThrow(
+      'host_unavailable'
+    );
+    expect(calls).toBe(1);
+  } finally {
+    await client.stop();
+    await server.stop(true);
+  }
+});
+
+test('a configured host confirms its lost snapshot then publishes current routes before replay', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dispatch-lease-'));
+  const identity = openIdentityStore(join(root, 'identity.sqlite')).unwrap();
+  const hostId = identity.ensureHost({ name: 'synthetic' }).unwrap().id;
+  const snapshots: { generatedAt: number; sequence: number }[] = [];
+  const { server, ready } = loopback(async (request) => {
+    const snapshot = (await request.json()) as {
+      generatedAt: number;
+      sequence: number;
+    };
+    snapshots.push(snapshot);
+    if (snapshots.length === 1) {
+      return new Response(null, { status: 503 });
+    }
+    return Response.json({
+      result: { hostId, incarnation: 'one', sequence: snapshot.sequence },
+    });
+  });
+  const handle = await startConfiguredCorrespondenceHost({
+    configuration: {
+      claudePath: '/unavailable/synthetic',
+      expectedContractHash: 'a'.repeat(64),
+      gatewayOrigin: server.url.origin,
+      host: { hostId, incarnation: 'one', tenantId: 'fixture' },
+      senderMappings: [],
+    },
+    identity,
+    replay: true,
+    token: 'synthetic',
+  });
+  try {
+    await waitUntil(() => handle.status().state === 'connected');
+    expect(ready).toEqual([1]);
+    expect(snapshots.map((s) => s.sequence)).toEqual([1, 1, 2]);
+    expect(snapshots[0]).toEqual(snapshots[1]);
+    expect(snapshots[2]?.generatedAt).toBeGreaterThan(
+      snapshots[0]?.generatedAt ?? 0
+    );
+    expect(handle.status().directory).toBe('current');
+  } finally {
+    await handle.stop();
+    identity.close();
+    await server.stop(true);
+    rmSync(root, { force: true, recursive: true });
+  }
+});

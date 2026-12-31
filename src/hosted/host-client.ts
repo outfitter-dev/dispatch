@@ -143,7 +143,7 @@ export const startCorrespondenceHost = (options: {
         return;
       }
       ({ generation } = frame);
-      options.gateway.bindLease(frame.lease);
+      options.gateway.bindLease({ isLive: () => live(ws), token: frame.lease });
       await refreshing;
       await publish(ws);
       send(ws, { generation: frame.generation, type: 'ready', version: 2 });

@@ -11,8 +11,8 @@ export const startProofStation = async (address, token, publish) => {
   socketUrl.protocol = 'ws:';
   let lease;
   const headers = () => {
-    assert.ok(lease, 'Expected a live local station');
-    return { [HOST_LEASE_HEADER]: lease };
+    assert.ok(lease?.isLive(), 'Expected a live local station');
+    return { [HOST_LEASE_HEADER]: lease.token };
   };
   const client = startCorrespondenceHost({
     gateway: {
