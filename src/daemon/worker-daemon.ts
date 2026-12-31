@@ -174,8 +174,9 @@ export const defaultHookStateDir = (
 
 interface ObservationRow {
   captured_at: string;
-  conversation_id: string | null;
+  conversation_id: string;
   event_name: string;
+  host_id: string;
   metadata_json: string;
   provider: Provider | null;
   sequence: number;
@@ -183,6 +184,7 @@ interface ObservationRow {
 
 interface ReplyFactRow {
   actor_id: string;
+  host_id: string;
   id: number;
   message_id: string;
   recorded_at: string;
@@ -631,12 +633,16 @@ export const startWorkerDaemon = (
   const noticeRetry = createNoticeRetry();
 
   const emitNewObservationEvents = async (): Promise<number> => {
+    // Both journals are global. Page in sequence order and advance this
+    // host's cursor past foreign rows without acting on them.
     const rows = database
       .query<ObservationRow, [number]>(
-        `SELECT sequence, conversation_id, event_name, provider, captured_at, metadata_json
-         FROM observation_events
-         WHERE sequence > ? AND kind = 'native'
-         ORDER BY sequence ASC
+        `SELECT o.sequence, c.id AS conversation_id, o.event_name, o.provider,
+                o.captured_at, o.metadata_json, c.host_id
+         FROM observation_events o
+         JOIN conversations c ON c.id = o.conversation_id
+         WHERE o.sequence > ? AND o.kind = 'native'
+         ORDER BY o.sequence ASC
          LIMIT 200`
       )
       .all(lastObservedSequence);
@@ -645,34 +651,28 @@ export const startWorkerDaemon = (
       const detail = parseDetailJson(row.metadata_json);
       const kind = mapObservationToLifecycleKind(row.event_name);
       if (
+        row.host_id !== options.hostId ||
         kind === null ||
         (kind === 'session.blocked' &&
           !isBlockingNotificationType(detail.notification_type))
       ) {
-        lastObservedSequence = row.sequence;
         persistCursor('observations', row.sequence);
+        lastObservedSequence = row.sequence;
         continue;
       }
-      const block =
-        row.conversation_id === null
-          ? null
-          : currentManagedBlockForConversation(
-              options.identity,
-              row.conversation_id
-            );
-      const completionSeq =
-        row.conversation_id === null
-          ? null
-          : (() => {
-              const proj = observations.getProjection(row.conversation_id);
-              return proj.isOk() ? proj.value.completion.completionSeq : null;
-            })();
+      const block = currentManagedBlockForConversation(
+        options.identity,
+        row.conversation_id
+      );
+      const projection = observations.getProjection(row.conversation_id);
+      const completionSeq = projection.isOk()
+        ? projection.value.completion.completionSeq
+        : null;
       // The notice is keyed by this event, so it is written before the cursor
       // moves past the event: an interrupted tick repeats it without a copy,
       // and a notice that could not be stored holds the event for the next tick.
       if (
         !observeOnly &&
-        row.conversation_id !== null &&
         (kind === 'session.blocked' || kind === 'session.exited')
       ) {
         const notice = notifyParentOfChildTransition(options.identity, inbox, {
@@ -709,11 +709,7 @@ export const startWorkerDaemon = (
       lastObservedSequence = row.sequence;
       emitted += 1;
 
-      if (
-        !observeOnly &&
-        row.conversation_id !== null &&
-        kind === 'session.turn_stopped'
-      ) {
+      if (!observeOnly && kind === 'session.turn_stopped') {
         await armedTeardowns.attempt(row.conversation_id);
       }
     }
@@ -723,15 +719,22 @@ export const startWorkerDaemon = (
   const emitNewReplyEvents = async (): Promise<number> => {
     const rows = database
       .query<ReplyFactRow, [number]>(
-        `SELECT id, message_id, actor_id, related_message_id, recorded_at
-         FROM inbox_message_facts
-         WHERE fact_type = 'reply' AND id > ?
-         ORDER BY id ASC
+        `SELECT f.id, f.message_id, f.actor_id, f.related_message_id,
+                f.recorded_at, m.host_id
+         FROM inbox_message_facts f
+         JOIN inbox_messages m ON m.id = f.message_id
+         WHERE f.fact_type = 'reply' AND f.id > ?
+         ORDER BY f.id ASC
          LIMIT 200`
       )
       .all(lastReplyFactId);
     let count = 0;
     for (const row of rows) {
+      if (row.host_id !== options.hostId) {
+        persistCursor('replies', row.id);
+        lastReplyFactId = row.id;
+        continue;
+      }
       const block = currentManagedBlockForConversation(
         options.identity,
         row.actor_id
