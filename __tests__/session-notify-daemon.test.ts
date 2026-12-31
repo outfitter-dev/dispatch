@@ -294,14 +294,12 @@ test('a failed firing transaction holds the cursor for replay', async () => {
   await worker.runTick();
   expect(await fixture.show()).toMatchObject({ fireCount: 1 });
 });
-test('SessionEnd and reconciliation share one exit per managed launch in either order', async () => {
-  const fixture = setup();
+
+const managedRuns = (fixture: ReturnType<typeof setup>) => {
   const { identity, source } = fixture;
   const workspace = ensureTestWorkspace(identity);
   const { hostId } = workspace;
-  await fixture.subscribe({ repeat: true });
-  const worker = fixture.start();
-  for (const generation of [1, 2]) {
+  const launch = (generation: number) =>
     launchManagedAgent(
       identity,
       {
@@ -327,18 +325,77 @@ test('SessionEnd and reconciliation share one exit per managed launch in either 
         verify: () => true,
       }
     ).unwrap();
+  const close = () =>
+    reconcileManagedLaunches(identity, hostId, {
+      inspect: () => ({
+        blocks: [],
+        complete: true,
+        instanceId: workspace.instanceId,
+        server: workspace.server,
+        sessions: [],
+      }),
+    }).unwrap();
+
+  return { close, launch };
+};
+
+test.each(['before', 'after'])(
+  'SessionEnd at rebind cannot consume the next run when the old exit is reported %s rebind',
+  async (report) => {
+    const fixture = setup();
+    const { close, launch } = managedRuns(fixture);
+    await fixture.subscribe({ repeat: true });
+    await fixture.subscribe({
+      runId: 'release/review 2',
+      subscriptionId: 'next-run',
+    });
+    const nextRun = () =>
+      notify(fixture.identity, { action: 'show', subscriptionId: 'next-run' });
+    const worker = fixture.start();
+    launch(1);
+    close();
+    if (report === 'before') {
+      await worker.runTick();
+    }
+    launch(2);
+    const binding = fixture.identity
+      .databaseConnection()
+      .query<{ bound_at: string }, [string]>(
+        'SELECT bound_at FROM runtime_bindings WHERE conversation_id=? AND generation=2'
+      )
+      .get(fixture.source.id);
+    if (!binding) {
+      throw new Error('Missing replacement binding');
+    }
+    await worker.runTick();
+    expect(await fixture.show()).toMatchObject({ fireCount: 1 });
+    fixture.record('SessionEnd', {}, binding.bound_at);
+    await worker.runTick();
+    expect(await nextRun()).toMatchObject({ fireCount: 0, state: 'active' });
+    expect(await fixture.show()).toMatchObject({ fireCount: 1 });
+    fixture.record(
+      'SessionEnd',
+      {},
+      new Date(Date.parse(binding.bound_at) + 1).toISOString()
+    );
+    await worker.runTick();
+    expect(await nextRun()).toMatchObject({ fireCount: 1, state: 'fired' });
+    expect(await fixture.show()).toMatchObject({ fireCount: 2 });
+    close();
+    await worker.runTick();
+    expect(await fixture.show()).toMatchObject({ fireCount: 2 });
+  }
+);
+
+test('SessionEnd and reconciliation share one exit per managed launch in either order', async () => {
+  const fixture = setup();
+  const { close, launch } = managedRuns(fixture);
+  await fixture.subscribe({ repeat: true });
+  const worker = fixture.start();
+  for (const generation of [1, 2]) {
+    launch(generation);
     const capturedAt = new Date().toISOString();
     const hook = () => fixture.record('SessionEnd', {}, capturedAt);
-    const close = () =>
-      reconcileManagedLaunches(identity, hostId, {
-        inspect: () => ({
-          blocks: [],
-          complete: true,
-          instanceId: workspace.instanceId,
-          server: workspace.server,
-          sessions: [],
-        }),
-      }).unwrap();
     const [first, second] =
       generation === 1 ? ([hook, close] as const) : ([close, hook] as const);
     first();

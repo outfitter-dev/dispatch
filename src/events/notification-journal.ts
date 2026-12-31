@@ -142,7 +142,9 @@ const resultFor = (event: DispatchLifecycleEvent): string => {
 
 // Match a captured hook to the verified launch at capture time, even when
 // another generation is current by the time the file is imported. Never
-// infer the launch from the conversation's most recent block alone.
+// infer the launch from the conversation's most recent block alone. A rebind
+// closes one binding and opens the next at the same millisecond. Keep both
+// candidates at that boundary, even if the first exit was already reported.
 const managedHookExit = (db: Database, event: DispatchLifecycleEvent) => {
   const native = event.detail.session_id;
   if (
@@ -165,14 +167,17 @@ const managedHookExit = (db: Database, event: DispatchLifecycleEvent) => {
      FROM runtime_bindings b JOIN managed_rex_launches l USING(host_id,conversation_id,generation)
      LEFT JOIN worker_reported_exits x ON x.host_id=l.host_id AND x.idempotency_key=l.idempotency_key AND x.generation=l.generation
      WHERE b.host_id=?1 AND b.conversation_id=?2 AND b.native_conversation_id=?3
-       AND b.authority='manage' AND b.bound_at<=?4 AND (b.ended_at IS NULL OR b.ended_at>?4 OR (b.is_current=1 AND b.ended_at=?4))
-       AND (x.reported_at IS NULL OR x.reported_at>=?4)
+       AND b.authority='manage' AND b.bound_at<=?4 AND (b.ended_at IS NULL OR b.ended_at>=?4)
+       AND (x.reported_at IS NULL OR x.reported_at>=?4 OR b.ended_at=?4)
        AND l.state IN ('ready','closed')
        AND b.rex_block_id=CASE WHEN json_valid(l.receipt) THEN json_extract(l.receipt,'$.blockId') END
      LIMIT 2`
     )
     .all(event.hostId, event.conversationId, native, event.occurredAt);
-  return matches.length === 1 ? matches[0] : null;
+  if (matches.length > 1) {
+    return 'ambiguous' as const;
+  }
+  return matches[0] ?? null;
 };
 
 const predatesSubscription = (
@@ -222,6 +227,9 @@ export const captureLifecycleNotification = (
     kind === 'session.exited' && sequence !== undefined
       ? managedHookExit(db, event)
       : null;
+  if (launch === 'ambiguous') {
+    return;
+  }
   const generation = launch?.generation ?? event.detail.launchGeneration;
   const eventId = launch
     ? `rex-exit:${launch.idempotency_key}:${launch.generation}`
