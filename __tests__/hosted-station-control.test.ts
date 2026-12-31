@@ -11,8 +11,8 @@ import { expect, test } from 'bun:test';
 import { createStationControl } from '../src/hosted/station-control.js';
 import { setup } from './local-correspondence-fixture.js';
 
-const station = () => {
-  const f = setup();
+const station = (nativeBoundary = false) => {
+  const f = setup(nativeBoundary);
   const external = new Database(':memory:');
   const input = { gatewayOrigin: 'http://127.0.0.1:1', host: f.host };
   const control = createStationControl(external, input);
@@ -147,6 +147,115 @@ test('disable during final authorization fences provider I/O and leaves local us
     await expect(control.begin(f.database)).rejects.toThrow('ingress_disabled');
   } finally {
     t.close();
+  }
+});
+
+test('disabling at the adapter preflight records rejection and permits later work after re-enabling', async () => {
+  const t = station(true);
+  try {
+    const { f, control } = t;
+    await control.enroll(f.database);
+    control.enable();
+    const run = await control.begin(f.database);
+    f.controls.ingressEnabled = run.enabled;
+    const message = f.request('A');
+    const { receipt } = message;
+    await f.adapter.admit(message);
+    f.controls.duringAuthorization = () => {
+      if (f.controls.authorizationCalls === 2) {
+        control.disable();
+      }
+    };
+    await f.adapter.flush();
+    expect(f.actualNativeCalls()).toBe(0);
+    expect(f.adapter.inspect(receipt.id)?.providerState).toBe('rejected');
+    await run.finish();
+    control.enable();
+    const adapter = f.reopen();
+    const next = await control.begin(f.database);
+    f.controls.ingressEnabled = next.enabled;
+    await adapter.flush();
+    expect(f.inspect(receipt.id).providerReceipt?.state).toBe('rejected');
+    const later = await adapter.admit(f.request('B'));
+    expect(later.state).toBe('admitted');
+    await adapter.flush();
+    expect(f.actualNativeCalls()).toBe(1);
+    await next.finish();
+  } finally {
+    t.close();
+  }
+});
+
+test('a shutdown after provider invocation cannot downgrade lost evidence to rejection', async () => {
+  const f = setup();
+  try {
+    const message = f.request('A');
+    await f.adapter.admit(message);
+    f.controls.nativeThrows = true;
+    f.controls.duringNative = () => {
+      f.controls.ingressEnabled = () => false;
+    };
+    await f.adapter.flush();
+    expect(f.controls.nativeCalls).toBe(1);
+    expect(f.adapter.inspect(message.receipt.id)?.providerState).toBe(
+      'unknown'
+    );
+    f.controls.ingressEnabled = () => true;
+    await f.reopen().flush();
+    const later = await f.adapter.admit(f.request('B'));
+    expect(later.state).toBe('held');
+    expect(f.controls.nativeCalls).toBe(1);
+  } finally {
+    f.close();
+  }
+});
+
+test('a failed rejection after disable cannot copy a new remote body into the ledger', async () => {
+  const f = setup();
+  try {
+    const message = f.request('A');
+    f.controls.allowLocal = false;
+    f.controls.rejectFailures = 1;
+    f.controls.duringReject = () => {
+      f.controls.ingressEnabled = () => false;
+    };
+    await expect(f.adapter.admit(message)).rejects.toThrow('host_unavailable');
+    expect(f.controls.rejectAttempts).toBe(1);
+    expect(f.adapter.inspect(message.receipt.id)).toBeNull();
+    expect(f.inbox.listInbox(f.recipient.id).unwrap()).toHaveLength(0);
+  } finally {
+    f.close();
+  }
+});
+
+test('a copied enabled control cannot bypass a later offline disable on restart', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dispatch-control-copy-'));
+  const db = new Database(join(root, 'control.sqlite'));
+  const f = setup();
+  try {
+    const input = { gatewayOrigin: 'http://127.0.0.1:1', host: f.host };
+    const control = createStationControl(db, input);
+    await control.enroll(f.database);
+    control.enable();
+    const path = join(root, 'copy.sqlite');
+    db.run('VACUUM INTO ?', [path]);
+    control.disable();
+    const copy = new Database(path);
+    try {
+      const restored = createStationControl(copy, input);
+      expect(restored.status().ingress).toBe('unavailable');
+      await expect(restored.begin(f.database)).rejects.toThrow(
+        'ingress_disabled'
+      );
+      expect(() => restored.enable()).toThrow('station_not_sealed');
+      expect(control.status().ingress).toBe('disabled');
+    } finally {
+      copy.close();
+    }
+  } finally {
+    db.close();
+    f.close();
+    rmSync(root, { force: true, recursive: true });
   }
 });
 

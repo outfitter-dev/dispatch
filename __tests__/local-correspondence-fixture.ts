@@ -115,6 +115,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     denyAuthorizationAt: 0,
     duringAuthorization: null as (() => void) | null,
     duringNative: null as (() => void) | null,
+    duringReject: null as (() => void) | null,
     hostClock: 0,
     ingressEnabled: () => true as boolean,
     nativeCalls: 0,
@@ -184,6 +185,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       Promise.resolve().then(() => remote.recoverReservation(host, id, frozen)),
     reject(id: string, reason: Parameters<typeof remote.reject>[2]) {
       controls.rejectAttempts += 1;
+      controls.duringReject?.();
       if (controls.rejectFailures > 0) {
         controls.rejectFailures -= 1;
         return Promise.reject(new Error('offline'));

@@ -18,11 +18,11 @@ The guarantee covers whole transactional data-object snapshots with a current in
 
 ## Station continuity
 
-The launcher binds an independent local checkpoint to the gateway origin, tenant, host, incarnation and identity file. First enrollment refuses a prior directory sequence or admission for this incarnation. A clean start consumes a sealed checkpoint before recovery or opening a connection. The running process rechecks the claim and file identities as it accepts work. Shutdown must still own those files before sealing. Removing, linking or replacing a file can leave the checkpoint active and requires operator investigation.
+The launcher binds an independent local checkpoint to the gateway origin, tenant, host, incarnation, identity file and control file. Enrollment records both file identities. A separate copy of an enabled control cannot override a later offline disable on restart. First enrollment refuses a prior directory sequence or admission for this incarnation. A clean start consumes a sealed checkpoint before recovery or opening a connection. The running process rechecks the claim and file identities as it accepts work. Shutdown must still own those files before sealing. Removing, linking or replacing a file can leave the checkpoint active and requires operator investigation.
 
 Use the [operator procedure](hosted-host-transport.md#studio-launcher) to disable ingress even if the host is offline. The local switch survives restarts. A disabled station can still use its own local inbox. Reconciliation and old receipts stay scoped to the old incarnation. An unresolved earlier attempt blocks its recipient across incarnations in the same ledger.
 
-A simultaneous restore of the station and its independent control, a copied credential presented outside this launcher or a selective change to individual ledger rows is outside this guarantee. Never copy these files together. A missing attempt cannot be reconstructed from a new incarnation. Isolate all copies and preserve evidence before separately authorizing revocation and replacement.
+Restoring earlier control bytes into the original file in place, a simultaneous restore of the station and its independent control, a copied credential presented outside this launcher or a selective change to individual ledger rows is outside this guarantee. Never copy these files together. A missing attempt cannot be reconstructed from a new incarnation. Isolate all copies and preserve evidence before separately authorizing revocation and replacement.
 
 ## Message lifetime
 

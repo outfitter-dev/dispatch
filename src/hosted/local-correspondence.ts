@@ -90,6 +90,8 @@ export const createLocalCorrespondenceHost = (
         reference: reference(envelope.receipt.id),
         state,
       };
+      // Rejection and reservation can complete after the operator disables ingress.
+      assertIngress();
       store.insert(envelope, admission, null, null, reason);
       return admission;
     }
@@ -171,9 +173,7 @@ export const createLocalCorrespondenceHost = (
       throw new LocalCorrespondencePolicyError('authority_denied');
     }
   };
-  const recoveredReceipt = (
-    row: LocalCorrespondenceRow
-  ): HostedProviderReceipt => {
+  const frozenAttempt = (row: LocalCorrespondenceRow) => {
     const admission = savedAdmission(row);
     if (!admission.localMessageId) {
       throw new Error('local_message_unavailable');
@@ -189,6 +189,12 @@ export const createLocalCorrespondenceHost = (
     ) {
       throw new Error('local_attempt_conflict');
     }
+    return attempt;
+  };
+  const recoveredReceipt = (
+    row: LocalCorrespondenceRow
+  ): HostedProviderReceipt => {
+    const attempt = frozenAttempt(row);
     let state: HostedProviderReceipt['state'] = 'unknown';
     if (attempt.status === 'accepted_pending') {
       state = 'accepted';
@@ -200,7 +206,7 @@ export const createLocalCorrespondenceHost = (
       state = 'rejected';
     }
     return {
-      localMessageId: admission.localMessageId,
+      localMessageId: attempt.messageId,
       receiptReference: attempt.id,
       state,
     };
@@ -220,7 +226,27 @@ export const createLocalCorrespondenceHost = (
       await assertCurrent(envelope, row);
       const receipt = hostedProviderReceiptSchema.parse(
         await options.submit({
-          assertCurrent: () => assertCurrent(envelope, row),
+          assertCurrent: async () => {
+            try {
+              await assertCurrent(envelope, row);
+            } catch (error) {
+              // Only this preflight proves that the adapter has not invoked
+              // the provider. Its outer catch must not turn this into unknown.
+              const attempt = frozenAttempt(row);
+              if (attempt.status === 'submitting') {
+                options.inbox
+                  .recordRejected({
+                    attemptId: attempt.id,
+                    provenance: {
+                      kind: 'native_tool',
+                      reference: 'hosted:preflight-refused',
+                    },
+                  })
+                  .unwrap();
+              }
+              throw error;
+            }
+          },
           attemptScope: row.attempt_scope,
           idempotencyKey: row.attempt_key,
           localMessageId: admission.localMessageId,

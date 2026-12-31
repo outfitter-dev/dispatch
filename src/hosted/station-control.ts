@@ -41,11 +41,11 @@ export const createStationControl = (
       return control
         .query<
           StationState,
-          [string, string]
+          [string, string, string | null]
         >(`SELECT i.enabled,i.file_key,w.marker,w.phase
         FROM hosted_ingress i JOIN hosted_witness w ON i.scope=w.scope
-        WHERE i.scope=? AND i.origin=?`)
-        .get(scope, origin);
+        WHERE i.scope=? AND i.origin=? AND i.control_key IS ?`)
+        .get(scope, origin, controlKey);
     } catch {
       return null;
     }
@@ -157,12 +157,12 @@ export const createStationControl = (
           .transaction(() => {
             witness.exchange(change);
             control.run(`CREATE TABLE IF NOT EXISTS hosted_ingress (
-            scope TEXT PRIMARY KEY, origin TEXT NOT NULL, file_key TEXT NOT NULL,
+            scope TEXT PRIMARY KEY, origin TEXT NOT NULL, file_key TEXT NOT NULL, control_key TEXT,
             enabled INTEGER NOT NULL CHECK(enabled IN (0,1))
           ) STRICT`);
             control.run(
-              'INSERT INTO hosted_ingress(scope,origin,file_key,enabled) VALUES(?,?,?,0)',
-              [scope, origin, file]
+              'INSERT INTO hosted_ingress(scope,origin,file_key,control_key,enabled) VALUES(?,?,?,?,0)',
+              [scope, origin, file, controlKey]
             );
           })
           .immediate();

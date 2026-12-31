@@ -387,7 +387,7 @@ test('revocation at the real native submit boundary invokes no binary', async ()
     expect(context.actualNativeCalls()).toBe(0);
     expect(context.controls.authorizationCalls).toBe(2);
     expect(context.inspect(envelope.receipt.id).providerReceipt?.state).toBe(
-      'unknown'
+      'rejected'
     );
   } finally {
     context.close();
