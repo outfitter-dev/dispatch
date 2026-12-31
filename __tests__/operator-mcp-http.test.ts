@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -351,7 +351,12 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
     const directory = mkdtempSync(join(tmpdir(), 'dispatch-notify-surface-'));
     const database = join(directory, 'dispatch.sqlite');
     const identity = openIdentityStore(database).unwrap();
+    identity.ensureHost({ name: 'other-notification-host' }).unwrap();
     const host = identity.ensureHost({ name: 'notification-test' }).unwrap();
+    writeFileSync(
+      join(directory, 'config.json'),
+      JSON.stringify({ hostName: host.name })
+    );
     const source = registerAgent(identity, {
       hostId: host.id,
       nativeSessionId: WORKER_UUID,
@@ -376,8 +381,8 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
       sourceId: source.canonicalConversationId,
       subscriptionId: 'test-watch',
     };
-    const runCli = (input: object): unknown => {
-      const result = Bun.spawnSync(
+    const invokeCli = (input: object, selection: Record<string, string> = {}) =>
+      Bun.spawnSync(
         [
           process.execPath,
           'bin/cli.ts',
@@ -390,14 +395,21 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
         {
           cwd: fileURLToPath(new URL('..', import.meta.url)),
           env: {
+            DISPATCH_CONFIG_DIR: directory,
             DISPATCH_NEXT_DB: database,
             DISPATCH_NO_UPDATE_CHECK: '1',
             PATH: process.env.PATH,
+            ...selection,
           },
           stderr: 'pipe',
           stdout: 'pipe',
         }
       );
+    const runCli = (
+      input: object,
+      selection?: Record<string, string>
+    ): unknown => {
+      const result = invokeCli(input, selection);
       expect(result.stderr.toString()).toBe('');
       expect(result.success).toBe(true);
       return JSON.parse(result.stdout.toString()) as unknown;
@@ -417,8 +429,47 @@ describe('Bearer-authenticated Streamable HTTP operator MCP and Rex tunneling (D
         state: 'active',
         subscriptionId: 'test-watch',
       });
+      expect(runCli(show, { DISPATCH_HOST_NAME: host.name })).toEqual(
+        subscribed
+      );
+      const wrongHost = invokeCli(show, {
+        DISPATCH_HOST_NAME: 'other-notification-host',
+      });
+      expect(wrongHost.success).toBe(false);
+      expect(wrongHost.stderr.toString()).toContain(
+        'Subscription not found on this host'
+      );
+      const unknownHost = invokeCli(show, { DISPATCH_HOST_ID: 'unknown-host' });
+      expect(unknownHost.success).toBe(false);
+      expect(unknownHost.stderr.toString()).toContain(
+        'Select a registered local Dispatch host'
+      );
+      writeFileSync(join(directory, 'config.json'), 'not-json');
+      expect(runCli(show, { DISPATCH_HOST_NAME: host.name })).toEqual(
+        subscribed
+      );
+      writeFileSync(join(directory, 'config.json'), '{}');
+      const ambiguous = invokeCli(show);
+      expect(ambiguous.success).toBe(false);
+      expect(ambiguous.stderr.toString()).toContain(
+        'Select a registered local Dispatch host'
+      );
+      writeFileSync(
+        join(directory, 'config.json'),
+        JSON.stringify({ hostName: 'missing-host' })
+      );
+      const unknownConfig = invokeCli(show);
+      expect(unknownConfig.success).toBe(false);
+      expect(unknownConfig.stderr.toString()).toContain(
+        'Select a registered local Dispatch host'
+      );
+      writeFileSync(
+        join(directory, 'config.json'),
+        JSON.stringify({ hostName: host.name })
+      );
       const server = startOperatorMcpHttpServer({
         bearerToken: TEST_BEARER_TOKEN,
+        hostId: host.id,
         identity,
         port: 0,
       }).unwrap();

@@ -167,13 +167,13 @@ test('completion accepts a short result and direct issue or PR links only', asyn
 
 test('a run-scoped completion needs the exact run even on the correct session', async () => {
   const { notify, refused, subscribe, complete } = fixture();
-  await notify({ ...subscribe, runId: 'release-check' });
+  await notify({ ...subscribe, runId: 'release/review 1' });
   expect(await refused(complete)).toBe(true);
   expect(await refused({ ...complete, runId: 'other-run' })).toBe(true);
-  const fired = await notify({ ...complete, runId: 'release-check' });
+  const fired = await notify({ ...complete, runId: 'release/review 1' });
   expect(fired).toMatchObject({
     fireCount: 1,
-    runId: 'release-check',
+    runId: 'release/review 1',
     state: 'fired',
   });
 });

@@ -140,6 +140,61 @@ const resultFor = (event: DispatchLifecycleEvent): string => {
     : 'The session exited. Task completion is unconfirmed.';
 };
 
+// Match a captured hook to the verified launch at capture time, even when
+// another generation is current by the time the file is imported. Never
+// infer the launch from the conversation's most recent block alone.
+const managedHookExit = (db: Database, event: DispatchLifecycleEvent) => {
+  const native = event.detail.session_id;
+  if (
+    typeof native !== 'string' ||
+    event.conversationId === null ||
+    !db
+      .query(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='managed_rex_launches'"
+      )
+      .get()
+  ) {
+    return null;
+  }
+  const matches = db
+    .query<
+      { generation: number; idempotency_key: string },
+      [string, string, string, string]
+    >(
+      `SELECT l.generation,l.idempotency_key
+     FROM runtime_bindings b JOIN managed_rex_launches l USING(host_id,conversation_id,generation)
+     LEFT JOIN worker_reported_exits x ON x.host_id=l.host_id AND x.idempotency_key=l.idempotency_key AND x.generation=l.generation
+     WHERE b.host_id=?1 AND b.conversation_id=?2 AND b.native_conversation_id=?3
+       AND b.authority='manage' AND b.bound_at<=?4 AND (b.ended_at IS NULL OR b.ended_at>?4 OR (b.is_current=1 AND b.ended_at=?4))
+       AND (x.reported_at IS NULL OR x.reported_at>=?4)
+       AND l.state IN ('ready','closed')
+       AND b.rex_block_id=CASE WHEN json_valid(l.receipt) THEN json_extract(l.receipt,'$.blockId') END
+     LIMIT 2`
+    )
+    .all(event.hostId, event.conversationId, native, event.occurredAt);
+  return matches.length === 1 ? matches[0] : null;
+};
+
+const predatesSubscription = (
+  row: SubscriptionRow,
+  occurredAt: string,
+  sequence: number | undefined,
+  generation: unknown
+): boolean =>
+  (sequence !== undefined && sequence <= row.after_sequence) ||
+  (typeof generation === 'number' &&
+    generation <= row.after_closed_generation) ||
+  !(Date.parse(occurredAt) >= Date.parse(row.created_at));
+
+const identifiesRun = (
+  request: Subscribe,
+  event: DispatchLifecycleEvent,
+  launchKey: unknown
+): boolean =>
+  request.runId === undefined ||
+  request.runId === event.correlationId ||
+  request.runId === launchKey;
+
 export const captureLifecycleNotification = (
   db: Database,
   event: DispatchLifecycleEvent,
@@ -160,22 +215,32 @@ export const captureLifecycleNotification = (
      WHERE host_id=? AND source_id=? AND state='active'`
     )
     .all(hostId, conversationId);
+  if (rows.length === 0) {
+    return;
+  }
+  const launch =
+    kind === 'session.exited' && sequence !== undefined
+      ? managedHookExit(db, event)
+      : null;
+  const generation = launch?.generation ?? event.detail.launchGeneration;
+  const eventId = launch
+    ? `rex-exit:${launch.idempotency_key}:${launch.generation}`
+    : event.eventId;
   for (const row of rows) {
     const request = JSON.parse(row.request) as Subscribe;
     if (
       !request.signals.includes(kind) ||
-      (sequence !== undefined && sequence <= row.after_sequence) ||
-      (typeof event.detail.launchGeneration === 'number' &&
-        event.detail.launchGeneration <= row.after_closed_generation) ||
-      !(Date.parse(event.occurredAt) >= Date.parse(row.created_at)) ||
-      (request.runId !== undefined &&
-        request.runId !== event.correlationId &&
-        request.runId !== event.detail.idempotencyKey)
+      predatesSubscription(row, event.occurredAt, sequence, generation) ||
+      !identifiesRun(
+        request,
+        event,
+        launch?.idempotency_key ?? event.detail.idempotencyKey
+      )
     ) {
       continue;
     }
     recordFiring(db, hostId, request, {
-      correlationId: correlation(hostId, conversationId, event.eventId),
+      correlationId: correlation(hostId, conversationId, eventId),
       links: request.links,
       occurredAt: event.occurredAt,
       result: resultFor(event),

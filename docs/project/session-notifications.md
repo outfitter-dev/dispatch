@@ -4,7 +4,7 @@ December 31, 2026. DIS-209 records notifications in the private local Dispatch d
 
 ## Subscribe and check the outcome
 
-Use the canonical Dispatch IDs of a registered local session and a different [enrolled Claude Project thread](claude-project-delivery.md). The operator chooses a short public session name and a new subscription ID. The subscription freezes the destination session and binding generation. A coordinator needs an independent resolver and cannot be selected here.
+Use the canonical Dispatch IDs of a registered local session and a different [enrolled Claude Project thread](claude-project-delivery.md). The CLI uses the explicit host environment, the saved server host name, or the sole registered host. Operator MCP uses its server's registered host. The operator chooses a short public session name and a new subscription ID. The subscription freezes the destination session and binding generation. A coordinator needs an independent resolver and cannot be selected here.
 
 ```sh
 dispatch session notify review-1 --action subscribe --source-id "$SOURCE" --target-id "$THREAD" --name "Release review" --confirm --json
@@ -16,6 +16,8 @@ Give the agent the subscription ID, source ID and any run ID. It reports complet
 
 By default the first `session.completed`, `session.blocked` or `session.exited` fires once. The normal worker consumes the existing lifecycle events for blocks and exits. A crash is an exit, never successful completion. To select signals explicitly, pass a JSON array in `signals` with the other inputs. Include `session.turn_stopped` only if a turn boundary is itself useful. `repeat: true` keeps the subscription active for subsequent events. Run `dispatch session notify review-1 --action cancel --json` to prevent future firings. Cancellation does not erase committed events.
 
-A session subscription follows its canonical conversation. Optional `runId` requires the matching explicit completion input, lifecycle correlation or managed launch key. Unattributed hook events cannot complete a specific run. Use a stable `operationKey` per result. Repeating the request reads the current state and a changed payload under the same key is rejected. Reusing a subscription ID cannot rearm a closed subscription.
+A session subscription follows its canonical conversation. Optional `runId` requires the matching explicit completion input, lifecycle correlation or managed launch key. Launch keys may include spaces and slashes and are trimmed to the same 1–256 character contract as managed launches. A hook without a matching correlation or attributable launch cannot complete a specific run. Use a stable `operationKey` per result. Repeating the request reads the current state and a changed payload under the same key is rejected. Reusing a subscription ID cannot rearm a closed subscription.
+
+When a shutdown hook matches one managed binding at capture time, the hook and the confirmed launch closure share a single exit identity even if the file arrives later. Unattributed shutdown observations keep their individual identities. A verified stop records closure evidence without guessing an exit code.
 
 The daemon commits a firing with its observation cursor or exit claim. The subscription starts at the current observation and closed-launch positions, even before the first daemon start. `fireCount` and `latest` describe committed events. Provider submission and recipient arrival remain separate checks under DIS-210 and DIS-211.

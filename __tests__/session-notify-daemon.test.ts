@@ -8,6 +8,7 @@ import { startWorkerDaemon } from '../src/daemon/worker-daemon.js';
 import type { WorkerDaemonHandle } from '../src/daemon/worker-daemon.js';
 import { enrollClaudeProjectTarget } from '../src/delivery/claude-project-targets.js';
 import { subscriptionSchema } from '../src/events/notification-contract.js';
+import { launchManagedAgent } from '../src/runtime/managed-launch.js';
 import { reconcileManagedLaunches } from '../src/runtime/managed-reconcile.js';
 import { identityStoreResource } from '../src/services/identity.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
@@ -16,6 +17,7 @@ import { ObservationStore } from '../src/store/observations/store.js';
 import { sessionNotify } from '../src/trails/session-notify.js';
 import { operatorPermit } from './operator-permit-fixture.js';
 import {
+  ensureTestWorkspace,
   launchOwnedChild,
   registerTestAgent,
 } from './worker-daemon-fixture.js';
@@ -113,6 +115,7 @@ const setup = () => {
       stores.add(identity);
     },
     show: () => notify(identity, { action: 'show', subscriptionId: 'watch-1' }),
+    source,
     start,
     subscribe: (extra: Record<string, unknown> = {}) =>
       notify(identity, {
@@ -290,4 +293,70 @@ test('a failed firing transaction holds the cursor for replay', async () => {
   db.exec('DROP TRIGGER fail_once');
   await worker.runTick();
   expect(await fixture.show()).toMatchObject({ fireCount: 1 });
+});
+test('SessionEnd and reconciliation share one exit per managed launch in either order', async () => {
+  const fixture = setup();
+  const { identity, source } = fixture;
+  const workspace = ensureTestWorkspace(identity);
+  const { hostId } = workspace;
+  await fixture.subscribe({ repeat: true });
+  const worker = fixture.start();
+  for (const generation of [1, 2]) {
+    launchManagedAgent(
+      identity,
+      {
+        canonicalConversationId: source.id,
+        confirm: true,
+        cwd: '/tmp/dispatch-test',
+        expectedGeneration: generation - 1,
+        hostId,
+        idempotencyKey: `release/review ${generation}`,
+        nativeSessionId: source.nativeSessionId,
+        operatorReference: 'test-operator',
+        profileKey: 'default',
+        provider: 'claude',
+        workspace,
+      },
+      {
+        launch: () => ({
+          blockId: `block:review-${generation}`,
+          processGeneration: `process-${generation}`,
+          processPid: 123 + generation,
+          windowId: 'window:review',
+        }),
+        verify: () => true,
+      }
+    ).unwrap();
+    const capturedAt = new Date().toISOString();
+    const hook = () => fixture.record('SessionEnd', {}, capturedAt);
+    const close = () =>
+      reconcileManagedLaunches(identity, hostId, {
+        inspect: () => ({
+          blocks: [],
+          complete: true,
+          instanceId: workspace.instanceId,
+          server: workspace.server,
+          sessions: [],
+        }),
+      }).unwrap();
+    const [first, second] =
+      generation === 1 ? ([hook, close] as const) : ([close, hook] as const);
+    first();
+    await worker.runTick();
+    const fired = await fixture.show();
+    expect(fired.fireCount).toBe(generation);
+    second();
+    await worker.runTick();
+    expect(await fixture.show()).toEqual(fired);
+  }
+});
+
+test('unmanaged SessionEnd observations keep distinct identities', async () => {
+  const fixture = setup();
+  await fixture.subscribe({ repeat: true });
+  const worker = fixture.start();
+  fixture.record('SessionEnd');
+  fixture.record('SessionEnd');
+  await worker.runTick();
+  expect(await fixture.show()).toMatchObject({ fireCount: 2 });
 });

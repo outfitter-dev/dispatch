@@ -13,6 +13,7 @@ import type {
 import { ObservationStore } from '../store/observations/store.js';
 import { archiveConversation } from './conversation-archive.js';
 import type { ConversationArchiver } from './conversation-archive.js';
+import { ensureManagedReconciliations } from './managed-reconcile.js';
 import { listChildrenToTeardown } from './worker-ownership.js';
 
 export const DEFAULT_GRACEFUL_STOP_TIMEOUT_MS = 5000;
@@ -629,6 +630,27 @@ export const recordTombstoneAndCloseBinding = (
         )
         .get();
       if (launchesTable !== null) {
+        // The exact stop probe already confirmed this block absent or exited.
+        // Persist that closure with the launch before closing it: reconciliation
+        // skips closed launches, and a later restart replaces the tombstone.
+        ensureManagedReconciliations(database);
+        database.run(
+          `INSERT INTO managed_rex_reconciliations(host_id,idempotency_key,evidence)
+           SELECT host_id,idempotency_key,json_object(
+             'conversationId',conversation_id,'generation',generation,
+             'idempotencyKey',idempotency_key,'state','missing',
+             'lifecycleClosed',json('true'),'exitVerified',json('false'),'exitCode',NULL
+           ) FROM managed_rex_launches
+           WHERE host_id=? AND conversation_id=? AND generation=? AND state<>'closed'
+             AND json_valid(receipt) AND json_extract(receipt,'$.blockId')=?
+           ON CONFLICT(host_id,idempotency_key) DO UPDATE SET evidence=excluded.evidence`,
+          [
+            input.hostId,
+            input.conversationId,
+            input.bindingGeneration,
+            input.blockId,
+          ]
+        );
         database.run(
           `UPDATE managed_rex_launches
            SET state = 'closed'

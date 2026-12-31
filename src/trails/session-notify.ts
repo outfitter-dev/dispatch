@@ -1,4 +1,6 @@
-import { Result, ValidationError, trail } from '@ontrails/core';
+import { Result, SURFACE_KEY, ValidationError, trail } from '@ontrails/core';
+
+import { readDispatchConfig } from '../cli/config.js';
 
 import {
   notifyInput,
@@ -29,11 +31,23 @@ export const sessionNotify = trail('session.notify', {
         )
       );
     }
-    return notifySession(
-      identityStoreResource.from(context),
-      context.env ?? {},
-      parsed.data
-    );
+    const env = { ...context.env };
+    if (
+      context.extensions?.[SURFACE_KEY] === 'cli' &&
+      ![
+        env.DISPATCH_HOST_ID,
+        env.DISPATCH_STATION_ID,
+        env.DISPATCH_HOST_NAME,
+        env.DISPATCH_STATION_NAME,
+      ].some((value) => value?.trim())
+    ) {
+      const configured = readDispatchConfig(env);
+      if (configured.isErr()) {
+        return configured;
+      }
+      env.DISPATCH_HOST_NAME = configured.value.hostName;
+    }
+    return notifySession(identityStoreResource.from(context), env, parsed.data);
   },
   input: notifyInput,
   intent: 'write',

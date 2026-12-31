@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const key = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/u);
+const runId = z.string().trim().min(1).max(256);
 const conversation = z.string().regex(/^rs_[0-7][0-9a-hjkmnp-tv-z]{25}$/u);
 const signal = z.enum([
   'session.completed',
@@ -41,7 +42,7 @@ const fields = {
   ),
   repeat: z.boolean(),
   result: plainText(600),
-  runId: key.describe(
+  runId: runId.describe(
     'Restrict to an exact run correlation or managed launch key. Unattributed events do not match.'
   ),
   signals: z.array(signal).min(1).max(4),
@@ -67,7 +68,7 @@ const subscribe = selector.extend({
   links: links.default([]),
   name: fields.name,
   repeat: fields.repeat.default(false),
-  runId: key.optional(),
+  runId: runId.optional(),
   signals: fields.signals.default([
     'session.completed',
     'session.blocked',
@@ -83,7 +84,7 @@ export const notifyRequest = z.discriminatedUnion('action', [
     links: links.optional(),
     operationKey: key,
     result: fields.result,
-    runId: key.optional(),
+    runId: runId.optional(),
     sourceId: fields.sourceId,
   }),
   selector.extend({ action: z.literal('show') }),
