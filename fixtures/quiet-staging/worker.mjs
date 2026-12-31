@@ -32,15 +32,15 @@ export class QuietStaging extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     const db = durableObjectDatabase(ctx.storage);
-    db.run(
-      'CREATE TABLE IF NOT EXISTS staging_directory (host TEXT PRIMARY KEY, publication TEXT NOT NULL) STRICT'
-    );
     const authorities = () => read(env.DIRECTORY_AUTHORITIES_JSON);
     const credentials = () => read(env.HOST_CREDENTIALS_JSON);
     const { grants, replaceGrants } = createStagingGrantRegistry(
       db,
       env.AUTH_ISSUER,
       read(env.GRANTS_JSON)
+    );
+    db.run(
+      'CREATE TABLE IF NOT EXISTS staging_directory (host TEXT PRIMARY KEY, publication TEXT NOT NULL) STRICT'
     );
     this.replaceGrants = replaceGrants;
     const publications = () =>

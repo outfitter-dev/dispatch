@@ -49,15 +49,47 @@ export const createStagingGrantRegistry = (
   issuer: string,
   seed: unknown
 ) => {
-  db.run(
-    'CREATE TABLE IF NOT EXISTS staging_grants (id INTEGER PRIMARY KEY CHECK(id = 1), grants TEXT NOT NULL) STRICT'
+  // A legacy grants row never pinned the issuer and can be empty after
+  // deletion while receipts, pending work or link capabilities still exist.
+  // Only seed a fresh namespace. Never infer ownership from its current login.
+  const tables = new Set(
+    db
+      .query<{
+        name: string;
+      }>(`SELECT name FROM sqlite_master WHERE type='table' AND
+    (name GLOB 'staging_*' OR name GLOB 'hosted_correspondence*' OR name GLOB 'hosted_*link*')`)
+      .all()
+      .map(({ name }) => name)
   );
-  db.run(
-    'CREATE TABLE IF NOT EXISTS staging_registry (id INTEGER PRIMARY KEY CHECK(id = 1), issuer TEXT NOT NULL) STRICT'
-  );
-  db.run(
-    'CREATE TABLE IF NOT EXISTS staging_used_mailboxes (mailbox TEXT PRIMARY KEY) STRICT'
-  );
+  if (tables.size === 0) {
+    const values = stagingGrantsSchema.parse(seed);
+    db.transaction(() => {
+      db.run(
+        'CREATE TABLE staging_grants (id INTEGER PRIMARY KEY CHECK(id = 1), grants TEXT NOT NULL) STRICT'
+      );
+      db.run(
+        'CREATE TABLE staging_registry (id INTEGER PRIMARY KEY CHECK(id = 1), issuer TEXT NOT NULL) STRICT'
+      );
+      db.run(
+        'CREATE TABLE staging_used_mailboxes (mailbox TEXT PRIMARY KEY) STRICT'
+      );
+      db.run('INSERT INTO staging_registry VALUES (1, ?)', [issuer]);
+      db.run('INSERT INTO staging_grants VALUES (1, ?)', [
+        JSON.stringify(values),
+      ]);
+      for (const value of values) {
+        db.run('INSERT INTO staging_used_mailboxes VALUES (?)', [
+          mailboxKey(value),
+        ]);
+      }
+    }).immediate();
+  } else if (
+    !tables.has('staging_grants') ||
+    !tables.has('staging_registry') ||
+    !tables.has('staging_used_mailboxes')
+  ) {
+    throw new Error('unverified_grant_history');
+  }
   const current = db.query<{ grants: string }>(
     'SELECT grants FROM staging_grants WHERE id = 1'
   );
@@ -75,19 +107,8 @@ export const createStagingGrantRegistry = (
       JSON.stringify(values),
     ]);
   };
-  if (!configured.get()) {
-    db.transaction(() => {
-      db.run('INSERT INTO staging_registry VALUES (1, ?)', [issuer]);
-      const prior = current.get();
-      const values = prior
-        ? recordsSchema.parse(JSON.parse(prior.grants))
-        : stagingGrantsSchema.parse(seed);
-      // Retire ambiguous legacy keys as well. Never pick a winner from duplicates.
-      for (const value of values) {
-        remember.run(mailboxKey(value));
-      }
-      save(stagingGrantsSchema.safeParse(values).data ?? []);
-    }).immediate();
+  if (!configured.get() || !current.get()) {
+    throw new Error('unverified_grant_history');
   }
   const grants = () =>
     configured.get()?.issuer === issuer

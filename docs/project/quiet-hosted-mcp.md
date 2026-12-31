@@ -20,6 +20,10 @@ Admission returns the durable operation ID. A timed-out bounded wait returns tha
 
 A current grant is verified before dispatch, before each tool implementation, and before returning a POST result. Revocation or loss of any initially granted scope during a bounded wait refuses the buffered result. Backend failure details are redacted from tool content. Shutdown closes active SDK handlers and refuses new fetches.
 
+## Staging grant history
+
+December 31, 2026 · DIS-212. Initialize the issuer registry only in a fresh namespace. An older registry never recorded the issuer and could lose a grant while retaining its messages or link state. An empty list cannot prove there is no history. Refuse legacy or incomplete registries with `unverified_grant_history`, preserve the original data for reconciliation and enroll new mailboxes in a separately approved fresh namespace. Do not repair a missing registry by seeding the current login. Within a valid registry, removing a grant permanently retires its mailbox key.
+
 ## Verification boundary
 
 The source consumer test sends actual MCP HTTP requests to the authored handler with real SQLite-backed link and correspondence services. It covers protected credential issuance, confirmation redaction, send, timeout, later host reply, reconnect inspection, retry identity, marker substitution, strict identity inputs, dedicated-grant removal and Origin refusal. The services' own suites qualify their persistence and authorization rules.

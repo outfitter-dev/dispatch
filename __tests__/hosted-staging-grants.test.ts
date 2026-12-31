@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
+import { createHostedCorrespondence } from '../src/hosted/correspondence.js';
 import {
   createStagingGrantRegistry,
   resolveStagingGrant,
@@ -34,35 +35,88 @@ const legacy = (values: unknown[]) => {
   return db;
 };
 
-test('upgrade pins existing machine grants before replacement and never imports them twice', () => {
-  const db = legacy([record]);
+test('a legacy mapping with no recorded issuer cannot be assigned to the configured issuer', () => {
+  for (const values of [[record], [record, { ...record, subject: 'alias' }]]) {
+    const db = legacy(values);
+    try {
+      expect(() => createStagingGrantRegistry(db, 'issuer', [record])).toThrow(
+        'unverified_grant_history'
+      );
+      expect(db.query('SELECT grants FROM staging_grants').get()).toEqual({
+        grants: JSON.stringify(values),
+      });
+    } finally {
+      db.close();
+    }
+  }
+});
+
+test('removing a legacy grant before upgrade cannot transfer a queued operation to another login', () => {
+  const db = legacy([]);
   try {
-    const upgraded = createStagingGrantRegistry(db, 'issuer', []);
-    expect(upgraded.grants()).toEqual([record]);
-    expect(() =>
-      upgraded.replaceGrants([{ ...record, subject: 'else' }])
-    ).toThrow('grant_owner_changed');
-    upgraded.replaceGrants([]);
-    expect(createStagingGrantRegistry(db, 'issuer', [record]).grants()).toEqual(
-      []
+    const host = {
+      hostId: 'station',
+      incarnation: 'first',
+      tenantId: mapping.tenantId,
+    };
+    const mailbox = createHostedCorrespondence({
+      database: db,
+      now: () => Date.parse('2026-12-31T10:00:00Z'),
+      resolveSender: () => ({
+        bindingGeneration: 1,
+        conversationId: 'origin',
+        routeFingerprint: 'b'.repeat(64),
+      }),
+      resolveTarget: () => ({
+        bindingGeneration: 1,
+        contractHash: 'contract',
+        hostId: host.hostId,
+        hostIncarnation: host.incarnation,
+        id: 'target',
+        routeFingerprint: 'c'.repeat(64),
+      }),
+    });
+    const receipt = mailbox.admit(
+      { ...mapping, sessionMarker: 'session' },
+      'proof',
+      {
+        body: 'private fixture',
+        expiresAt: '2026-12-31T10:10:00.000Z',
+        operationKey: 'pending',
+        targetId: 'target',
+      }
     );
+    expect(mailbox.pending(host, 1)[0]?.receipt.id).toBe(receipt.id);
+    for (const seed of [[], [{ ...record, subject: 'replacement' }]]) {
+      expect(() => createStagingGrantRegistry(db, 'issuer', seed)).toThrow(
+        'unverified_grant_history'
+      );
+    }
+    expect(db.query('SELECT grants FROM staging_grants').get()).toEqual({
+      grants: '[]',
+    });
+    expect(mailbox.pending(host, 1)[0]?.receipt.id).toBe(receipt.id);
   } finally {
     db.close();
   }
 });
 
-test('ambiguous legacy data grants nothing and stays repairable by the operator', () => {
-  const db = legacy([record, { ...record, subject: 'alias' }]);
-  try {
-    const registry = createStagingGrantRegistry(db, 'issuer', [record]);
-    expect(registry.grants()).toEqual([]);
-    expect(() => registry.replaceGrants([record])).toThrow(
-      'grant_owner_changed'
-    );
-    registry.replaceGrants([{ ...record, grantId: 'fresh' }]);
-    expect(registry.grants().map(({ grantId }) => grantId)).toEqual(['fresh']);
-  } finally {
-    db.close();
+test('an incomplete registry cannot reseed deleted or reassigned mailboxes', () => {
+  for (const sql of [
+    'DELETE FROM staging_registry',
+    'DROP TABLE staging_used_mailboxes',
+    'DELETE FROM staging_grants',
+  ]) {
+    const db = new Database(':memory:');
+    try {
+      createStagingGrantRegistry(db, 'issuer', [record]).replaceGrants([]);
+      db.run(sql);
+      expect(() => createStagingGrantRegistry(db, 'issuer', [record])).toThrow(
+        'unverified_grant_history'
+      );
+    } finally {
+      db.close();
+    }
   }
 });
 
