@@ -27,18 +27,30 @@ const connect = async (worker, token) => {
   return client;
 };
 
-const sharedClient = async (issuer, client, id) => {
+const sharedClient = async (issuer, existingClient, id) => {
   const shared = await startLocalWorker(issuer, resource);
   try {
+    const client =
+      existingClient ??
+      (await authorizeClient(issuer, shared, resource, [
+        'dispatch:inventory:read',
+      ]));
     await shared.enroll([client.grant]);
-    await shared.publish();
-    const connection = await connect(shared, client.access);
+    const connection = await connect(
+      shared,
+      existingClient ? client.access : await client.refresh()
+    );
     try {
       const { tools } = await connection.listTools();
       assert.deepEqual(
         tools.map(({ name }) => name),
         [tool('inventory.list')]
       );
+      const list = await connection.callTool({
+        arguments: {},
+        name: tool('inventory.list'),
+      });
+      assert.deepEqual(list.structuredContent.entries, []);
       const denied = await connection.callTool({
         _meta: { 'com.anthropic/session': 'copied' },
         arguments: { id },
@@ -171,6 +183,19 @@ const run = async (issuer, worker) => {
     'PASS local workerd / SDK connector: consent, denial, PKCE, four tools, shared inventory only, grant checks, reconnect, rebind denial, rotation, reuse denial, removal'
   );
 };
+
+const restricted = await createLocalIssuer({
+  resource,
+  scopes: ['dispatch:inventory:read'],
+});
+try {
+  await sharedClient(restricted, undefined, crypto.randomUUID());
+  console.log(
+    'PASS inventory-only discovery, OAuth, refresh and empty address list'
+  );
+} finally {
+  restricted.close();
+}
 
 const issuer = await createLocalIssuer({ resource, scopes });
 let worker;

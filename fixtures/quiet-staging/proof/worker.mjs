@@ -54,10 +54,20 @@ export const startLocalWorker = async (auth, resource, exclusive = false) => {
           AUTH_ISSUER: auth.issuer,
           AUTH_JWKS_URL: issuerKeys,
           ...(exclusive ? { CONNECTOR_ACCESS: 'exclusive' } : {}),
-          DIRECTORY_AUTHORITIES_JSON: JSON.stringify([authority]),
-          HOST_CREDENTIALS_JSON: JSON.stringify([
-            { expiresAt: Date.now() + 120_000, host, tokenHash: digest(token) },
-          ]),
+          DIRECTORY_AUTHORITIES_JSON: JSON.stringify(
+            exclusive ? [authority] : []
+          ),
+          HOST_CREDENTIALS_JSON: JSON.stringify(
+            exclusive
+              ? [
+                  {
+                    expiresAt: Date.now() + 120_000,
+                    host,
+                    tokenHash: digest(token),
+                  },
+                ]
+              : []
+          ),
           MCP_AUDIENCE: resource,
           OPERATOR_TOKEN_HASH: digest(operator),
         },
