@@ -45,6 +45,8 @@ export const initializeHistory = (db: Database): void => {
       truncated INTEGER NOT NULL, cost INTEGER NOT NULL,
       PRIMARY KEY(source_id,offset,ordinal)
     ) STRICT;
+    CREATE INDEX IF NOT EXISTS history_sources_file_identity
+      ON history_sources(host_id,provider,device,inode);
     CREATE TABLE IF NOT EXISTS history_scans (
       host_id TEXT NOT NULL REFERENCES hosts(id), provider TEXT NOT NULL,
       incomplete INTEGER NOT NULL, directories TEXT NOT NULL, PRIMARY KEY(host_id,provider)
@@ -83,7 +85,9 @@ export const sourcesFor = (
         EXISTS(SELECT 1 FROM history_items WHERE source_id=s.id AND truncated=1) AS clipped
  FROM history_sources s LEFT JOIN native_keys k ON k.host_id=s.host_id
     AND k.provider=s.provider AND k.profile_key='default' AND k.native_conversation_id=s.native_id
- WHERE s.host_id=? AND (s.cleared=0 OR s.id=? OR s.path=?) ORDER BY s.modified_at DESC,s.id DESC`)
+ WHERE s.host_id=?1 AND (s.id=?2 OR s.path=?3
+   OR (?2 IS NULL AND ?3 IS NULL AND s.cleared=0))
+ ORDER BY s.modified_at DESC,s.id DESC`)
     .all(hostId, sourceId ?? null, path ?? null);
 
 export const markPartial = (

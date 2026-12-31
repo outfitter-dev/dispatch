@@ -1,15 +1,18 @@
 import { afterEach, expect, test } from 'bun:test';
 import {
   appendFileSync,
+  copyFileSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { executeTrail } from '@ontrails/core';
 import { identityStoreResource } from '../src/services/identity.js';
 import { openIdentityStore } from '../src/store/identity/store.js';
@@ -484,4 +487,169 @@ test('bounded discovery makes progress on the next requested pass', async () => 
   const page = await f.query(query);
   expect(page.items).toHaveLength(6);
   expect(page.partial).toBe(false);
+});
+
+test('Codex archive moves retain the source identity without duplicating indexed items', async () => {
+  const f = setup();
+  writeFileSync(f.rollout, codex('one') + codex('two'));
+  const indexed = await f.index({ provider: 'codex' });
+  const [sourceId] = indexed.sourceIds;
+  const archived = join(
+    f.env.CODEX_HOME,
+    'archived_sessions',
+    basename(f.rollout)
+  );
+  mkdirSync(join(archived, '..'), { recursive: true });
+  for (const [from, to] of [
+    [f.rollout, archived],
+    [archived, f.rollout],
+  ] as const) {
+    renameSync(from, to);
+    await f.index({ provider: 'codex' });
+    const result = await f.query({ mode: 'read', sourceId });
+    expect(result).toMatchObject({
+      items: [{ text: 'one' }, { text: 'two' }],
+      partial: false,
+      sources: [{ id: sourceId, itemCount: 2, status: 'complete' }],
+      stale: false,
+    });
+    const inventory = await f.query({ provider: 'codex' });
+    expect(inventory.sources).toHaveLength(1);
+  }
+});
+
+test('a moved cleared transcript stays cleared until an explicit refresh uses the same source', async () => {
+  const f = setup();
+  writeFileSync(f.rollout, codex('preserved'));
+  const indexed = await f.index({ provider: 'codex' });
+  const [sourceId] = indexed.sourceIds;
+  await f.index({ clear: true, confirm: true, sourceId });
+  const archived = join(
+    f.env.CODEX_HOME,
+    'archived_sessions',
+    basename(f.rollout)
+  );
+  mkdirSync(join(archived, '..'), { recursive: true });
+  renameSync(f.rollout, archived);
+  expect(await f.index({ provider: 'codex' })).toMatchObject({
+    bytesRead: 0,
+    sourceIds: [],
+  });
+  expect(await f.query({ mode: 'read', sourceId })).toMatchObject({
+    items: [],
+    partial: true,
+    stale: false,
+  });
+  expect(await f.index({ path: archived, provider: 'codex' })).toMatchObject({
+    sourceIds: [sourceId],
+  });
+  expect(await f.query({ mode: 'read', sourceId })).toMatchObject({
+    items: [{ text: 'preserved' }],
+    partial: false,
+    stale: false,
+  });
+  expect(
+    f.identity
+      .databaseConnection()
+      .query('SELECT source_id,removed FROM history_cleanups')
+      .all()
+  ).toEqual([{ removed: 1, source_id: sourceId }]);
+});
+
+test('an explicit moved path continues the existing bounded index instead of starting over', async () => {
+  const f = setup();
+  writeFileSync(f.rollout, codex('x'.repeat(2048)).repeat(350));
+  await f.index({ provider: 'codex' });
+  const initial = await f.query({ provider: 'codex' });
+  const [original] = initial.sources;
+  if (!original) {
+    throw new Error('Expected the indexed source');
+  }
+  const archived = join(
+    f.env.CODEX_HOME,
+    'archived_sessions',
+    basename(f.rollout)
+  );
+  mkdirSync(join(archived, '..'), { recursive: true });
+  renameSync(f.rollout, archived);
+  expect(await f.index({ path: archived, provider: 'codex' })).toMatchObject({
+    sourceIds: [original.id],
+  });
+  const result = await f.query({ sourceId: original.id });
+  const [continued] = result.sources;
+  if (!continued) {
+    throw new Error('Expected the relocated source');
+  }
+  expect(continued.offset).toBeGreaterThan(original.offset);
+  expect(continued.itemCount).toBeGreaterThan(original.itemCount);
+  expect(continued.tailStart).toBe(original.tailStart);
+});
+
+test('independent copies and moved files with changed content do not inherit another source', async () => {
+  for (const changed of [false, true]) {
+    const f = setup();
+    writeFileSync(f.rollout, codex('original'));
+    await f.index({ provider: 'codex' });
+    const archived = join(
+      f.env.CODEX_HOME,
+      'archived_sessions',
+      basename(f.rollout)
+    );
+    mkdirSync(join(archived, '..'), { recursive: true });
+    if (changed) {
+      renameSync(f.rollout, archived);
+      appendFileSync(archived, codex('changed'));
+    } else {
+      copyFileSync(f.rollout, archived);
+    }
+    await f.index({ provider: 'codex' });
+    const inventory = await f.query({ provider: 'codex' });
+    expect(inventory.sources).toHaveLength(2);
+  }
+});
+
+test('an explicit refresh finds a moved cleared source before discovery', async () => {
+  const f = setup();
+  writeFileSync(f.rollout, codex('preserved'));
+  const indexed = await f.index({ provider: 'codex' });
+  const [sourceId] = indexed.sourceIds;
+  await f.index({ clear: true, confirm: true, sourceId });
+  const archived = join(
+    f.env.CODEX_HOME,
+    'archived_sessions',
+    basename(f.rollout)
+  );
+  mkdirSync(join(archived, '..'), { recursive: true });
+  renameSync(f.rollout, archived);
+  expect(await f.index({ path: archived, provider: 'codex' })).toMatchObject({
+    sourceIds: [sourceId],
+  });
+  expect(await f.query({ mode: 'read', sourceId })).toMatchObject({
+    items: [{ text: 'preserved' }],
+    partial: false,
+    stale: false,
+  });
+});
+
+test('a hardlink or a symlink at the old path does not establish a move', async () => {
+  for (const linkedOldPath of [false, true]) {
+    const f = setup();
+    writeFileSync(f.rollout, codex('original'));
+    await f.index({ provider: 'codex' });
+    const archived = join(
+      f.env.CODEX_HOME,
+      'archived_sessions',
+      basename(f.rollout)
+    );
+    mkdirSync(join(archived, '..'), { recursive: true });
+    if (linkedOldPath) {
+      renameSync(f.rollout, archived);
+      symlinkSync(join(f.env.HOME, 'missing'), f.rollout);
+    } else {
+      linkSync(f.rollout, archived);
+    }
+    await f.index({ provider: 'codex' });
+    const inventory = await f.query({ provider: 'codex' });
+    expect(inventory.sources).toHaveLength(2);
+  }
 });

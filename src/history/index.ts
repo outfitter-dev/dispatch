@@ -14,6 +14,7 @@ import type { IndexInput, IndexOutput } from './contract.js';
 import { fileInfo, readPage, unchanged } from './page.js';
 import type { Page } from './page.js';
 import { persistPage } from './persist.js';
+import { relocateSource } from './relocation.js';
 import { discoverHistory, physicalPath } from './sources.js';
 import type { HistoryEnv, HistorySource, HistoryProvider } from './sources.js';
 
@@ -124,19 +125,28 @@ const discover = (
   );
   const pending: Candidate[] = [];
   for (const source of result.sources) {
+    let prior = previous.get(source.path);
+    if (!prior) {
+      const moved = relocateSource(db, hostId, env, source);
+      if (moved) {
+        previous.delete(moved.oldPath);
+        prior = moved.row;
+      }
+    }
     // Explicit cleanup must stay effective across ordinary discovery passes.
     if (
-      !previous.has(source.path) &&
-      db
-        .query(
-          'SELECT 1 FROM history_sources WHERE host_id=? AND provider=? AND path=? AND cleared=1'
-        )
-        .get(hostId, provider, source.path)
+      prior?.cleared === 1 ||
+      (!prior &&
+        db
+          .query(
+            'SELECT 1 FROM history_sources WHERE host_id=? AND provider=? AND path=? AND cleared=1'
+          )
+          .get(hostId, provider, source.path))
     ) {
       result.incomplete = true;
       continue;
     }
-    const entry = candidate(source, previous.get(source.path));
+    const entry = candidate(source, prior);
     previous.delete(source.path);
     if (entry.priority === 3 && entry.previous) {
       output.partial ||= incomplete(entry.previous);
@@ -200,11 +210,17 @@ export const indexHistory = (
   const path = input.path ? physicalPath(input.path) : undefined;
   const known = sourcesFor(db, hostId, input.sourceId, path);
   if (input.sourceId || input.path) {
-    const previous = known.find(
+    let previous = known.find(
       (s) =>
         s.id === input.sourceId ||
         (s.provider === input.provider && s.path === path)
     );
+    if (!previous && input.provider && path) {
+      previous = relocateSource(db, hostId, env, {
+        path,
+        provider: input.provider,
+      })?.row;
+    }
     const source =
       previous ??
       (input.provider && path ? { path, provider: input.provider } : null);

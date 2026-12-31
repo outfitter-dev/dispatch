@@ -41,6 +41,8 @@ dispatch history index --source-id 1 --json
 
 The first command removes only that file's derived items and frees its slot. Ordinary discovery leaves it cleared. Keep the ID for the second command, which rebuilds the file if it still exists. An explicit refresh of a replaced or truncated file also retires the prior generation. Both paths record the previous file identity, revision, time, reason and removed count. No operation deletes a provider file, correspondence, attempt or receipt. Clearing does not guarantee physical erasure from SQLite or backups.
 
+An unchanged Codex rollout moved between its active and archive directories retains its source ID, byte coverage and cleanup marker when device, inode and filename match and its former path is safely absent. Independent copies and changed files retain separate sources.
+
 ## Verification
 
 `bun test __tests__/history-*.test.ts` uses synthetic files and disposable databases. `bun test __tests__/operator-mcp-http.test.ts -t 'indexed local history'` compares the real CLI and bearer MCP on loopback and checks that MCP cannot index. These checks do not establish coverage of a particular live profile.
