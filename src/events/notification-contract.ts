@@ -13,7 +13,9 @@ const signal = z.enum([
 // Only accept plain summaries. Links travel separately, never with credentials,
 // query strings, fragments, or arbitrary redirects.
 const privateText =
-  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|:\/\/|www\.|\b(?:bearer\s+|(?:api[_-]?key|token|secret|password|authorization)\s*[:=]|sk-[\w-]{8,}|gh[pousr]_\w{8,}|github_pat_|eyJ[\w-]+\.[\w-]+\.|-----BEGIN )/iu;
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|:\/\/|www\.|[?&#][^\s]*=|-----BEGIN |\b(?:bearer\s+|(?:api[_-]?key|token|secret|password|authorization)\s*[:=]|sk-[\w-]{8,}|gh[pousr]_\w{8,}|github_pat_|xox[baprs]-|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.)|[_-](?:token|secret|key|password)\s*[:=]/iu;
+const asksForReceipt =
+  /\b(?:please\s+(?:ack(?:nowledge)?|reply|confirm)|confirm\s+(?:receipt|you received)|(?:send|return|request)\s+(?:an?\s+)?ack(?:nowledg(?:e)?ment)?)\b/iu;
 const plainText = (limit: number) =>
   z
     .string()
@@ -21,14 +23,14 @@ const plainText = (limit: number) =>
     .min(1)
     .max(limit)
     .refine(
-      (value) => !privateText.test(value),
-      'Use one short paragraph without credentials or URLs'
+      (value) => !privateText.test(value) && !asksForReceipt.test(value),
+      'Use one short paragraph without credentials, URLs or receipt requests'
     );
 const link = z
   .string()
   .max(300)
   .regex(
-    /^https:\/\/(?:github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/[1-9]\d*|linear\.app\/[\w-]+\/issue\/[A-Z][A-Z0-9]*-\d+(?:\/[a-z0-9-]+)?)$/u
+    /^https:\/\/(?:github\.com\/[A-Za-z0-9-]+\/(?!\.{1,2}\/)[\w.-]+\/(?:issues|pull)\/[1-9]\d*|linear\.app\/[\w-]+\/issue\/[A-Z][A-Z0-9]*-\d+(?:\/[a-z0-9-]+)?)$/u
   );
 const links = z.array(link).max(4);
 
@@ -102,11 +104,25 @@ export const firingSchema = z.object({
 });
 export type Firing = z.infer<typeof firingSchema>;
 
+const delivery = z.object({
+  attemptId: z.string().nullable(),
+  messageId: z.string().nullable(),
+  status: z.enum([
+    'pending',
+    'held',
+    'reserved',
+    'submitting',
+    'accepted_pending',
+    'unknown',
+    'rejected',
+  ]),
+});
+
 export const subscriptionSchema = subscribe
   .omit({ action: true, confirm: true })
   .extend({
     fireCount: z.number().int().nonnegative(),
-    latest: firingSchema.nullable(),
+    latest: firingSchema.extend({ delivery: delivery.nullable() }).nullable(),
     state: z.enum(['active', 'cancelled', 'fired']),
   });
 export type Subscription = z.infer<typeof subscriptionSchema>;

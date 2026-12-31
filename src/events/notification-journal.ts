@@ -38,6 +38,13 @@ export const initializeSubscriptions = (db: Database): void => {
     ) STRICT;
     CREATE INDEX IF NOT EXISTS session_firing_history
       ON session_firings(host_id,subscription_id,sequence);
+    CREATE TABLE IF NOT EXISTS session_deliveries (
+      firing INTEGER PRIMARY KEY REFERENCES session_firings(sequence),
+      attempt_id TEXT,
+      phase TEXT NOT NULL DEFAULT 'pending' CHECK(phase IN ('pending','held','linked'))
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS pending_session_deliveries
+      ON session_deliveries(firing) WHERE phase='pending';
   `);
 };
 
@@ -60,6 +67,36 @@ export const readSubscription = (
     )
     .get(hostId, id);
 
+// A pre-delivery journal may contain local-only history. Never queue it
+// retroactively or assume an inbox was initialized by a read-only process.
+const deliveryReceipt = (db: Database, sequence: number) => {
+  const job = db
+    .query<{ attempt_id: string | null; phase: string }, [number]>(
+      'SELECT attempt_id,phase FROM session_deliveries WHERE firing=?'
+    )
+    .get(sequence);
+  if (job === null) {
+    return null;
+  }
+  const attemptId = job.attempt_id;
+  if (attemptId === null) {
+    return { attemptId, messageId: null, status: job.phase };
+  }
+  const attempt = db
+    .query<{ message_id: string; status: string }, [string]>(
+      'SELECT message_id,status FROM inbox_delivery_attempts WHERE id=?'
+    )
+    .get(attemptId);
+  return {
+    attemptId,
+    messageId: attempt?.message_id ?? null,
+    status:
+      job.phase === 'held' && attempt?.status === 'reserved'
+        ? 'held'
+        : (attempt?.status ?? 'held'),
+  };
+};
+
 export const subscriptionStatus = (
   db: Database,
   hostId: string,
@@ -70,8 +107,8 @@ export const subscriptionStatus = (
     throw new Error('Subscription disappeared during transaction');
   }
   const latest = db
-    .query<{ payload: string }, [string, string]>(
-      'SELECT payload FROM session_firings WHERE host_id=? AND subscription_id=? ORDER BY sequence DESC LIMIT 1'
+    .query<{ payload: string; sequence: number }, [string, string]>(
+      'SELECT sequence,payload FROM session_firings WHERE host_id=? AND subscription_id=? ORDER BY sequence DESC LIMIT 1'
     )
     .get(hostId, id);
   const count = db
@@ -87,7 +124,13 @@ export const subscriptionStatus = (
   return subscriptionSchema.parse({
     ...details,
     fireCount: count?.total ?? 0,
-    latest: latest === null ? null : JSON.parse(latest.payload),
+    latest:
+      latest === null
+        ? null
+        : {
+            ...JSON.parse(latest.payload),
+            delivery: deliveryReceipt(db, latest.sequence),
+          },
     state: row.state,
   });
 };
@@ -119,7 +162,13 @@ export const recordFiring = (
       JSON.stringify(firingSchema.parse(firing)),
     ]
   );
-  if (inserted.changes === 1 && !request.repeat) {
+  if (inserted.changes === 0) {
+    return;
+  }
+  db.run('INSERT INTO session_deliveries(firing) VALUES(?)', [
+    inserted.lastInsertRowid,
+  ]);
+  if (!request.repeat) {
     db.run(
       "UPDATE session_subscriptions SET state='fired' WHERE host_id=? AND id=? AND state='active'",
       [hostId, request.subscriptionId]

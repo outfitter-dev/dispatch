@@ -2364,8 +2364,24 @@
             "latest": {
               "anyOf": [
                 {
-                  "properties": {"correlationId":{"type":"string"},"links":{"items":{"type":"string"},"type":"array"},"occurredAt":{"type":"string"},"result":{"type":"string"},"signal":{"enum":["session.completed","session.blocked","session.exited","session.turn_stopped"],"type":"string"}},
-                  "required": ["correlationId","links","occurredAt","result","signal"],
+                  "properties": {
+                    "correlationId": {"type":"string"},
+                    "delivery": {
+                      "anyOf": [
+                        {
+                          "properties": {"attemptId":{"anyOf":[{"type":"string"},{"type":"null"}]},"messageId":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"enum":["pending","held","reserved","submitting","accepted_pending","unknown","rejected"],"type":"string"}},
+                          "required": ["attemptId","messageId","status"],
+                          "type": "object"
+                        },
+                        {"type":"null"}
+                      ]
+                    },
+                    "links": {"items":{"type":"string"},"type":"array"},
+                    "occurredAt": {"type":"string"},
+                    "result": {"type":"string"},
+                    "signal": {"enum":["session.completed","session.blocked","session.exited","session.turn_stopped"],"type":"string"}
+                  },
+                  "required": ["correlationId","links","occurredAt","result","signal","delivery"],
                   "type": "object"
                 },
                 {"type":"null"}
@@ -3659,6 +3675,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "d88b04af811a4eddf6ba62317efc84291d4a7ed93059e1f25d5e01f21bb08417",
+  "topoGraphHash": "fb10910fe395f0e7bcd3d9e4bca93adf79e5d0c3c80360ab301f0a27a186880e",
   "version": 5
 }
