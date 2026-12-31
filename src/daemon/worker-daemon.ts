@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import type { ClaudeProjectSubmit } from '../delivery/claude-project.js';
+import { validateClaudeProjectExecutable } from '../providers/claude-project.js';
 import { deliverNextNotification } from '../delivery/session-notifications.js';
 import { deliverCodexMessage } from '../delivery/codex.js';
 import type { CodexQueueSubmitter } from '../delivery/codex.js';
@@ -296,9 +297,24 @@ const parseDetailJson = (raw: string): Readonly<Record<string, unknown>> => {
   }
 };
 
+const validateNotificationConfiguration = (
+  options: WorkerDaemonOptions
+): void => {
+  if (
+    !options.observeOnly &&
+    options.claudePath &&
+    options.notifyThreadIds?.size &&
+    options.approvedSenderActorIds?.size &&
+    !options.submitClaudeProject
+  ) {
+    validateClaudeProjectExecutable(options.claudePath).unwrap();
+  }
+};
+
 export const startWorkerDaemon = (
   options: WorkerDaemonOptions
 ): WorkerDaemonHandle => {
+  validateNotificationConfiguration(options);
   const clock = options.clock ?? (() => new Date());
   const hookStateDir = options.hookStateDir ?? defaultHookStateDir();
   const observations =

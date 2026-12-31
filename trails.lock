@@ -2387,7 +2387,7 @@
                 {"type":"null"}
               ]
             },
-            "links": {"default":[],"items":{"type":"string"},"type":"array"},
+            "links": {"items":{"type":"string"},"type":"array"},
             "name": {"description":"Short public session name","type":"string"},
             "repeat": {"default":false,"type":"boolean"},
             "runId": {"type":"string"},
@@ -2397,7 +2397,7 @@
             "subscriptionId": {"description":"A stable local name for this subscription. Reuse it only for the same request.","type":"string"},
             "targetId": {"description":"Canonical ID of the enrolled Claude Project thread","type":"string"}
           },
-          "required": ["subscriptionId","name","sourceId","targetId","fireCount","latest","state"],
+          "required": ["subscriptionId","links","name","sourceId","targetId","fireCount","latest","state"],
           "type": "object"
         },
         "permit": {"scopes":["dispatch:local:runtime"]},
@@ -3675,6 +3675,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "fb10910fe395f0e7bcd3d9e4bca93adf79e5d0c3c80360ab301f0a27a186880e",
+  "topoGraphHash": "6aa7ca4c5640600d12ea22f2f84969832640ac8ca7b0421988da85d9bb13078a",
   "version": 5
 }

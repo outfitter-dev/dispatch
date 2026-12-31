@@ -47,7 +47,10 @@ const setup = () => {
       { DISPATCH_HOST_ID: hostId },
       notifyRequest.parse(input)
     ).unwrap();
-  const complete = (subscriptionId = 'watch') =>
+  const complete = (
+    subscriptionId = 'watch',
+    extra: Record<string, unknown> = {}
+  ) =>
     call({
       action: 'complete',
       links: ['https://linear.app/outfitter/issue/DIS-210'],
@@ -55,8 +58,12 @@ const setup = () => {
       result: 'The review passed.',
       sourceId,
       subscriptionId,
+      ...extra,
     });
-  const subscribe = (subscriptionId = 'watch') =>
+  const subscribe = (
+    subscriptionId = 'watch',
+    extra: Record<string, unknown> = {}
+  ) =>
     call({
       action: 'subscribe',
       confirm: true,
@@ -64,6 +71,7 @@ const setup = () => {
       sourceId,
       subscriptionId,
       targetId,
+      ...extra,
     });
   const show = (subscriptionId = 'watch') =>
     call({ action: 'show', subscriptionId }).latest?.delivery;
@@ -95,8 +103,11 @@ const setup = () => {
 
 test('an unknown outcome stays held across repeated keys, competing workers and overlapping subscriptions', async () => {
   const { complete, db, send, show, subscribe } = setup();
-  subscribe('second');
-  complete('second');
+  subscribe('second', {
+    links: ['https://github.com/example/project/pull/2'],
+    name: 'Second review',
+  });
+  complete('second', { links: ['https://github.com/example/project/pull/2'] });
   const calls: string[] = [];
   const submit: ClaudeProjectSubmit = (input) => {
     calls.push(input.message);
@@ -112,6 +123,10 @@ test('an unknown outcome stays held across repeated keys, competing workers and 
   expect(complete().latest?.delivery).toEqual(receipt);
   await send(submit);
   expect(calls).toHaveLength(1);
+  expect(calls[0]).toContain('Review — session.completed');
+  expect(calls[0]).not.toContain('Second review');
+  expect(calls[0]).toContain('https://linear.app/outfitter/issue/DIS-210');
+  expect(calls[0]).not.toContain('https://github.com/example/project/pull/2');
   expect(db.query('SELECT id FROM inbox_messages').all()).toHaveLength(1);
   expect(db.query('SELECT id FROM inbox_delivery_attempts').all()).toHaveLength(
     1
@@ -251,6 +266,70 @@ test('an observing worker and a worker without a configured path leave the firin
   }
   expect(show()?.status).toBe('pending');
   expect(calls).toBe(0);
+});
+
+test('an unavailable executable leaves the event pending and permits recovery', async () => {
+  const { options, db, show, send } = setup();
+  await expect(deliverNextNotification(options)).rejects.toThrow(
+    'Claude executable'
+  );
+  expect(() =>
+    startWorkerDaemon({
+      ...options,
+      pollIntervalMs: 0,
+      startRexEventStream: false,
+    })
+  ).toThrow('Claude executable');
+  expect(show()?.status).toBe('pending');
+  expect(db.query('SELECT id FROM inbox_delivery_attempts').all()).toEqual([]);
+  expect(db.query('SELECT id FROM inbox_messages').all()).toEqual([]);
+  await send(() => Promise.resolve(Result.ok({ status: 'unknown' } as const)));
+  expect(show()?.status).toBe('unknown');
+});
+
+test('conflicting completion results cannot borrow an existing delivery receipt', async () => {
+  const { subscribe, complete, send, show } = setup();
+  subscribe('conflict', { name: 'Other review' });
+  complete('conflict', { result: 'The review needs changes.' });
+  let calls = 0;
+  const submit: ClaudeProjectSubmit = () => {
+    calls += 1;
+    return Promise.resolve(Result.ok({ status: 'unknown' } as const));
+  };
+  await send(submit);
+  await send(submit);
+  expect(calls).toBe(1);
+  expect(show('conflict')).toEqual({
+    attemptId: null,
+    messageId: null,
+    status: 'held',
+  });
+});
+
+test('older stored text remains inspectable and cancellable but cannot be submitted', async () => {
+  const { options, db, show, send } = setup();
+  db.run(
+    "UPDATE session_subscriptions SET request=json_set(request,'$.name','Please reply with an ACK.','$.repeat',json('true')),state='active'"
+  );
+  db.run(
+    "UPDATE session_firings SET payload=json_set(payload,'$.result','Confirm receipt.')"
+  );
+  expect(show()?.status).toBe('pending');
+  const cancelled = notifySession(
+    options.identity,
+    { DISPATCH_HOST_ID: options.hostId },
+    notifyRequest.parse({ action: 'cancel', subscriptionId: 'watch' })
+  ).unwrap();
+  expect(cancelled.state).toBe('cancelled');
+  expect(cancelled.name).toBe('Please reply with an ACK.');
+  expect(cancelled.latest?.result).toBe('Confirm receipt.');
+  let calls = 0;
+  await send(() => {
+    calls += 1;
+    return Promise.resolve(Result.ok({ status: 'unknown' } as const));
+  });
+  expect(calls).toBe(0);
+  expect(show()?.status).toBe('held');
 });
 
 test('a local-only firing from before delivery support stays local', async () => {

@@ -7,6 +7,7 @@ import {
   notifyRequest,
 } from '../events/notification-contract.js';
 import { activeThread } from '../events/subscriptions.js';
+import { validateClaudeProjectExecutable } from '../providers/claude-project.js';
 import type { IdentityStore } from '../store/identity/store.js';
 import { transactionResult } from '../store/identity/transaction.js';
 import type { InboxStore } from '../store/inbox/store.js';
@@ -66,6 +67,57 @@ const storedJson = (raw: string): unknown => {
   }
 };
 
+const sharedAttempt = (
+  options: DeliveryOptions,
+  job: Pending,
+  idempotencyKey: string,
+  outcome: { signal: string; result: string }
+): Result<DeliveryAttempt | null, TrailsError> => {
+  const existing = options.identity
+    .databaseConnection()
+    .query<
+      { id: string; payload: string },
+      [string, string, string, string, number, string]
+    >(
+      `SELECT a.id,f.payload FROM inbox_delivery_attempts a
+     JOIN inbox_messages m ON m.id=a.message_id
+     LEFT JOIN session_deliveries d ON d.attempt_id=a.id
+     LEFT JOIN session_firings f ON f.sequence=d.firing
+     WHERE a.attempt_scope=? AND a.idempotency_key=?
+       AND m.host_id=? AND m.sender_actor_id=?
+       AND m.recipient_binding_generation=? AND m.recipient_native_conversation_id=?
+     ORDER BY d.firing LIMIT 1`
+    )
+    .get(
+      CLAUDE_PROJECT_ATTEMPT_SCOPE,
+      idempotencyKey,
+      options.hostId,
+      job.source_id,
+      job.target_generation,
+      job.target_session
+    );
+  if (existing === null) {
+    return Result.ok(null);
+  }
+  const prior = firingSchema.safeParse(storedJson(existing.payload));
+  const attempt = options.inbox.getAttempt(existing.id);
+  if (attempt.isErr()) {
+    return attempt;
+  }
+  if (
+    !prior.success ||
+    prior.data.correlationId !== job.event_key ||
+    prior.data.signal !== outcome.signal ||
+    prior.data.result !== outcome.result ||
+    attempt.value.targetActorId !== job.target_id
+  ) {
+    return Result.err(
+      new ConflictError('Notification event has a different admitted outcome')
+    );
+  }
+  return attempt;
+};
+
 const reserve = (
   job: Pending,
   options: DeliveryOptions
@@ -106,6 +158,18 @@ const reserve = (
   // The identity is per event and destination, independent of worker,
   // subscription name or delivery attempt. Overlapping subscriptions converge.
   const idempotencyKey = `notification:${job.target_id}:${correlationId}`;
+  // The first admitted body is canonical. A subscription's label and links do
+  // not create another send, while a conflicting explicit result stays held.
+  const shared = sharedAttempt(options, job, idempotencyKey, {
+    result,
+    signal,
+  });
+  if (shared.isErr()) {
+    return shared;
+  }
+  if (shared.value !== null) {
+    return Result.ok(shared.value);
+  }
   const message = inbox.sendInCurrentTransaction({
     activation: 'request_delivery',
     body,
@@ -176,6 +240,9 @@ export const deliverNextNotification = async (
   // Avoid a write lock on every idle tick. The transaction repeats selection.
   if (next(options.identity.databaseConnection(), options) === null) {
     return;
+  }
+  if (!options.submit) {
+    validateClaudeProjectExecutable(options.claudePath).unwrap();
   }
   const prepared = prepare(options);
   if (prepared === null) {

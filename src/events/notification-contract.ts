@@ -121,8 +121,18 @@ const delivery = z.object({
 export const subscriptionSchema = subscribe
   .omit({ action: true, confirm: true })
   .extend({
+    // Stored public fields must remain inspectable and cancellable after input
+    // restrictions change. Submission always revalidates the strict request.
     fireCount: z.number().int().nonnegative(),
-    latest: firingSchema.extend({ delivery: delivery.nullable() }).nullable(),
+    latest: firingSchema
+      .extend({
+        delivery: delivery.nullable(),
+        links: z.array(z.string().max(300)).max(4),
+        result: z.string().min(1).max(600),
+      })
+      .nullable(),
+    links: z.array(z.string().max(300)).max(4),
+    name: z.string().min(1).max(80).describe('Short public session name'),
     state: z.enum(['active', 'cancelled', 'fired']),
   });
 export type Subscription = z.infer<typeof subscriptionSchema>;
