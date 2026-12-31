@@ -1,6 +1,6 @@
 {
   "scope": {"app":"dispatch-next"},
-  "summary": {"entities":0,"resources":5,"signals":0,"trails":40},
+  "summary": {"entities":0,"resources":5,"signals":0,"trails":42},
   "topoGraph": {
     "activationGraph": {"edgeCount":0,"edges":[],"sourceCount":0,"sourceKeys":[],"trailIds":[]},
     "activationSources": {},
@@ -766,6 +766,111 @@
             "until": {"items":{"enum":["blocked","done","exited","idle","interrupted","unknown","working"],"type":"string"},"type":"array"}
           },
           "required": ["children","elapsedMs","matched","mode","target","timedOut","until"],
+          "type": "object"
+        },
+        "permit": {"scopes":["dispatch:local:read"]},
+        "resources": ["store.identity"],
+        "surfaces": []
+      },
+      {
+        "allowedSurfaces": ["cli"],
+        "cli": {"path":["history","index"],"routes":[{"kind":"canonical","path":["history","index"],"source":"derived","target":"history.index"}]},
+        "description": "Index bounded pages of local Claude and Codex transcripts, continue a source or explicitly clear its derived entries.",
+        "exampleCount": 0,
+        "id": "history.index",
+        "input": {
+          "properties": {
+            "clear": {"description":"Remove only this source’s rebuildable index entries","type":"boolean"},
+            "confirm": {"description":"Confirm clear for one source ID","type":"boolean"},
+            "path": {"description":"Absolute JSONL file in the selected provider profile","type":"string"},
+            "provider": {"enum":["claude","codex"],"type":"string"},
+            "sourceId": {"description":"Continue a previously indexed file by local source ID","type":"number"}
+          },
+          "type": "object"
+        },
+        "kind": "trail",
+        "output": {
+          "properties": {"bytesRead":{"type":"number"},"partial":{"type":"boolean"},"removed":{"type":"number"},"saturated":{"type":"boolean"},"sourceIds":{"items":{"type":"number"},"type":"array"},"unavailable":{"type":"number"}},
+          "required": ["bytesRead","partial","removed","saturated","sourceIds","unavailable"],
+          "type": "object"
+        },
+        "permit": {"scopes":["dispatch:local:admin"]},
+        "resources": ["store.identity"],
+        "surfaces": []
+      },
+      {
+        "allowedSurfaces": ["cli","mcp"],
+        "cli": {"path":["history","query"],"routes":[{"kind":"canonical","path":["history","query"],"source":"derived","target":"history.query"}]},
+        "description": "List local indexed conversations, read one or search their items. Check partial and stale even when there are no hits.",
+        "exampleCount": 0,
+        "id": "history.query",
+        "input": {
+          "properties": {
+            "agentId": {"description":"Exact Dispatch conversation ID or native session ID","type":"string"},
+            "cursor": {"type":"string"},
+            "filePath": {"description":"Literal path fragment","type":"string"},
+            "from": {"description":"Inclusive ISO timestamp","type":"string"},
+            "itemType": {"enum":["user","assistant","tool_call","tool_result","system"],"type":"string"},
+            "limit": {"default":20,"type":"number"},
+            "mode": {"default":"list","enum":["list","read","search"],"type":"string"},
+            "provider": {"enum":["claude","codex"],"type":"string"},
+            "sourceId": {"type":"number"},
+            "text": {"description":"Literal text fragment, case-insensitive for ASCII","type":"string"},
+            "to": {"description":"Exclusive ISO timestamp","type":"string"},
+            "tool": {"type":"string"}
+          },
+          "type": "object"
+        },
+        "intent": "read",
+        "kind": "trail",
+        "output": {
+          "properties": {
+            "items": {
+              "items": {
+                "properties": {
+                  "filePath": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "kind": {"enum":["user","assistant","tool_call","tool_result","system"],"type":"string"},
+                  "offset": {"type":"number"},
+                  "ordinal": {"type":"number"},
+                  "sourceId": {"type":"number"},
+                  "text": {"type":"string"},
+                  "timestamp": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "tool": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "truncated": {"type":"boolean"}
+                },
+                "required": ["filePath","kind","offset","ordinal","sourceId","text","timestamp","tool","truncated"],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "nextCursor": {"anyOf":[{"type":"string"},{"type":"null"}]},
+            "partial": {"type":"boolean"},
+            "sources": {
+              "items": {
+                "properties": {
+                  "agentId": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "device": {"type":"string"},
+                  "gaps": {"type":"number"},
+                  "id": {"type":"number"},
+                  "indexedAt": {"type":"string"},
+                  "inode": {"type":"string"},
+                  "itemCount": {"type":"number"},
+                  "modifiedAt": {"type":"string"},
+                  "nativeId": {"anyOf":[{"type":"string"},{"type":"null"}]},
+                  "offset": {"type":"number"},
+                  "provider": {"enum":["claude","codex"],"type":"string"},
+                  "size": {"type":"number"},
+                  "status": {"enum":["complete","partial","stale"],"type":"string"},
+                  "tailStart": {"type":"number"}
+                },
+                "required": ["agentId","device","gaps","id","indexedAt","inode","itemCount","modifiedAt","nativeId","offset","provider","size","status","tailStart"],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "stale": {"type":"boolean"}
+          },
+          "required": ["items","nextCursor","partial","sources","stale"],
           "type": "object"
         },
         "permit": {"scopes":["dispatch:local:read"]},
@@ -3675,6 +3780,6 @@
     "topoGraphSchemaVersion": 4,
     "trailMetadataHashVersion": 1
   },
-  "topoGraphHash": "6aa7ca4c5640600d12ea22f2f84969832640ac8ca7b0421988da85d9bb13078a",
+  "topoGraphHash": "5061b04ef17567ef5cfdb30be79dd1fa55b4032856e3b6e09a3145d974ee016a",
   "version": 5
 }
