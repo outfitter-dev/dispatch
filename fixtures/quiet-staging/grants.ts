@@ -47,7 +47,8 @@ export const stagingGrantsSchema = recordsSchema.refine((grants) => {
 export const createStagingGrantRegistry = (
   db: HostedSqlDatabase,
   issuer: string,
-  seed: unknown
+  seed: unknown,
+  newlyEnrolled = false
 ) => {
   // A legacy grants row never pinned the issuer and can be empty after
   // deletion while receipts, pending work or link capabilities still exist.
@@ -61,6 +62,11 @@ export const createStagingGrantRegistry = (
       .all()
       .map(({ name }) => name)
   );
+  // Only initial operator enrollment creates a checkpoint before this registry.
+  // A restart must find the complete registry, even if only that table survives.
+  if (newlyEnrolled) {
+    tables.delete('hosted_continuity');
+  }
   if (tables.size === 0) {
     const values = stagingGrantsSchema.parse(seed);
     db.transaction(() => {

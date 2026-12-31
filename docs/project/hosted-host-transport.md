@@ -43,11 +43,9 @@ If the old incarnation does run again, it does not submit the work in its ledger
 
 ### Restore the gateway
 
-1. Stop the gateway, restore its database, and start it.
-2. Restart the host once with `DISPATCH_HOSTED_REPLAY=1` (the `replay` option of `startConfiguredCorrespondenceHost`). The gateway then delivers every operation in its copy again, in order. The host answers a known operation with the same outcome, does not submit it again, and sends its reservation, receipt and reply once more. For work it had already started, the gateway takes the reservation back even when the operation has expired or its target or grant has changed since, because this step cannot permit another submission. Without this step, results that arrived after the backup stay missing for operations the host had already acknowledged.
-3. Expect gaps. An operation admitted after the backup is unknown to the gateway, so a caller that retries with the same key gets a new operation, and the agent can receive that work twice. An operation that expired and had not reached the host in the restored copy is not delivered again, so its result stays missing there. Tell callers to check with the agent before repeating work sent after the backup.
+**Superseded December 31, 2026.** The original restart-and-replay procedure could duplicate execution for an operation missing from the backup. Follow [gateway continuity before recovery](hosted-recovery.md#gateway-continuity-before-recovery). Keep the separate checkpoint object current and offline from the restore procedure. Treat a missing or mismatched checkpoint as a hold. Neither an empty queue nor successful login proves continuity.
 
-Do not use the replay option with a restored host ledger. A host that no longer knows an operation gives it a new local message, which the gateway refuses, and the connection goes on hold.
+Only a verified continuous ledger may request the optional one-start replay with `DISPATCH_HOSTED_REPLAY=1`. A known admission can restore its reservation, receipt and exact reply without permission to submit again. An unknown pre-backup operation needs operator reconciliation. Never replay into a restored host ledger.
 
 ### Limits
 

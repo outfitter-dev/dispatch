@@ -4,7 +4,7 @@ import { createHostedSessionLinks } from '../../src/hosted/session-links.js';
 import { createHostedCorrespondence } from '../../src/hosted/correspondence.js';
 import { createHostedJwtVerifier } from '../../src/hosted/jwt.js';
 import { createQuietMcp } from '../../src/hosted/quiet-mcp.js';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { authorizedOperator, stagingContinuity } from './continuity.mjs';
 import { createStagingGrantRegistry, resolveStagingGrant } from './grants.js';
 import {
   createHostAuthenticator,
@@ -26,12 +26,18 @@ const scopeFor = ({ tenantId, grantId, actorId }) => ({
   tenantId,
 });
 export class QuietStaging extends DurableObject {
-  service;
-  relay;
-  replaceGrants;
-  authenticateHost;
   constructor(ctx, env) {
     super(ctx, env);
+    this.serve = stagingContinuity(ctx, env, (gate, fresh) => {
+      this.#initialize(ctx, env, gate, fresh);
+      return { fetch: (request) => this.#dispatch(request) };
+    });
+  }
+  fetch(request) {
+    return this.serve(request);
+  }
+  #initialize(ctx, env, gate, fresh) {
+    this.gate = gate;
     const db = durableObjectDatabase(ctx.storage);
     const credentials = () => read(env.HOST_CREDENTIALS_JSON);
     const authorities = () =>
@@ -43,7 +49,8 @@ export class QuietStaging extends DurableObject {
     const { grants, replaceGrants } = createStagingGrantRegistry(
       db,
       env.AUTH_ISSUER,
-      read(env.GRANTS_JSON)
+      read(env.GRANTS_JSON),
+      fresh
     );
     db.run(
       'CREATE TABLE IF NOT EXISTS staging_directory (host TEXT PRIMARY KEY, publication TEXT NOT NULL) STRICT'
@@ -231,22 +238,18 @@ export class QuietStaging extends DurableObject {
       verifyAccessToken,
     });
   }
-  async fetch(request) {
+  async #receive(connection, server, data) {
+    try {
+      await this.gate.run(() => connection.receive(data));
+    } catch {
+      connection.close();
+      server.close(1008, 'Station unavailable');
+    }
+  }
+  async #dispatch(request) {
     const path = new URL(request.url).pathname;
     if (path === '/operator/grants') {
-      const token = request.headers
-        .get('authorization')
-        ?.match(/^Bearer (.{1,256})$/)?.[1];
-      const expected = this.env.OPERATOR_TOKEN_HASH;
-      if (
-        !token ||
-        !expected ||
-        !/^[a-f0-9]{64}$/.test(expected) ||
-        !timingSafeEqual(
-          createHash('sha256').update(token).digest(),
-          Buffer.from(expected, 'hex')
-        )
-      ) {
+      if (!authorizedOperator(request, this.env)) {
         return new Response(null, { status: 401 });
       }
       if (request.method !== 'PUT') {
@@ -290,7 +293,7 @@ export class QuietStaging extends DurableObject {
       }
       server.addEventListener('message', (event) => {
         if (typeof event.data === 'string') {
-          connection.receive(event.data);
+          this.ctx.waitUntil(this.#receive(connection, server, event.data));
         } else {
           server.close(1008, 'Invalid frame');
         }

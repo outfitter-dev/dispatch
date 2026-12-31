@@ -347,6 +347,9 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
     /** What the gateway would still hand this host after a reconnect. */
     pending: () => remote.pending(host, 100),
     recipient,
+    get remoteDatabase() {
+      return remoteDatabase;
+    },
     reopen() {
       identity.close();
       identity = openIdentityStore(path).unwrap();
@@ -359,7 +362,8 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       body = `payload-${label}`,
       targetId = recipient.id,
       operationKey = `operation-${label}`,
-      frozen: Partial<typeof target> = {}
+      frozen: Partial<typeof target> = {},
+      expiresAt = new Date(now() + 60_000).toISOString()
     ): HostedCorrespondenceEnvelope {
       const caller = {
         actorId: `actor-${label}`,
@@ -373,7 +377,7 @@ console.log('Queued message 01a17a2d-7312-71f2-bb72-407e357b67af for thread 01a1
       }
       const receipt = remote.admit(caller, 'cap', {
         body,
-        expiresAt: new Date(now() + 60_000).toISOString(),
+        expiresAt,
         operationKey,
         targetId,
       });

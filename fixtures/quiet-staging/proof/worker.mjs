@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { initializeFixture } from './initialize.mjs';
 import { startProofStation } from './station.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -31,10 +32,7 @@ const entry = (id) => ({
   tenantId: host.tenantId,
 });
 
-export const startLocalWorker = async (auth, resource, exclusive = false) => {
-  const token = randomUUID();
-  const operator = randomUUID();
-  const issuerKeys = `${auth.issuer}/jwks`;
+export const bundleFixture = async () => {
   const config = Bun.JSONC.parse(
     await Bun.file(new URL('../wrangler.jsonc', import.meta.url)).text()
   );
@@ -46,6 +44,14 @@ export const startLocalWorker = async (auth, resource, exclusive = false) => {
   if (!bundle.success) {
     throw new AggregateError(bundle.logs, 'Local Worker build failed');
   }
+  return { config, script: await bundle.outputs[0].text() };
+};
+
+export const startLocalWorker = async (auth, resource, exclusive = false) => {
+  const token = randomUUID();
+  const operator = randomUUID();
+  const issuerKeys = `${auth.issuer}/jwks`;
+  const { config, script } = await bundleFixture();
   const options = convertV4MiniflareOptions({
     host: '127.0.0.1',
     port: 0,
@@ -87,7 +93,7 @@ export const startLocalWorker = async (auth, resource, exclusive = false) => {
           );
           return auth.request(new Request(issuerKeys));
         },
-        script: await bundle.outputs[0].text(),
+        script,
       },
     ],
   });
@@ -124,6 +130,12 @@ export const startLocalWorker = async (auth, resource, exclusive = false) => {
     }
     return response;
   };
+  try {
+    await initializeFixture(request, resource, operator);
+  } catch (error) {
+    await local.dispose();
+    throw error;
+  }
   let station;
   let snapshot;
   const write = async (path, method, bearer, data, extra = {}) => {

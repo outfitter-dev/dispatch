@@ -121,6 +121,22 @@ test('an incomplete registry cannot reseed deleted or reassigned mailboxes', () 
   }
 });
 
+test('a continuity table alone cannot authorize reseeding after a restart', () => {
+  const db = new Database(':memory:');
+  try {
+    db.run('CREATE TABLE hosted_continuity (marker TEXT)');
+    expect(() => createStagingGrantRegistry(db, 'issuer', [record])).toThrow(
+      'unverified_grant_history'
+    );
+    db.run('CREATE TABLE staging_directory (host TEXT)');
+    expect(() =>
+      createStagingGrantRegistry(db, 'issuer', [record], true)
+    ).toThrow('unverified_grant_history');
+  } finally {
+    db.close();
+  }
+});
+
 test('a partial host queue cannot seed a fresh login', () => {
   const db = new Database(':memory:');
   try {
